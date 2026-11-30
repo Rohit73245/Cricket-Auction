@@ -142,7 +142,11 @@ export class Home implements OnInit {
         this.name = '';
         this.saving.set(false);
 
-        this.router.navigate(['/auctions', auction.id]);
+        this.router.navigate(
+          request.mode === 'EXISTING_LEAGUE'
+            ? ['/auctions', auction.id, 'league']
+            : ['/auctions', auction.id]
+        );
       },
       error: (err: HttpErrorResponse) => {
         this.saving.set(false);

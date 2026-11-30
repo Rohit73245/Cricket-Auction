@@ -119,6 +119,11 @@ markPlayerUnsold(@Param('id') id: string) {
   }
 
   // Get auction players in queue order.
+  @Get(':id/eligible-players')
+  getEligiblePlayers(@Param('id') id: string) {
+    return this.auctionsService.getEligiblePlayers(id);
+  }
+
   @Get(':id/players')
   getAuctionPlayers(@Param('id') id: string) {
     return this.auctionsService.getAuctionPlayers(id);

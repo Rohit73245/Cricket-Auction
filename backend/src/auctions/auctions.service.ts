@@ -276,7 +276,7 @@ export class AuctionsService {
 
     }
 
-    if (!auction.leagueId) {
+    if (!auction.leagueId || !auction.season) {
 
       throw new BadRequestException(
 
@@ -438,7 +438,11 @@ export class AuctionsService {
 
           });
 
-          if (!rules || !rules.verified) {
+          if (
+            !rules ||
+            !rules.verified ||
+            rules.leagueId !== currentAuction.leagueId
+          ) {
 
             throw new BadRequestException(
 
@@ -646,6 +650,33 @@ export class AuctionsService {
 
   // Add an existing player to an auction queue.
 
+  async getEligiblePlayers(id: string) {
+    const auction = await this.prisma.auction.findUnique({
+      where: { id },
+    });
+
+    if (!auction) {
+      throw new NotFoundException('Auction not found');
+    }
+
+    if (auction.mode !== 'EXISTING_LEAGUE' ||
+        !auction.leagueId || !auction.season) {
+      throw new BadRequestException(
+        'Official player pool requires an existing league and season.',
+      );
+    }
+
+    return this.prisma.leagueAuctionPlayer.findMany({
+      where: {
+        leagueId: auction.leagueId,
+        season: auction.season,
+        verified: true,
+      },
+      include: { player: true },
+      orderBy: { player: { name: 'asc' } },
+    });
+  }
+
   async addPlayerToAuction(id: string, playerId: string) {
 
     const auction = await this.prisma.auction.findUnique({
@@ -682,6 +713,32 @@ export class AuctionsService {
 
       throw new NotFoundException('Player not found');
 
+    }
+
+    let basePrice = player.basePrice;
+
+    if (auction.mode === 'EXISTING_LEAGUE') {
+      if (!auction.leagueId || !auction.season) {
+        throw new BadRequestException('League and season are required.');
+      }
+
+      const eligiblePlayer = await this.prisma.leagueAuctionPlayer.findUnique({
+        where: {
+          playerId_leagueId_season: {
+            playerId,
+            leagueId: auction.leagueId,
+            season: auction.season,
+          },
+        },
+      });
+
+      if (!eligiblePlayer || !eligiblePlayer.verified) {
+        throw new BadRequestException(
+          'Player is not verified for the selected league and season.',
+        );
+      }
+
+      basePrice = eligiblePlayer.basePrice;
     }
 
     const existingPlayer =
@@ -739,7 +796,7 @@ export class AuctionsService {
         playerId,
         queueOrder: nextQueueOrder,
         status: 'QUEUED',
-        basePrice: player.basePrice,
+        basePrice,
       },
 
       include: {
