@@ -43,7 +43,9 @@ export class PlayersController {
     @Param('id') id: string,
     @Body() body: {
       season: string;
-      sourceType: 'IPL' | 'DOMESTIC_T20';
+      sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20'
+      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI';
+    careerComplete?: boolean;
       asOfDate?: string;
       statistics: Record<string, unknown>;
       sourceName?: string;

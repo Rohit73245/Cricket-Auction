@@ -46,7 +46,12 @@ enum BidStatus {
 
 enum PlayerStatsSourceType {
   IPL
+  T20
+  SMAT
   DOMESTIC_T20
+  VIJAY_HAZARE
+  LIST_A
+  ODI
 }
 
 model Auction {
@@ -187,6 +192,7 @@ model PlayerSeasonStats {
   sourceUrl       String?
   verified        Boolean               @default(false)
   iplCareerExists Boolean?
+  careerComplete  Boolean               @default(false)
 
   player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
 

@@ -135,6 +135,10 @@
                 <strong>{{ formatBid(currentPlayer.player.basePrice) }}</strong>
               </div>
 
+              @if (item.mode === 'EXISTING_LEAGUE' || playerStats().length > 0) {
+                <span class="eyebrow">{{ playerStatsLabel() }}</span>
+              }
+
               @if (playerStats().length > 0) {
                 <div class="player-stats">
                   @for (stat of playerStats(); track stat.label) {

@@ -50,16 +50,18 @@
       <p>Season: {{ player.season }}</p>
 
       <div class="status">
-        {{ player.displayStatus }}
+        {{ getStatsLabel(player) }}
       </div>
 
       @if (player.displayStatus !== 'N/A' && player.statistics) {
         <div class="stats-grid">
           @for (stat of (player.statistics | keyvalue); track stat.key) {
-            <div class="stat-item">
-              <span>{{ stat.key }}</span>
-              <strong>{{ stat.value }}</strong>
-            </div>
+            @if (statLabels[stat.key]) {
+              <div class="stat-item">
+                <span>{{ statLabels[stat.key] }}</span>
+                <strong>{{ stat.value ?? 'N/A' }}</strong>
+              </div>
+            }
           }
         </div>
       } @else {

@@ -52,7 +52,9 @@ export class PlayersService {
   async saveSeasonStats(data: {
     playerId: string;
     season: string;
-    sourceType: 'IPL' | 'DOMESTIC_T20';
+    sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20'
+      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI';
+    careerComplete?: boolean;
     asOfDate?: string;
     statistics: Record<string, unknown>;
     sourceName?: string;
@@ -72,6 +74,51 @@ export class PlayersService {
       throw new BadRequestException('Season is required');
     }
 
+    const validSources = [
+      'IPL', 'T20', 'SMAT', 'DOMESTIC_T20',
+      'VIJAY_HAZARE', 'LIST_A', 'ODI',
+    ];
+
+    if (!validSources.includes(data.sourceType)) {
+      throw new BadRequestException('Invalid statistics source type');
+    }
+
+    if (
+      !data.statistics ||
+      typeof data.statistics !== 'object' ||
+      Array.isArray(data.statistics)
+    ) {
+      throw new BadRequestException('Statistics must be an object');
+    }
+
+    const decimalFields = new Set([
+      'battingAverage', 'battingStrikeRate', 'strikeRate',
+      'bowlingAverage', 'economy', 'bowlingStrikeRate',
+    ]);
+
+    for (const [key, value] of Object.entries(data.statistics)) {
+      if (value === null) continue;
+
+      if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        (!decimalFields.has(key) && !Number.isSafeInteger(value))
+      ) {
+        throw new BadRequestException(`Invalid statistics value: ${key}`);
+      }
+    }
+
+    const matches = data.statistics.matches;
+
+    if (
+      typeof matches !== 'number' ||
+      !Number.isSafeInteger(matches) ||
+      matches < 0
+    ) {
+      throw new BadRequestException('Matches must be a non-negative integer');
+    }
+
     if (data.asOfDate) {
       const parsedDate = new Date(`${data.asOfDate}T00:00:00.000Z`);
 
@@ -86,13 +133,29 @@ export class PlayersService {
       }
     }
 
-    if (
-      data.sourceType === 'DOMESTIC_T20' &&
-      data.iplCareerExists === true
-    ) {
-      throw new BadRequestException(
-        'Domestic T20 fallback is only for players with no IPL career',
-      );
+    const config = await this.prisma.auctionSeasonConfig.findUnique({
+      where: {
+        leagueId_season: {
+          leagueId: 'IPL',
+          season: data.season,
+        },
+      },
+    });
+
+    if (!config) {
+      throw new BadRequestException('Season statistics cutoff is not configured');
+    }
+
+    if (!data.asOfDate) {
+      throw new BadRequestException('Statistics cutoff date is required');
+    }
+
+    const cutoff = data.sourceType === 'IPL'
+      ? config.iplStatsCutoffDate
+      : config.domesticStatsCutoffDate;
+
+    if (data.asOfDate > cutoff.toISOString().slice(0, 10)) {
+      throw new BadRequestException('Statistics exceed the season cutoff date');
     }
 
     return this.prisma.playerSeasonStats.upsert({
@@ -112,6 +175,7 @@ export class PlayersService {
         sourceName: data.sourceName,
         sourceUrl: data.sourceUrl,
         verified: data.verified ?? false,
+        careerComplete: data.careerComplete ?? false,
         iplCareerExists:
           data.sourceType === 'IPL'
             ? data.iplCareerExists ?? null
@@ -129,6 +193,7 @@ export class PlayersService {
         sourceName: data.sourceName,
         sourceUrl: data.sourceUrl,
         verified: data.verified ?? false,
+        careerComplete: data.careerComplete ?? false,
         iplCareerExists:
           data.sourceType === 'IPL'
             ? data.iplCareerExists ?? null
@@ -164,70 +229,34 @@ export class PlayersService {
       }),
     ]);
 
-    const iplStats = records.find(
-      (record) => record.sourceType === 'IPL',
-    );
+    const priority = [
+      'IPL', 'T20', 'SMAT', 'DOMESTIC_T20',
+      'VIJAY_HAZARE', 'LIST_A', 'ODI',
+    ];
 
-    const domesticStats = records.find(
-      (record) => record.sourceType === 'DOMESTIC_T20',
-    );
+    const selectedStats = priority
+      .map(source => records.find(record => {
+        const cutoff = source === 'IPL'
+          ? config?.iplStatsCutoffDate
+          : config?.domesticStatsCutoffDate;
 
-    // Check whether statistics fall within their source-specific cutoff.
-    const isWithinCutoff = (
-      record: (typeof records)[number] | undefined,
-      cutoffDate: Date | undefined,
-    ): boolean => {
-      if (!record?.asOfDate || !cutoffDate) {
-        return false;
-      }
+        const stats = record.statistics as Record<string, unknown>;
 
-      const recordDate = record.asOfDate.toISOString().slice(0, 10);
-      const cutoff = cutoffDate.toISOString().slice(0, 10);
+        return record.sourceType === source &&
+          record.verified &&
+          record.asOfDate &&
+          cutoff &&
+          record.asOfDate <= cutoff &&
+          typeof stats?.matches === 'number' &&
+          stats.matches > 0;
+      }))
+      .find(record => record !== undefined) ?? null;
 
-      return recordDate <= cutoff;
-    };
-
-    const eligibleIplStats = isWithinCutoff(
-      iplStats,
-      config?.iplStatsCutoffDate,
-    )
-      ? iplStats
-      : undefined;
-
-    const eligibleDomesticStats = isWithinCutoff(
-      domesticStats,
-      config?.domesticStatsCutoffDate,
-    )
-      ? domesticStats
-      : undefined;
-
-    let selectedStats = null;
-    let displayStatus: 'AVAILABLE' | 'DOMESTIC_T20' | 'N/A';
-
-    // Case 1: Player has a confirmed IPL career.
-    if (iplStats?.iplCareerExists === true) {
-      if (eligibleIplStats?.verified) {
-        selectedStats = eligibleIplStats;
-        displayStatus = 'AVAILABLE';
-      } else {
-        displayStatus = 'N/A';
-      }
-    }
-
-    // Case 2: Player has no IPL career.
-    else if (iplStats?.iplCareerExists === false) {
-      if (eligibleDomesticStats?.verified) {
-        selectedStats = eligibleDomesticStats;
-        displayStatus = 'DOMESTIC_T20';
-      } else {
-        displayStatus = 'N/A';
-      }
-    }
-
-    // Case 3: IPL career information is missing.
-    else {
-      displayStatus = 'N/A';
-    }
+    const displayStatus = selectedStats
+      ? selectedStats.sourceType === 'DOMESTIC_T20'
+        ? 'DOMESTIC_T20'
+        : 'AVAILABLE'
+      : 'N/A';
 
     return {
       playerId,
@@ -239,6 +268,7 @@ export class PlayersService {
       sourceName: selectedStats?.sourceName ?? null,
       sourceUrl: selectedStats?.sourceUrl ?? null,
       verified: selectedStats?.verified ?? false,
+      careerComplete: selectedStats?.careerComplete ?? false,
       displayStatus,
     };
   }

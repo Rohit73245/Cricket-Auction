@@ -62,6 +62,46 @@ export class PlayerStats implements OnInit {
     });
   }
 
+  statLabels: Record<string, string> = {
+    matches: 'Matches',
+    runs: 'Runs',
+    ballsFaced: 'Balls Faced',
+    dismissals: 'Dismissals',
+    highestScore: 'Highest Score',
+    battingAverage: 'Batting Average',
+    battingStrikeRate: 'Batting Strike Rate',
+    strikeRate: 'Batting Strike Rate',
+    wickets: 'Wickets',
+    ballsBowled: 'Balls Bowled',
+    runsConceded: 'Runs Conceded',
+    bowlingAverage: 'Bowling Average',
+    economy: 'Economy',
+    bowlingStrikeRate: 'Bowling Strike Rate',
+    bestBowlingWickets: 'Best Bowling Wickets',
+    bestBowlingRuns: 'Best Bowling Runs',
+    catches: 'Catches',
+    stumpings: 'Stumpings',
+  };
+
+  getStatsLabel(player: PlayerSeasonStats): string {
+    if (!player.sourceType || player.displayStatus === 'N/A') {
+      return 'N/A';
+    }
+
+    const labels = {
+      IPL: 'IPL',
+      T20: 'T20',
+      SMAT: 'SMAT',
+      DOMESTIC_T20: 'DOMESTIC T20',
+      VIJAY_HAZARE: 'VHT',
+      LIST_A: 'LIST A',
+      ODI: 'ODI',
+    };
+
+    const source = labels[player.sourceType];
+    return source + (player.careerComplete ? ' CAREER' : ' RECORDS');
+  }
+
   onPlayerChange(playerId: string): void {
     this.selectedPlayerId.set(playerId);
     this.loadStats();

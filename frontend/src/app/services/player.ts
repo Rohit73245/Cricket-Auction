@@ -15,12 +15,13 @@ export interface PlayerSeasonStats {
   playerId: string;
   playerName: string;
   season: string;
-  sourceType: 'IPL' | 'DOMESTIC_T20' | null;
+  sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20' | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI' | null;
   asOfDate: string | null;
-  statistics: Record<string, number> | null;
+  statistics: Record<string, number | null> | null;
   sourceName: string | null;
   sourceUrl: string | null;
   verified: boolean;
+  careerComplete: boolean;
   displayStatus: 'AVAILABLE' | 'DOMESTIC_T20' | 'N/A';
 }
 
@@ -29,7 +30,7 @@ export interface PlayerSeasonStats {
 })
 export class PlayerService {
   private readonly http = inject(HttpClient);
-  private readonly apiUrl = 'http://localhost:3000/players';
+  private readonly apiUrl = 'http://localhost:3000/api/v1/players';
 
   getPlayers(): Observable<Player[]> {
     return this.http.get<Player[]>(this.apiUrl);

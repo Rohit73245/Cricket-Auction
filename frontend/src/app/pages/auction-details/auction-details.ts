@@ -1,5 +1,4 @@
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 
@@ -15,6 +14,8 @@ import {
   AuctionRealtimeState,
 } from '../../services/auction-realtime';
 
+import { PlayerService, PlayerSeasonStats } from '../../services/player';
+
 type PlayerStat = {
   label: string;
   value: string;
@@ -27,7 +28,7 @@ type PlayerWithExtras = AuctionPlayer['player'] & {
 
 @Component({
   selector: 'app-auction-details',
-  imports: [DatePipe, RouterLink],
+  imports: [RouterLink],
   templateUrl: './auction-details.html',
   styleUrl: './auction-details.css',
 })
@@ -37,6 +38,23 @@ export class AuctionDetails implements OnInit, OnDestroy {
   private readonly realtime = inject(AuctionRealtimeService);
 
   auction = signal<Auction | null>(null);
+  private readonly playerService = inject(PlayerService);
+
+  seasonStats = signal<PlayerSeasonStats | null>(null);
+  statsLoading = signal(false);
+  statsError = signal(false);
+
+  private readonly statsKey = computed(() => {
+    const auction = this.auction();
+    const player = this.livePlayer();
+
+    return auction?.mode === 'EXISTING_LEAGUE' &&
+      auction.leagueId === 'IPL' &&
+      auction.season && player
+      ? `${player.player.id}/${auction.season}`
+      : null;
+  });
+
   loading = signal(true);
   error = signal('');
   realtimeError = signal('');
@@ -64,6 +82,37 @@ export class AuctionDetails implements OnInit, OnDestroy {
   private readonly subscriptions: Subscription[] = [];
   private biddingEndsAt: string | null = null;
   private countdownInterval: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    effect((onCleanup) => {
+      const key = this.statsKey();
+
+      this.seasonStats.set(null);
+      this.statsError.set(false);
+      this.statsLoading.set(!!key);
+
+      if (!key) return;
+
+      const [playerId, season] = key.split('/');
+
+      const subscription = this.playerService
+        .getSeasonStats(playerId, season)
+        .subscribe({
+          next: (stats) => {
+            if (this.statsKey() !== key) return;
+            this.seasonStats.set(stats);
+            this.statsLoading.set(false);
+          },
+          error: () => {
+            if (this.statsKey() !== key) return;
+            this.statsError.set(true);
+            this.statsLoading.set(false);
+          },
+        });
+
+      onCleanup(() => subscription.unsubscribe());
+    });
+  }
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
@@ -318,7 +367,89 @@ export class AuctionDetails implements OnInit, OnDestroy {
       .join('');
   }
 
+  playerStatsLabel(): string {
+    if (this.auction()?.mode === 'CUSTOM') {
+      return 'PLAYER STATISTICS';
+    }
+
+    const key = this.statsKey();
+    const record = this.seasonStats();
+
+    if (!key) return 'N/A';
+    if (this.statsLoading()) return 'LOADING STATISTICS';
+    if (this.statsError()) return 'STATISTICS UNAVAILABLE';
+
+    if (!record?.verified || !record.sourceType ||
+        !record.statistics ||
+        record.displayStatus === 'N/A' ||
+        key !== `${record.playerId}/${record.season}`) {
+      return 'N/A';
+    }
+
+    const labels: Record<string, string> = {
+      IPL: 'IPL',
+      T20: 'T20',
+      SMAT: 'SMAT',
+      DOMESTIC_T20: 'DOMESTIC T20',
+      VIJAY_HAZARE: 'VHT',
+      LIST_A: 'LIST A',
+      ODI: 'ODI',
+    };
+
+    return `${labels[record.sourceType]} ${record.careerComplete ? 'CAREER' : 'RECORDS'}`;
+  }
+
   playerStats(): PlayerStat[] {
+    if (this.auction()?.mode === 'EXISTING_LEAGUE') {
+      const player = this.livePlayer()?.player;
+      const record = this.seasonStats();
+
+      if (!player || !record?.verified || !record.statistics ||
+          this.statsKey() !== `${record.playerId}/${record.season}`) {
+        return [];
+      }
+
+      const stats = record.statistics;
+
+      const stat = (label: string, value: number | string | null | undefined): PlayerStat => ({
+        label,
+        value: String(value ?? 'N/A'),
+      });
+
+      const matches = stat('Matches', stats['matches']);
+      const runs = stat('Runs', stats['runs']);
+      const wickets = stat('Wickets', stats['wickets']);
+      const strikeRate = stat('Strike Rate',
+        stats['battingStrikeRate'] ?? stats['strikeRate']);
+
+      const best = stats['bestBowlingWickets'] != null &&
+        stats['bestBowlingRuns'] != null &&
+        Number(stats['ballsBowled']) > 0
+        ? `${stats['bestBowlingWickets']}/${stats['bestBowlingRuns']}`
+        : null;
+
+      switch (player.role) {
+        case 'BOWLER':
+          return [matches, wickets,
+            stat('Economy', stats['economy']),
+            stat('Best Bowling', best)];
+
+        case 'ALL_ROUNDER':
+          return [matches, runs, wickets, strikeRate];
+
+        case 'WICKET_KEEPER':
+          return [matches, runs, strikeRate,
+            stat('Stumpings', stats['stumpings'])];
+
+        default:
+          return [matches, runs,
+            stat('Average', stats['battingAverage']),
+            strikeRate];
+      }
+    }
+
+    if (this.auction()?.mode !== 'CUSTOM') return [];
+
     const player = this.livePlayer()?.player as PlayerWithExtras | undefined;
     const statistics = player?.statistics;
 
