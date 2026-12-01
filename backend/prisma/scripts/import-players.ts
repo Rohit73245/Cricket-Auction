@@ -150,28 +150,34 @@ function resolveBasePrice(player: any) {
   throw new Error(`Missing valid base price: ${player.name}`);
 }
 
+function hasExternalIdentity(player: any): boolean {
+  return typeof player.provider === 'string' &&
+    Boolean(player.provider.trim()) &&
+    typeof player.externalId === 'string' &&
+    Boolean(player.externalId.trim());
+}
+
 const identities = new Set<string>();
+const metadataIdentities = new Set<string>();
 
 for (const player of data.players) {
-  if (
-    typeof player.provider !== 'string' ||
-    !player.provider.trim() ||
-    typeof player.externalId !== 'string' ||
-    !player.externalId.trim()
-  ) {
-    throw new Error(`Missing external identity: ${player.name}`);
+  if (player.provider != null || player.externalId != null) {
+    if (!hasExternalIdentity(player)) {
+      throw new Error(`Incomplete external identity: ${player.name}`);
+    }
+
+    const key = JSON.stringify([
+      player.provider.trim().toLowerCase(),
+      player.externalId.trim()
+    ]);
+
+    if (identities.has(key)) {
+      throw new Error(`Duplicate player identity: ${player.name}`);
+    }
+
+    identities.add(key);
   }
 
-  const key = JSON.stringify([
-    player.provider.trim().toLowerCase(),
-    player.externalId.trim()
-  ]);
-
-  if (identities.has(key)) {
-    throw new Error(`Duplicate player identity: ${player.name}`);
-  }
-
-  identities.add(key);
   if (
     player.approvedNewPlayer !== undefined &&
     typeof player.approvedNewPlayer !== 'boolean'
@@ -187,6 +193,25 @@ for (const player of data.players) {
   ) {
     throw new Error(`Invalid player: ${player.name}`);
   }
+
+  if (!hasExternalIdentity(player) && !player.dateOfBirth) {
+    throw new Error(`DOB required without external identity: ${player.name}`);
+  }
+
+  validateDateOfBirth(player);
+
+  const metadataKey = JSON.stringify([
+    player.name.trim().toLowerCase(),
+    player.nationality.trim().toLowerCase(),
+    player.dateOfBirth ?? null
+  ]);
+
+  if (metadataIdentities.has(metadataKey)) {
+    throw new Error(`Duplicate player metadata: ${player.name}`);
+  }
+
+  metadataIdentities.add(metadataKey);
+
 }
 
 
@@ -219,7 +244,8 @@ async function main() {
     console.log('Mode:', apply ? 'APPLY' : 'DRY RUN');
 
     for (const player of data.players) {
-      const identity = await prisma.playerExternalIdentity.findUnique({
+      const identity = hasExternalIdentity(player)
+        ? await prisma.playerExternalIdentity.findUnique({
         where: {
           provider_externalId: {
             provider: player.provider.trim().toLowerCase(),
@@ -227,7 +253,7 @@ async function main() {
           },
         },
         include: { player: true },
-      });
+      }) : null;
 
       if (identity) {
         if (
@@ -351,6 +377,10 @@ async function main() {
           conflicts++;
           console.log('POSSIBLE DUPLICATE:', player.name);
         } else {
+          if (player.approvedNewPlayer !== true) {
+            conflicts++;
+          }
+
           console.log(
             player.approvedNewPlayer === true
               ? 'APPROVED NEW PLAYER:'
@@ -375,7 +405,8 @@ async function main() {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(73245001)::text`;
 
       for (const player of data.players) {
-        let identity = await tx.playerExternalIdentity.findUnique({
+        let identity = hasExternalIdentity(player)
+          ? await tx.playerExternalIdentity.findUnique({
           where: {
             provider_externalId: {
               provider: player.provider.trim().toLowerCase(),
@@ -383,9 +414,11 @@ async function main() {
             },
           },
           include: { player: true },
-        });
+        }) : null;
 
-        if (!identity) {
+        let dbPlayer = identity?.player;
+
+        if (!dbPlayer) {
           const candidates = await tx.player.findMany({
             where: {
               name: {
@@ -400,14 +433,7 @@ async function main() {
           );
 
           if (candidates.length === 1 && matches.length === 1) {
-            identity = await tx.playerExternalIdentity.create({
-              data: {
-                provider: player.provider.trim().toLowerCase(),
-                externalId: player.externalId.trim(),
-                playerId: matches[0].id,
-              },
-              include: { player: true },
-            });
+            dbPlayer = matches[0];
           } else {
             if (candidates.length > 0) {
               throw new Error(`Possible duplicate: ${player.name}`);
@@ -417,29 +443,32 @@ async function main() {
               throw new Error(`Unmapped player: ${player.name}`);
             }
 
-          identity = await tx.playerExternalIdentity.create({
-            data: {
-              provider: player.provider.trim().toLowerCase(),
-              externalId: player.externalId.trim(),
-              player: {
-                create: {
-                  name: player.name.trim(),
-                  role: player.role,
-                  nationality: player.nationality.trim(),
-                  dateOfBirth: player.dateOfBirth
-                    ? new Date(player.dateOfBirth)
-                    : null,
-                  basePrice: resolveBasePrice(player).basePrice,
-                },
+            dbPlayer = await tx.player.create({
+              data: {
+                name: player.name.trim(),
+                role: player.role,
+                nationality: player.nationality.trim(),
+                dateOfBirth: player.dateOfBirth
+                  ? new Date(player.dateOfBirth)
+                  : null,
+                basePrice: resolveBasePrice(player).basePrice,
               },
-            },
-            include: { player: true },
-          });
+            });
+          }
+
+          if (hasExternalIdentity(player)) {
+            await tx.playerExternalIdentity.create({
+              data: {
+                provider: player.provider.trim().toLowerCase(),
+                externalId: player.externalId.trim(),
+                playerId: dbPlayer.id,
+              },
+            });
           }
         }
 
         if (
-          identity.player.name.trim().toLowerCase() !==
+          dbPlayer.name.trim().toLowerCase() !==
           player.name.trim().toLowerCase()
         ) {
           throw new Error(`Identity conflict: ${player.name}`);
@@ -447,15 +476,15 @@ async function main() {
 
 
         if (
-          identity.player.dateOfBirth &&
+          dbPlayer.dateOfBirth &&
           player.dateOfBirth &&
-          identity.player.dateOfBirth.toISOString().slice(0, 10) !== player.dateOfBirth
+          dbPlayer.dateOfBirth.toISOString().slice(0, 10) !== player.dateOfBirth
         ) {
           throw new Error(`DOB conflict: ${player.name}`);
         }
 
         if (
-          identity.player.nationality.trim().toLowerCase() !==
+          dbPlayer.nationality.trim().toLowerCase() !==
           player.nationality.trim().toLowerCase()
         ) {
           throw new Error(`Nationality conflict: ${player.name}`);
@@ -466,7 +495,7 @@ async function main() {
         const existing = await tx.leagueAuctionPlayer.findUnique({
           where: {
             playerId_leagueId_season: {
-              playerId: identity.playerId,
+              playerId: dbPlayer.id,
               leagueId: data.leagueId,
               season: data.season,
             },
@@ -499,10 +528,10 @@ async function main() {
           }
         }
 
-        if (!identity.player.dateOfBirth && player.dateOfBirth) {
+        if (!dbPlayer.dateOfBirth && player.dateOfBirth) {
           await tx.player.updateMany({
             where: {
-              id: identity.playerId,
+              id: dbPlayer.id,
               dateOfBirth: null,
             },
             data: {
@@ -514,14 +543,14 @@ async function main() {
         await tx.leagueAuctionPlayer.upsert({
           where: {
             playerId_leagueId_season: {
-              playerId: identity.playerId,
+              playerId: dbPlayer.id,
               leagueId: data.leagueId,
               season: data.season,
             },
           },
           update: {},
           create: {
-            playerId: identity.playerId,
+            playerId: dbPlayer.id,
             leagueId: data.leagueId,
             season: data.season,
             basePrice: resolveBasePrice(player).basePrice,
