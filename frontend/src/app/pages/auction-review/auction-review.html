@@ -72,6 +72,11 @@
         </div>
       </section>
 
+      <app-bidding-rules
+        [config]="data.bidIncrements"
+        [currency]="data.leagueRules?.currency">
+      </app-bidding-rules>
+
       <section class="review-card">
         <div class="section-heading">
           <h2>Participating teams ({{ teams().length }})</h2>
@@ -153,6 +158,12 @@
 
           @if (!data.leagueRules?.verified) {
             <p class="error">Verified league rules are required.</p>
+          }
+
+          @if (!data.bidIncrements) {
+            <p class="error">
+              Bidding configuration is required before starting.
+            </p>
           }
 
           @if (teams().length < 2) {

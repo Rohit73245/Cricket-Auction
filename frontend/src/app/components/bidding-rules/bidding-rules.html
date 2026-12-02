@@ -1,0 +1,73 @@
+<details class="bidding-rules">
+  <summary>Bidding rules</summary>
+
+  @if (config(); as rules) {
+    <div class="rules-content">
+
+      @if (rules.source === 'PLATFORM_STANDARDIZED_IPL') {
+        <p class="description">
+          Platform-standardized IPL mock auction increments.
+        </p>
+      } @else {
+        <p class="description">
+          Saved auction bidding configuration.
+        </p>
+      }
+
+      <div class="rule-row heading">
+        <span>Current highest bid</span>
+        <strong>Increment</strong>
+      </div>
+
+      @for (tier of rules.tiers ?? []; track $index) {
+        <div class="rule-row">
+          <span>
+            {{ tierLabel($index) }}
+          </span>
+
+          <strong>+ {{ format(tier.increment) }}</strong>
+        </div>
+      }
+
+      @if (rules.aboveLastTier; as last) {
+        <div class="rule-row">
+          <span>{{ finalTierLabel() }}</span>
+
+          @if (last.mode === 'FIXED' && last.increment !== undefined) {
+            <strong>+ {{ format(last.increment) }}</strong>
+          } @else if (last.minimumIncrement !== undefined) {
+            <strong>Minimum + {{ format(last.minimumIncrement) }}</strong>
+          }
+        </div>
+      }
+
+      <div class="rule-row">
+        <span>Opening bid</span>
+        <strong>
+          {{ rules.mode === 'FIXED_EXACT'
+            ? 'Player base price'
+            : 'Minimum base price' }}
+        </strong>
+      </div>
+
+      <div class="rule-row">
+        <span>Bidding timer</span>
+        <strong>30 seconds</strong>
+      </div>
+
+      <p class="description">
+        The timer resets after every valid bid.
+      </p>
+
+      @if (rules.mode === 'FIXED_EXACT') {
+        <p class="description">
+          Only the exact next valid bid amount is accepted.
+        </p>
+      }
+    </div>
+  } @else {
+    <p class="warning">
+      Bidding configuration is not available for this auction.
+    </p>
+  }
+</details>

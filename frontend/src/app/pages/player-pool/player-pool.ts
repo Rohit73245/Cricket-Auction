@@ -1,3 +1,4 @@
+import { formatAuctionPrice } from '../../utils/auction-price';
 import { Component, computed, inject, signal, OnInit } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
@@ -138,16 +139,7 @@ export class PlayerPool implements OnInit {
   }
 
   formatPrice(price: number | string): string {
-    const value = Number(price);
-    const currency = this.auction()?.leagueRules?.currency;
-
-    if (currency === 'INR') {
-      return value >= 10000000
-        ? '₹' + value / 10000000 + ' Cr'
-        : '₹' + value / 100000 + ' L';
-    }
-
-    return (currency ?? '') + ' ' + value.toLocaleString();
+    return formatAuctionPrice(price, this.auction()?.leagueRules?.currency);
   }
 
   saveSelection(): void {

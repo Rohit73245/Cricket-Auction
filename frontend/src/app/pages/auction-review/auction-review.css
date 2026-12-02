@@ -346,3 +346,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Consistent spacing around bidding rules */
+app-bidding-rules {
+  margin-top: 20px;
+  margin-bottom: 20px;
+}

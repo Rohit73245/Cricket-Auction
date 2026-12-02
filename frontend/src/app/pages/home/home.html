@@ -26,10 +26,17 @@
             name="auctionName"
             type="text"
             placeholder="e.g. Weekend Premier League"
-            maxlength="100"
+            minlength="3"
+            maxlength="40"
+            aria-describedby="auctionNameHint"
             [(ngModel)]="name"
             required
           />
+
+          <div class="name-hint" id="auctionNameHint">
+            <span>3–40 characters</span>
+            <span>{{ name.length }}/40</span>
+          </div>
 
           <label for="auctionMode">Auction mode</label>
           <select id="auctionMode" name="auctionMode" [(ngModel)]="mode">
@@ -85,7 +92,7 @@
             <option value="PUBLIC">Public — open to everyone</option>
           </select>
 
-          <button type="submit" [disabled]="saving()">
+          <button type="submit" [disabled]="saving() || name.trim().length < 3 || name.length > 40">
             {{ saving() ? 'Creating draft…' : 'Create Draft →' }}
           </button>
         </form>

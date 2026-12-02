@@ -18,21 +18,38 @@
   } @else if (auction(); as item) {
 
     <header class="auction-header">
-      <div class="auction-heading">
-        <span class="eyebrow">CRICKET AUCTION ROOM</span>
-        <h1>{{ item.name }}</h1>
-        <div class="auction-meta">
-          <span>{{ item.mode === 'CUSTOM' ? 'Custom Auction' : 'Existing League' }}</span>
-          <span class="meta-dot">•</span>
-          <span>{{ item.visibility === 'PRIVATE' ? 'Private Room' : 'Public Room' }}</span>
-          <span class="meta-dot">•</span>
-          <span>{{ item.status }}</span>
+      <div class="auction-header-top">
+        <span class="eyebrow">AUCTION ROOM</span>
+
+        <div class="room-status">
+          <span class="connection-indicator"
+                [class.online]="connected()"></span>
+          <span>{{ connected() ? 'Connected' : 'Reconnecting' }}</span>
         </div>
       </div>
 
-      <div class="room-status">
-        <span class="connection-indicator" [class.online]="connected()"></span>
-        <span>{{ connected() ? 'LIVE CONNECTION' : 'RECONNECTING' }}</span>
+      <div class="auction-heading">
+        <h1 appFitText>{{ item.name }}</h1>
+      </div>
+
+      <div class="auction-header-bottom">
+        <div class="auction-meta">
+          @if (item.mode === 'EXISTING_LEAGUE') {
+            <span>{{ item.leagueId }} {{ item.season }}</span>
+            <span class="meta-dot">•</span>
+          }
+          <span>{{ item.mode === 'CUSTOM' ? 'Custom Auction' : 'Existing League' }}</span>
+        </div>
+
+        <div class="auction-header-badges">
+          <span class="header-badge">
+            {{ item.visibility === 'PRIVATE' ? 'Private Room' : 'Public Room' }}
+          </span>
+          <span class="header-badge"
+                [class.status-success]="item.status === 'ACTIVE' || item.status === 'COMPLETED'">
+            {{ item.status }}
+          </span>
+        </div>
       </div>
     </header>
 
@@ -123,7 +140,7 @@
 
             <div class="player-information">
               <span class="eyebrow">PLAYER PROFILE</span>
-              <h3>{{ currentPlayer.player.name }}</h3>
+              <h3 appFitText>{{ currentPlayer.player.name }}</h3>
 
               <div class="player-tags">
                 <span>{{ currentPlayer.player.role }}</span>
@@ -132,7 +149,7 @@
 
               <div class="base-price-block">
                 <span>BASE PRICE</span>
-                <strong>{{ formatBid(currentPlayer.player.basePrice) }}</strong>
+                <strong>{{ formatBid(currentPlayer.basePrice) }}</strong>
               </div>
 
               @if (item.mode === 'EXISTING_LEAGUE' || playerStats().length > 0) {
@@ -155,12 +172,12 @@
 
           <section class="bid-display">
             <div class="current-bid-block">
-              <span class="eyebrow">CURRENT HIGHEST BID</span>
+              <span class="eyebrow">{{ currentBid() ? 'CURRENT HIGHEST BID' : 'OPENING BID' }}</span>
               @if (currentBid(); as bid) {
                 <strong class="current-bid-amount">{{ formatBid(bid.amount) }}</strong>
                 <span class="highest-bid-team">Leading team: {{ bid.teamName }}</span>
               } @else {
-                <strong class="current-bid-amount">{{ formatBid(currentPlayer.player.basePrice) }}</strong>
+                <strong class="current-bid-amount">{{ formatBid(currentPlayer.basePrice) }}</strong>
                 <span class="highest-bid-team">Waiting for the opening bid</span>
               }
             </div>

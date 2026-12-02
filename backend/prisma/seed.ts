@@ -25,6 +25,28 @@ async function main() {
     minimumUnder22Players: null,
     rulesSource:
       'Official IPL 2025–27 Player Regulations and IPL 2026 auction announcements',
+    bidIncrements: {
+      "mode": "FIXED_EXACT",
+      "source": "PLATFORM_STANDARDIZED_IPL",
+      "tiers": [
+        {
+          "below": 10000000,
+          "increment": 500000
+        },
+        {
+          "below": 20000000,
+          "increment": 1000000
+        },
+        {
+          "below": 100000000,
+          "increment": 2000000
+        }
+      ],
+      "aboveLastTier": {
+        "mode": "FIXED",
+        "increment": 2500000
+      }
+    },
     verified: true,
   };
 

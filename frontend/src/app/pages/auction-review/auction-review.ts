@@ -1,3 +1,5 @@
+import { BiddingRules } from '../../components/bidding-rules/bidding-rules';
+import { formatAuctionPrice } from '../../utils/auction-price';
 import { Component, computed, inject, signal, OnInit } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
@@ -11,7 +13,7 @@ import { getTeamIdentity } from '../../data/team-identity';
 
 @Component({
   selector: 'app-auction-review',
-  imports: [RouterLink],
+  imports: [RouterLink, BiddingRules],
   templateUrl: './auction-review.html',
   styleUrl: './auction-review.css',
 })
@@ -62,6 +64,7 @@ export class AuctionReview implements OnInit {
       a.mode === 'EXISTING_LEAGUE' &&
       a.leagueRules?.verified === true &&
       a.leagueRules.leagueId === a.leagueId &&
+      !!a.bidIncrements &&
       this.teams().length >= 2 &&
       this.validPool();
   });
@@ -95,14 +98,7 @@ export class AuctionReview implements OnInit {
 
   formatPurse(): string {
     const rules = this.auction()?.leagueRules;
-
-    if (!rules) return 'N/A';
-
-    const value = Number(rules.teamPurse);
-
-    return rules.currency === 'INR'
-      ? '₹' + value / 10000000 + ' crore'
-      : rules.currency + ' ' + value.toLocaleString();
+    return rules ? formatAuctionPrice(rules.teamPurse, rules.currency) : 'N/A';
   }
 
   startAuction(): void {

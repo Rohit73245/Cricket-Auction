@@ -75,7 +75,7 @@
               <div class="rules-grid">
                 <div class="rule-item">
                   <span>Team auction purse</span>
-                  <strong>₹{{ formatPurse(rules.teamPurse) }} Crore</strong>
+                  <strong>{{ formatPurse(rules.teamPurse) }}</strong>
                 </div>
 
                 <div class="rule-item">
@@ -125,6 +125,11 @@
           }
         </section>
       }
+
+      <app-bidding-rules
+        [config]="data.bidIncrements"
+        [currency]="data.leagueRules?.currency">
+      </app-bidding-rules>
 
       <section class="start-auction-card">
         <div>

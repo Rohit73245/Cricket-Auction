@@ -1,10 +1,11 @@
+import { Transform } from 'class-transformer';
 
 import {
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
-  MaxLength,
+  Matches,
   ValidateIf,
 } from 'class-validator';
 
@@ -19,9 +20,14 @@ export enum AuctionVisibilityInput {
 }
 
 export class CreateAuctionDto {
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value
+  )
   @IsString()
   @IsNotEmpty()
-  @MaxLength(100)
+  @Matches(/^[\s\S]{3,40}$/, {
+    message: 'Auction name must contain 3–40 characters.',
+  })
   name!: string;
 
   @IsEnum(AuctionModeInput)

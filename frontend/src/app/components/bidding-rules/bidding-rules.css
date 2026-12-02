@@ -1,0 +1,51 @@
+:host {
+  display: block;
+  margin-top: 24px;
+}
+
+.bidding-rules {
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+summary {
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rules-content {
+  margin-top: 16px;
+}
+
+.rule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.rule-row strong {
+  text-align: right;
+}
+
+.heading, .description {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.description {
+  line-height: 1.6;
+}
+
+.warning {
+  color: var(--warning);
+  font-size: 14px;
+}

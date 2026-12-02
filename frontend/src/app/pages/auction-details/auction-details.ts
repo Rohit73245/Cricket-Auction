@@ -1,3 +1,5 @@
+import { FitText } from '../../directives/fit-text';
+import { formatAuctionPrice } from '../../utils/auction-price';
 import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
@@ -28,7 +30,7 @@ type PlayerWithExtras = AuctionPlayer['player'] & {
 
 @Component({
   selector: 'app-auction-details',
-  imports: [RouterLink],
+  imports: [RouterLink, FitText],
   templateUrl: './auction-details.html',
   styleUrl: './auction-details.css',
 })
@@ -509,27 +511,40 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
   nextBidAmount(): number | null {
     const player = this.livePlayer();
+    const rules = this.auction()?.bidIncrements;
 
-    if (!player) {
+    if (!player || !rules) {
       return null;
     }
 
     const bid = this.currentBid();
 
-    // Opening bid is the player's base price.
     if (!bid) {
-      return Number(player.player.basePrice);
+      return Number(player.basePrice);
     }
 
     const currentAmount = Number(bid.amount);
-    const rules = this.auction()?.leagueRules?.bidIncrements;
 
-    if (!rules) {
-      return null;
+    if (rules.mode === 'FIXED_EXACT') {
+      const tier = rules.tiers?.find(
+        item => item.below !== undefined &&
+          currentAmount < item.below,
+      );
+
+      const increment = tier?.increment ??
+        (rules.aboveLastTier?.mode === 'FIXED'
+          ? rules.aboveLastTier.increment
+          : undefined);
+
+      return increment !== undefined &&
+        Number.isFinite(increment) && increment > 0
+        ? currentAmount + increment
+        : null;
     }
 
     const tier = rules.tiers?.find(
-      (item) => currentAmount <= Number(item.upTo),
+      item => item.upTo !== undefined &&
+        currentAmount <= Number(item.upTo),
     );
 
     if (tier) {
@@ -615,16 +630,14 @@ export class AuctionDetails implements OnInit, OnDestroy {
   }
 
   formatPurse(amount: number | string): string {
-    const crores = Number(amount) / 10000000;
-    return `₹${crores.toFixed(2)} Cr`;
+    return this.formatBid(amount);
   }
 
   formatBid(amount: number | string): string {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(Number(amount));
+    return formatAuctionPrice(
+      amount,
+      this.auction()?.leagueRules?.currency,
+    );
   }
 
   private setBiddingEnd(biddingEndsAt: string | null): void {

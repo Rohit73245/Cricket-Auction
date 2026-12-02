@@ -10,6 +10,18 @@ function setup(initializedTeams: string[] = []) {
     season: '2026',
     selectedTeams: ['MI', 'CSK'],
     leagueRulesId: 'test-rules',
+    bidIncrements: {
+      mode: 'FIXED_EXACT',
+      tiers: [
+        { below: 10000000, increment: 500000 },
+        { below: 20000000, increment: 1000000 },
+        { below: 100000000, increment: 2000000 },
+      ],
+      aboveLastTier: {
+        mode: 'FIXED',
+        increment: 2500000,
+      },
+    },
     leagueRules: {
       verified: true,
       leagueId: 'IPL',
@@ -85,6 +97,44 @@ describe('Auction setup validation', () => {
     const { select, prisma } = setup(['MI', 'CSK']);
     await select(['CSK', 'MI']);
     expect(prisma.auction.update).toHaveBeenCalledOnce();
+  });
+
+  it('rejects starting without a bidding snapshot', async () => {
+    const { service, prisma, gateway } = setup(['MI', 'CSK']);
+
+    const auction = await prisma.auction.findUnique();
+
+    prisma.auction.findUnique.mockResolvedValue({
+      ...auction,
+      bidIncrements: null,
+    } as any);
+
+    await expect(service.startAuction('test-auction'))
+      .rejects.toThrow('Bidding configuration must be attached');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.auction.update).not.toHaveBeenCalled();
+    expect(gateway.emitAuctionStatus).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the bidding snapshot inside the transaction', async () => {
+    const { service, prisma, gateway } = setup(['MI', 'CSK']);
+
+    const auction = await prisma.auction.findUnique();
+
+    prisma.auction.findUnique
+      .mockResolvedValueOnce(auction)
+      .mockResolvedValueOnce({
+        ...auction,
+        bidIncrements: null,
+      } as any);
+
+    await expect(service.startAuction('test-auction'))
+      .rejects.toThrow('Bidding configuration must be attached');
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(prisma.auction.update).not.toHaveBeenCalled();
+    expect(gateway.emitAuctionStatus).not.toHaveBeenCalled();
   });
 
   it('prevents starting an empty auction', async () => {
@@ -252,5 +302,249 @@ describe('Player pool selection', () => {
     prisma.bid.count.mockResolvedValue(1);
     await expect(save([a])).rejects.toThrow('after bidding');
     expect(prisma.auctionPlayer.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('Auction-specific opening bid price', () => {
+  function bidSetup(masterPrice: number, auctionPrice: number) {
+    const player = {
+      id: 'auction-player',
+      status: 'LIVE',
+      basePrice: auctionPrice,
+      biddingEndsAt: new Date(Date.now() + 30000),
+      player: {
+        id: 'master-player',
+        basePrice: masterPrice,
+      },
+    };
+
+    const team = {
+      id: 'test-team',
+      remainingPurse: 1250000000,
+    };
+
+    const prisma = {
+      auction: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'test-auction',
+          status: 'ACTIVE',
+          bidIncrements: {
+            mode: 'FIXED_EXACT',
+            tiers: [
+              { below: 10000000, increment: 500000 },
+              { below: 20000000, increment: 1000000 },
+              { below: 100000000, increment: 2000000 },
+            ],
+            aboveLastTier: {
+              mode: 'FIXED',
+              increment: 2500000,
+            },
+          },
+        }),
+      },
+      auctionPlayer: {
+        findFirst: vi.fn().mockResolvedValue(player),
+        update: vi.fn().mockResolvedValue(player),
+      },
+      auctionTeam: {
+        findFirst: vi.fn().mockResolvedValue(team),
+      },
+      bid: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockImplementation(async ({ data }) => ({
+          ...data,
+          team,
+        })),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: player.id }]),
+      $transaction: vi.fn(),
+    };
+
+    prisma.$transaction.mockImplementation(
+      async callback => callback(prisma),
+    );
+
+    const gateway = { emitBid: vi.fn() };
+    const service = new AuctionsService(prisma as any, gateway as any);
+
+    const bid = (amount: number) =>
+      service.placeBid('test-auction', {
+        teamId: team.id,
+        amount,
+      });
+
+    return { bid, prisma, gateway };
+  }
+
+  it.each([
+    [5000000, 5500000],
+    [9500000, 10000000],
+    [10000000, 11000000],
+    [19000000, 20000000],
+    [20000000, 22000000],
+    [50000000, 52000000],
+    [98000000, 100000000],
+    [100000000, 102500000],
+    [200000000, 202500000],
+    [250000000, 252500000],
+  ])('accepts exact next bid from %i to %i', async (current, next) => {
+    const { bid, prisma } = bidSetup(5000000, 5000000);
+
+    prisma.bid.findFirst.mockResolvedValue({
+      amount: current,
+      teamId: 'previous-team',
+    } as any);
+
+    expect(Number((await bid(next)).bid.amount)).toBe(next);
+  });
+
+  it.each([102000000, 103000000, 105000000])(
+    'rejects incorrect high-value bid %i without side effects',
+    async amount => {
+      const { bid, prisma, gateway } = bidSetup(5000000, 5000000);
+
+      prisma.bid.findFirst.mockResolvedValue({
+        amount: 100000000,
+        teamId: 'previous-team',
+      } as any);
+
+      await expect(bid(amount)).rejects.toThrow('102500000');
+
+      expect(prisma.bid.create).not.toHaveBeenCalled();
+      expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+      expect(gateway.emitBid).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an opening bid above the auction base price', async () => {
+    const { bid } = bidSetup(5000000, 20000000);
+    await expect(bid(21000000)).rejects.toThrow('20000000');
+  });
+
+  it('preserves legacy bidding increments', async () => {
+    const { bid, prisma } = bidSetup(5000000, 5000000);
+
+    prisma.auction.findUnique.mockResolvedValue({
+      id: 'test-auction',
+      status: 'ACTIVE',
+      bidIncrements: {
+        tiers: [{ upTo: 20000000, increment: 1000000 }],
+        aboveLastTier: {
+          mode: 'AUCTIONEER_DISCRETION',
+          minimumIncrement: 2000000,
+        },
+      },
+    } as any);
+
+    prisma.bid.findFirst.mockResolvedValue({
+      amount: 20000000,
+      teamId: 'previous-team',
+    } as any);
+
+    expect(Number((await bid(21000000)).bid.amount)).toBe(21000000);
+  });
+
+  it('uses the auction snapshot instead of shared league rules', async () => {
+    const { bid, prisma } = bidSetup(5000000, 5000000);
+
+    prisma.auction.findUnique.mockResolvedValue({
+      id: 'test-auction',
+      status: 'ACTIVE',
+      bidIncrements: {
+        mode: 'FIXED_EXACT',
+        aboveLastTier: { mode: 'FIXED', increment: 2500000 },
+      },
+      leagueRules: {
+        bidIncrements: {
+          aboveLastTier: {
+            mode: 'AUCTIONEER_DISCRETION',
+            minimumIncrement: 2000000,
+          },
+        },
+      },
+    } as any);
+
+    prisma.bid.findFirst.mockResolvedValue({
+      amount: 100000000,
+      teamId: 'previous-team',
+    } as any);
+
+    await expect(bid(102000000)).rejects.toThrow('102500000');
+    expect(Number((await bid(102500000)).bid.amount)).toBe(102500000);
+  });
+
+  it('rejects bidding when the auction snapshot is missing', async () => {
+    const { bid, prisma, gateway } = bidSetup(5000000, 5000000);
+
+    prisma.auction.findUnique.mockResolvedValue({
+      id: 'test-auction',
+      status: 'ACTIVE',
+      bidIncrements: null,
+    } as any);
+
+    await expect(bid(5000000)).rejects.toThrow('not configured');
+    expect(prisma.bid.create).not.toHaveBeenCalled();
+    expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+    expect(gateway.emitBid).not.toHaveBeenCalled();
+  });
+
+  it('rejects a master price below the auction price', async () => {
+    const { bid } = bidSetup(5000000, 20000000);
+    await expect(bid(5000000)).rejects.toThrow('20000000');
+  });
+
+  it('accepts the higher auction-specific price', async () => {
+    const { bid } = bidSetup(5000000, 20000000);
+    expect(Number((await bid(20000000)).bid.amount)).toBe(20000000);
+  });
+
+  it('accepts an auction price below the master price', async () => {
+    const { bid } = bidSetup(20000000, 5000000);
+    expect(Number((await bid(5000000)).bid.amount)).toBe(5000000);
+  });
+
+  it('rejects a bid below the auction-specific price', async () => {
+    const { bid } = bidSetup(20000000, 5000000);
+    await expect(bid(3000000)).rejects.toThrow('5000000');
+  });
+
+  it('does not save, reset or broadcast an invalid bid', async () => {
+    const { bid, prisma, gateway } = bidSetup(5000000, 20000000);
+
+    await expect(bid(5000000)).rejects.toThrow();
+
+    expect(prisma.bid.create).not.toHaveBeenCalled();
+    expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+    expect(gateway.emitBid).not.toHaveBeenCalled();
+  });
+
+  it('resets the timer to 30 seconds and broadcasts a valid bid', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const now = new Date('2026-12-02T12:00:00Z');
+      vi.setSystemTime(now);
+
+      const { bid, prisma, gateway } = bidSetup(5000000, 20000000);
+      await bid(20000000);
+
+      const deadline = new Date(now.getTime() + 30000);
+
+      expect(prisma.auctionPlayer.update).toHaveBeenCalledWith({
+        where: { id: 'auction-player' },
+        data: { biddingEndsAt: deadline },
+      });
+
+      expect(gateway.emitBid).toHaveBeenCalledOnce();
+      expect(gateway.emitBid).toHaveBeenCalledWith(
+        'test-auction',
+        expect.objectContaining({
+          amount: 20000000,
+          biddingEndsAt: deadline,
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

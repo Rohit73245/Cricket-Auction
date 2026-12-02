@@ -1,10 +1,12 @@
+import { BiddingRules } from '../../components/bidding-rules/bidding-rules';
+import { formatAuctionPrice } from '../../utils/auction-price';
 
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Auction, AuctionService } from '../../services/auction';
 
 @Component({
-  imports: [RouterLink],
+  imports: [RouterLink, BiddingRules],
   selector: 'app-team-setup',
   styleUrl: './team-setup.css',
   templateUrl: './team-setup.html',
@@ -19,8 +21,8 @@ export class TeamSetup implements OnInit {
   error = signal('');
   success = signal('');
 
-  formatPurse(purse: number | string): number {
-    return Number(purse) / 10000000;
+  formatPurse(purse: number | string): string {
+    return formatAuctionPrice(purse, this.auction()?.leagueRules?.currency);
   }
 
   ngOnInit(): void {

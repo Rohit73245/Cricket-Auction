@@ -3,6 +3,21 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 
+export interface BidIncrements {
+  source?: string;
+  mode?: string;
+  tiers?: {
+    upTo?: number;
+    below?: number;
+    increment: number;
+  }[];
+  aboveLastTier?: {
+    mode: string;
+    minimumIncrement?: number;
+    increment?: number;
+  };
+}
+
 export interface LeagueRules {
   id: string;
   leagueId: string;
@@ -17,16 +32,7 @@ export interface LeagueRules {
   minimumUnder22Players: number | null;
   rulesSource: string | null;
   verified: boolean;
-  bidIncrements?: {
-    tiers?: {
-      upTo: number;
-      increment: number;
-    }[];
-    aboveLastTier?: {
-      mode: string;
-      minimumIncrement: number;
-    };
-  } | null;
+  bidIncrements?: BidIncrements | null;
 }
 
 export interface Auction {
@@ -40,6 +46,7 @@ export interface Auction {
   selectedTeams?: string[] | null;
   leagueRulesId?: string | null;
   leagueRules?: LeagueRules | null;
+  bidIncrements?: BidIncrements | null;
   createdAt: string;
   updatedAt: string;
 }

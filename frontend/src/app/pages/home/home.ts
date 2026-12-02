@@ -103,8 +103,8 @@ export class Home implements OnInit {
   createAuction(): void {
     const trimmedName = this.name.trim();
 
-    if (!trimmedName) {
-      this.error.set('Please enter an auction name.');
+    if (trimmedName.length < 3 || trimmedName.length > 40) {
+      this.error.set('Auction name must contain 3–40 characters.');
       return;
     }
 

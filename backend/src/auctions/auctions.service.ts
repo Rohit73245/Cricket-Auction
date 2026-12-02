@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma.service.js';
+import { Prisma } from '../../generated/prisma/client.js';
 
 import { CreateAuctionDto } from './dto/create-auction.dto.js';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -77,7 +78,10 @@ export class AuctionsService {
 
         ...(rules?.verified
 
-          ? { leagueRulesId: rules.id }
+          ? {
+              leagueRulesId: rules.id,
+              bidIncrements: rules.bidIncrements ?? Prisma.DbNull,
+            }
 
           : {}),
 
@@ -346,6 +350,7 @@ export class AuctionsService {
       data: {
 
         leagueRulesId: rules.id,
+        bidIncrements: rules.bidIncrements ?? Prisma.DbNull,
 
       },
 
@@ -376,6 +381,13 @@ export class AuctionsService {
     }
 
     if (auction.mode === 'EXISTING_LEAGUE') {
+
+      if (!auction.bidIncrements) {
+        throw new BadRequestException(
+          'Bidding configuration must be attached before starting the auction.',
+        );
+      }
+
 
       if (!auction.leagueId || !auction.season) {
 
@@ -447,6 +459,15 @@ export class AuctionsService {
 
         );
 
+      }
+
+      if (
+        currentAuction.mode === 'EXISTING_LEAGUE' &&
+        !currentAuction.bidIncrements
+      ) {
+        throw new BadRequestException(
+          'Bidding configuration must be attached before starting the auction.',
+        );
       }
 
       // Initialize teams for Existing League auctions.
@@ -1375,15 +1396,17 @@ async placeBid(
 
       : Number(
 
-          livePlayer.basePrice ?? livePlayer.player.basePrice,
+          livePlayer.basePrice,
 
         );
 
-    const config = auction.leagueRules?.bidIncrements as {
+    const config = auction.bidIncrements as {
 
+      mode?: string;
       tiers?: {
 
         upTo: number;
+        below?: number;
 
         increment: number;
 
@@ -1394,6 +1417,7 @@ async placeBid(
         mode: string;
 
         minimumIncrement: number;
+        increment?: number;
 
       };
 
@@ -1415,6 +1439,21 @@ async placeBid(
 
       minimumBid = currentBid;
 
+    } else if (config.mode === 'FIXED_EXACT') {
+      const tier = config.tiers?.find(
+        (item) => item.below !== undefined && currentBid < item.below,
+      );
+
+      const increment = tier?.increment ??
+        (config.aboveLastTier?.mode === 'FIXED'
+          ? config.aboveLastTier.increment
+          : undefined);
+
+      if (increment === undefined || !Number.isFinite(increment) || increment <= 0) {
+        throw new BadRequestException('Invalid fixed bidding increment.');
+      }
+
+      minimumBid = currentBid + increment;
     } else {
 
       const tier = config.tiers?.find(
@@ -1449,6 +1488,12 @@ async placeBid(
 
     }
 
+    if (config.mode === 'FIXED_EXACT' && data.amount !== minimumBid) {
+      throw new BadRequestException(
+        `The next valid bid must be exactly ${minimumBid}.`,
+      );
+    }
+
     if (data.amount < minimumBid) {
 
       throw new BadRequestException(
@@ -1461,6 +1506,7 @@ async placeBid(
 
     if (
 
+      config.mode !== 'FIXED_EXACT' &&
       previousBid &&
 
       config.aboveLastTier?.mode !== 'AUCTIONEER_DISCRETION'

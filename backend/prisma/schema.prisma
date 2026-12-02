@@ -72,8 +72,9 @@ model Auction {
   auctionPlayers AuctionPlayer[]
   bids           Bid[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  bidIncrements Json?
 
   @@index([status, createdAt])
   @@index([leagueRulesId])
@@ -147,7 +148,7 @@ model AuctionPlayer {
   teamId           String?             @db.Uuid
   status           PlayerAuctionStatus @default(QUEUED)
   queueOrder       Int
-  basePrice        Decimal?            @db.Decimal(12, 2)
+  basePrice        Decimal             @db.Decimal(12, 2)
   soldPrice        Decimal?            @db.Decimal(12, 2)
   biddingStartedAt DateTime?
   biddingEndsAt    DateTime?
