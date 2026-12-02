@@ -9,49 +9,14 @@
 
 .page {
   min-height: 100vh;
-  background: #f4f7fb;
-  color: #15233b;
+  background: var(--app-bg);
+  color: var(--text-primary);
 }
 
-.topbar {
-  min-height: 72px;
-  padding: 0 7%;
-  background: #101d33;
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.brand {
-  color: white;
-  text-decoration: none;
-  font-size: 18px;
-  font-weight: 850;
-  letter-spacing: 1px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand-icon {
-  font-size: 27px;
-}
-
-.brand-light {
-  color: #7fafff;
-}
-
-.top-label,
 .eyebrow {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 1.8px;
-}
-
-.top-label {
-  color: #aabbd4;
 }
 
 .container {
@@ -64,7 +29,7 @@
 }
 
 .eyebrow {
-  color: #2765c7;
+  color: var(--accent-text);
 }
 
 .hero h1 {
@@ -75,13 +40,13 @@
 }
 
 .hero h1 span {
-  color: #2868d7;
+  color: var(--accent-text);
 }
 
 .hero p,
 .section-heading p,
 .info-card p {
-  color: #69778d;
+  color: var(--text-secondary);
   line-height: 1.7;
 }
 
@@ -103,9 +68,9 @@
 }
 
 .form-card {
-  background: white;
-  border: 1px solid #e3eaf4;
-  box-shadow: 0 10px 30px #172d4c0a;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 
 .section-heading {
@@ -121,8 +86,8 @@
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: #e9f1ff;
-  color: #2868d7;
+  background: var(--primary-soft);
+  color: var(--accent-text);
   font-weight: 800;
 }
 
@@ -153,19 +118,19 @@ input,
 select {
   width: 100%;
   min-height: 48px;
-  border: 1px solid #dbe3ef;
+  border: 1px solid var(--border);
   border-radius: 9px;
   padding: 0 13px;
-  background: #fbfcff;
-  color: #15233b;
+  background: var(--input-bg);
+  color: var(--text-primary);
   font: inherit;
   font-size: 14px;
 }
 
 input:focus,
 select:focus {
-  outline: 2px solid #9bbcff;
-  border-color: #2868d7;
+  outline: 2px solid var(--primary);
+  border-color: var(--accent-text);
 }
 
 button {
@@ -173,8 +138,8 @@ button {
   margin-top: 18px;
   border: 0;
   border-radius: 9px;
-  background: #2868d7;
-  color: white;
+  background: var(--primary);
+  color: var(--text-on-primary);
   font: inherit;
   font-weight: 800;
   cursor: pointer;
@@ -182,7 +147,7 @@ button {
 }
 
 button:hover {
-  background: #174fae;
+  background: var(--primary-hover);
 }
 
 button:disabled {
@@ -252,8 +217,8 @@ button:disabled {
 .count,
 .status {
   border-radius: 100px;
-  background: #e7efff;
-  color: #2458a8;
+  background: var(--primary-soft);
+  color: var(--accent-text);
   padding: 7px 12px;
   font-size: 11px;
   font-weight: 800;
@@ -268,8 +233,8 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: white;
-  border: 1px solid #e3eaf4;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 13px;
   padding: 16px;
 }
@@ -281,7 +246,7 @@ button:disabled {
   height: 45px;
   flex-shrink: 0;
   border-radius: 12px;
-  background: #edf3ff;
+  background: var(--primary-soft);
   font-size: 23px;
 }
 
@@ -298,47 +263,39 @@ button:disabled {
 
 .auction-details p {
   margin: 0;
-  color: #738097;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
 .empty-state {
   padding: 25px;
-  background: white;
-  border: 1px dashed #cad5e5;
+  background: var(--surface);
+  border: 1px dashed var(--border);
   border-radius: 12px;
-  color: #69778d;
+  color: var(--text-secondary);
   text-align: center;
 }
 
 .success-message {
-  color: #137547;
+  color: var(--success);
   font-size: 13px;
 }
 
 .error-message {
-  color: #bd3030;
+  color: var(--danger);
   font-size: 13px;
 }
 
 footer {
-  border-top: 1px solid #e2e8f1;
+  border-top: 1px solid var(--border);
   padding: 22px 6%;
   text-align: center;
-  color: #738097;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
 @media (max-width: 760px) {
-  .topbar {
-    padding: 0 6%;
-  }
-
-  .top-label {
-    display: none;
-  }
-
-  .container {
+.container {
     width: 90%;
   }
 
@@ -371,7 +328,7 @@ footer {
 
 .auction-row:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(20, 40, 70, 0.10);
+  box-shadow: var(--shadow-md);
 }
 
 /* League and season field spacing */
@@ -381,8 +338,8 @@ footer {
   gap: 12px;
   margin-top: 12px;
   padding: 18px;
-  background: #f4f7fc;
-  border: 1px solid #e3eaf4;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 
@@ -400,7 +357,15 @@ footer {
 
 .league-selection .hint {
   margin: 8px 0 0;
-  color: #69778d;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+input::placeholder {
+  color: var(--text-secondary);
+}
+
+button:disabled {
+  cursor: not-allowed;
 }

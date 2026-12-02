@@ -1,0 +1,26 @@
+<header class="site-header">
+  <div class="header-inner">
+    <a routerLink="/" class="brand">
+      <span class="brand-icon">🏏</span>
+      <div>
+        <strong>CRICKET <span>AUCTION</span></strong>
+        <small>YOUR LEAGUE. YOUR AUCTION.</small>
+      </div>
+    </a>
+
+    <nav aria-label="Main navigation">
+      <a routerLink="/"
+         routerLinkActive="active"
+         [routerLinkActiveOptions]="{ exact: true }">
+        Home
+      </a>
+
+      <a routerLink="/player-stats"
+         routerLinkActive="active">
+        Player Stats
+      </a>
+
+      <app-theme-toggle />
+    </nav>
+  </div>
+</header>

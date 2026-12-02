@@ -2,13 +2,13 @@
   max-width: 1000px;
   margin: 40px auto;
   padding: 30px;
-  font-family: Arial, sans-serif;
-  color: #1e293b;
+  font-family: var(--font-family);
+  color: var(--text-primary);
 }
 
 .stats-page h1 {
   text-align: center;
-  color: #123b70;
+  color: var(--text-primary);
   margin-bottom: 30px;
 }
 
@@ -17,7 +17,7 @@
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
-  background: #f1f5f9;
+  background: var(--surface-alt);
   padding: 20px;
   border-radius: 12px;
   margin-bottom: 25px;
@@ -31,13 +31,13 @@
   flex: 1;
   min-width: 180px;
   padding: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 .search-box button {
-  background: #123b70;
-  color: white;
+  background: var(--primary);
+  color: var(--text-on-primary);
   border: none;
   padding: 11px 20px;
   border-radius: 6px;
@@ -45,26 +45,26 @@
 }
 
 .search-box button:hover {
-  background: #1d4ed8;
+  background: var(--primary-hover);
 }
 
 .stats-card {
-  background: white;
-  border: 1px solid #e2e8f0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 25px;
-  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-sm);
 }
 
 .stats-card h2 {
-  color: #123b70;
+  color: var(--text-primary);
   margin-top: 0;
 }
 
 .status {
   display: inline-block;
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--success);
   font-weight: bold;
   padding: 8px 14px;
   border-radius: 20px;
@@ -78,7 +78,7 @@
 }
 
 .stat-item {
-  background: #eff6ff;
+  background: var(--primary-soft);
   padding: 18px;
   border-radius: 10px;
   text-align: center;
@@ -86,18 +86,18 @@
 
 .stat-item span {
   display: block;
-  color: #64748b;
+  color: var(--text-secondary);
   text-transform: capitalize;
   margin-bottom: 8px;
 }
 
 .stat-item strong {
   font-size: 22px;
-  color: #123b70;
+  color: var(--text-primary);
 }
 
 .error {
-  color: #dc2626;
+  color: var(--danger);
   text-align: center;
 }
 
@@ -115,7 +115,132 @@
   flex: 1;
   min-width: 180px;
   padding: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: white;
+  background: var(--surface);
+}
+/* Theme-aware statistics controls */
+
+.stats-page {
+  margin: 0 auto;
+  padding-block: 32px 60px;
+}
+
+.search-box {
+  border: 1px solid var(--border);
+}
+
+.search-box input,
+.search-box select {
+  background: var(--input-bg);
+  color: var(--text-primary);
+  min-height: 44px;
+  font: inherit;
+}
+
+.search-box button {
+  min-height: 44px;
+  font: inherit;
+  font-weight: 600;
+}
+
+.search-box button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.stat-item strong {
+  color: var(--accent-text);
+}
+
+.status.unavailable {
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 600px) {
+  .search-box input,
+  .search-box select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .stats-card {
+    padding: 16px;
+  }
+}
+
+
+/* Searchable player selection */
+
+.player-search {
+  position: relative;
+  flex: 2;
+  min-width: 240px;
+}
+
+.player-search label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.player-search input {
+  width: 100%;
+  min-width: 0;
+}
+
+.player-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.search-box .player-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  width: 100%;
+  padding: 12px 16px;
+  background: var(--surface);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  text-align: left;
+}
+
+.search-box .player-option:hover,
+.search-box .player-option:focus-visible {
+  background: var(--primary-soft);
+}
+
+.player-option span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.search-box .close-results {
+  width: 100%;
+  background: var(--surface-alt);
+  color: var(--text-secondary);
+}
+
+.no-results {
+  padding: 12px 16px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 600px) {
+  .player-search {
+    width: 100%;
+    min-width: 0;
+  }
 }

@@ -5,19 +5,47 @@
     @if (playersLoading()) {
       <p>Loading players...</p>
     } @else {
-      <label for="player">Select Player</label>
+      <div class="player-search">
+        <label for="player">Search player</label>
 
-      <select
-        id="player"
-        [value]="selectedPlayerId()"
-        (change)="onPlayerChange($any($event.target).value)"
-      >
-        @for (player of players(); track player.id) {
-          <option [value]="player.id">
-            {{ player.name }} — {{ player.role }}
-          </option>
+        <input
+          id="player"
+          type="search"
+          placeholder="Enter player name..."
+          autocomplete="off"
+          [value]="playerSearch()"
+          [disabled]="loading()"
+          (focus)="searchOpen.set(true)"
+          (input)="searchPlayer($any($event.target).value)"
+          (keydown.escape)="searchOpen.set(false)"
+        />
+
+        @if (searchOpen()) {
+          <div class="player-results">
+            @for (player of filteredPlayers(); track player.id) {
+              <button
+                type="button"
+                class="player-option"
+                [disabled]="loading()"
+                (click)="selectPlayer(player)"
+              >
+                <strong>{{ player.name }}</strong>
+                <span>{{ formatRole(player.role) }}</span>
+              </button>
+            } @empty {
+              <p class="no-results">No matching players found.</p>
+            }
+
+            <button
+              type="button"
+              class="close-results"
+              (click)="searchOpen.set(false)"
+            >
+              Close results
+            </button>
+          </div>
         }
-      </select>
+      </div>
     }
 
     <label for="season">Season</label>
@@ -49,7 +77,7 @@
       <h2>{{ player.playerName }}</h2>
       <p>Season: {{ player.season }}</p>
 
-      <div class="status">
+      <div class="status" [class.unavailable]="player.displayStatus === 'N/A'">
         {{ getStatsLabel(player) }}
       </div>
 

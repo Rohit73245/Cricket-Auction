@@ -96,7 +96,7 @@
             <span class="eyebrow">REAL-TIME AUCTION</span>
             <h2>Player on the block</h2>
           </div>
-          <span class="live-tag">
+          <span class="live-tag" [class.waiting]="!livePlayer()">
             <span></span>
             {{ livePlayer() ? 'LIVE' : 'WAITING' }}
           </span>

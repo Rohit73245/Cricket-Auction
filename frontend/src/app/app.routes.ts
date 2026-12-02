@@ -1,22 +1,42 @@
-import { auctionSetupGuard } from './guards/auction-setup.guard';
 import { Routes } from '@angular/router';
 import { Home } from './pages/home/home';
-import { AuctionDetails } from './pages/auction-details/auction-details';
-import { LeagueSelection } from './pages/league-selection/league-selection';
-import { TeamSetup } from './pages/team-setup/team-setup';
-import { PlayerStats } from './pages/player-stats/player-stats';
-
-import { PlayerPool } from './pages/player-pool/player-pool';
-
-import { AuctionReview } from './pages/auction-review/auction-review';
+import { auctionSetupGuard } from './guards/auction-setup.guard';
 
 export const routes: Routes = [
-  { path: '', component: Home },
-  { path: 'auctions/:id/league', component: LeagueSelection, canActivate: [auctionSetupGuard] },
-  { path: 'auctions/:id/team-setup', component: TeamSetup, canActivate: [auctionSetupGuard] },
-  { path: 'auctions/:id/player-pool', component: PlayerPool, canActivate: [auctionSetupGuard] },
-  { path: 'auctions/:id/review', component: AuctionReview, canActivate: [auctionSetupGuard] },
-  { path: 'auctions/:id', component: AuctionDetails },
-  { path: 'player-stats', component: PlayerStats },
-  { path: '**', redirectTo: '' },
+  {
+    path: '',
+    component: Home
+  },
+  {
+    path: 'auctions/:id/league',
+    loadComponent: () => import('./pages/league-selection/league-selection').then(m => m.LeagueSelection),
+    canActivate: [auctionSetupGuard]
+  },
+  {
+    path: 'auctions/:id/team-setup',
+    loadComponent: () => import('./pages/team-setup/team-setup').then(m => m.TeamSetup),
+    canActivate: [auctionSetupGuard]
+  },
+  {
+    path: 'auctions/:id/player-pool',
+    loadComponent: () => import('./pages/player-pool/player-pool').then(m => m.PlayerPool),
+    canActivate: [auctionSetupGuard]
+  },
+  {
+    path: 'auctions/:id/review',
+    loadComponent: () => import('./pages/auction-review/auction-review').then(m => m.AuctionReview),
+    canActivate: [auctionSetupGuard]
+  },
+  {
+    path: 'auctions/:id',
+    loadComponent: () => import('./pages/auction-details/auction-details').then(m => m.AuctionDetails)
+  },
+  {
+    path: 'player-stats',
+    loadComponent: () => import('./pages/player-stats/player-stats').then(m => m.PlayerStats)
+  },
+  {
+    path: '**',
+    redirectTo: ''
+  }
 ];

@@ -1,29 +1,16 @@
 :host {
   display: block;
   min-height: 100vh;
-  color: #17243b;
-  background: #f5f7fc;
+  color: var(--text-primary);
+  background: var(--app-bg);
 }
 
 * {
   box-sizing: border-box;
 }
 
-.league-topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 22px max(5%, calc((100% - 1120px) / 2));
-  background: #fff;
-  border-bottom: 1px solid #e6ebf5;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 1px;
-}
-
-.brand,
 .back-link {
-  color: #245fc5;
+  color: var(--accent-text);
   text-decoration: none;
   font-weight: 800;
 }
@@ -44,7 +31,7 @@
 }
 
 .eyebrow {
-  color: #3268cc;
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 1.5px;
@@ -57,22 +44,22 @@
 }
 
 .intro h1 span {
-  color: #3268cc;
+  color: var(--accent-text);
 }
 
 .intro > p:last-child,
 .league-heading p:last-child {
-  color: #77849a;
+  color: var(--text-secondary);
 }
 
 .league-card,
 .teams-section {
   padding: 28px;
   margin-bottom: 24px;
-  background: white;
-  border: 1px solid #e1e8f5;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 20px;
-  box-shadow: 0 12px 35px #1b31550a;
+  box-shadow: var(--shadow-sm);
 }
 
 .league-heading,
@@ -113,15 +100,15 @@ select {
   width: 100%;
   max-width: 360px;
   padding: 13px;
-  border: 1px solid #dce4f1;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #f9fbff;
-  color: #17243b;
+  background: var(--input-bg);
+  color: var(--text-primary);
   font: inherit;
 }
 
 .hint {
-  color: #7c899e;
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -129,8 +116,8 @@ select {
 .team-count {
   padding: 9px 13px;
   border-radius: 20px;
-  color: #245fc5;
-  background: #eaf1ff;
+  color: var(--accent-text);
+  background: var(--primary-soft);
   font-size: 12px;
   font-weight: 800;
   white-space: nowrap;
@@ -151,18 +138,18 @@ select {
   min-height: 88px;
   padding: 16px;
   text-align: left;
-  border: 1px solid #e0e7f2;
+  border: 1px solid var(--border);
   border-left: 4px solid var(--team-color);
   border-radius: 13px;
-  background: white;
-  color: #26354b;
+  background: var(--surface);
+  color: var(--text-primary);
   cursor: pointer;
   font: inherit;
 }
 
 .team-card.selected {
   border-color: var(--team-color);
-  background: #f6f8fd;
+  background: var(--primary-soft);
 }
 
 .team-badge {
@@ -177,9 +164,7 @@ select {
   font-weight: 900;
 }
 
-.team-card:first-child .team-badge {
-  color: #17243b;
-}
+
 
 .team-name {
   flex: 1;
@@ -200,8 +185,8 @@ select {
   padding: 16px;
   border: 0;
   border-radius: 12px;
-  background: #245fc5;
-  color: white;
+  background: var(--primary);
+  color: var(--text-on-primary);
   font: inherit;
   font-weight: 800;
   cursor: pointer;
@@ -213,16 +198,12 @@ select {
 }
 
 .warning {
-  color: #b45309;
+  color: var(--warning);
   font-size: 13px;
 }
 
 @media (max-width: 640px) {
-  .league-topbar {
-    padding: 18px;
-  }
-
-  .league-container {
+.league-container {
     padding: 22px 14px 40px;
   }
 
@@ -237,5 +218,62 @@ select {
 
   .league-heading h2 {
     font-size: 20px;
+  }
+}
+
+/* Locked league and season */
+
+.locked-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.locked-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.locked-item > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.locked-item strong {
+  font-size: 20px;
+}
+
+.locked-item .lock-label {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.team-card.selected {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
+.team-check {
+  color: var(--accent-text);
+}
+
+.team-badge {
+  color: white;
+  text-shadow: 0 1px 3px #000, 0 0 3px #000;
+}
+
+.continue-button:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+@media (max-width: 640px) {
+  .locked-details {
+    grid-template-columns: 1fr;
   }
 }

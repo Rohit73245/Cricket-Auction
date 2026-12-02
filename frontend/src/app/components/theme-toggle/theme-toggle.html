@@ -1,0 +1,12 @@
+<button
+  type="button"
+  class="theme-toggle"
+  (click)="themeService.toggleTheme()"
+  [attr.aria-label]="themeService.theme() === 'light'
+    ? 'Switch to dark mode'
+    : 'Switch to light mode'"
+  [title]="themeService.theme() === 'light'
+    ? 'Switch to dark mode'
+    : 'Switch to light mode'">
+  {{ themeService.theme() === 'light' ? '☾' : '☀' }}
+</button>

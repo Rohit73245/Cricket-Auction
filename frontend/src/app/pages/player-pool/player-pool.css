@@ -1,28 +1,11 @@
 :host {
   display: block;
-  color: #172033;
+  color: var(--text-primary);
 }
 
 .pool-page {
   min-height: 100vh;
-  background: #f5f7fb;
-}
-
-.pool-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 5%;
-  background: #101827;
-  color: white;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.brand {
-  color: white;
-  text-decoration: none;
-  font-weight: 800;
+  background: var(--app-bg);
 }
 
 .pool-container {
@@ -32,7 +15,7 @@
 }
 
 .back-link {
-  color: #64748b;
+  color: var(--text-secondary);
   text-decoration: none;
   font-size: 14px;
 }
@@ -42,7 +25,7 @@
 }
 
 .eyebrow {
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 1.5px;
@@ -54,11 +37,11 @@
 }
 
 .intro h1 span {
-  color: #16834b;
+  color: var(--accent-text);
 }
 
 .intro p {
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .competition,
@@ -75,7 +58,7 @@
 }
 
 .competition span {
-  background: #e2e8f0;
+  background: var(--primary-soft);
   padding: 7px 12px;
   border-radius: 20px;
   font-size: 12px;
@@ -93,15 +76,15 @@
 .filter-card,
 .player-card,
 .save-card {
-  background: white;
-  border: 1px solid #e2e8f0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 14px;
   padding: 20px;
 }
 
 .summary-card span {
   display: block;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 14px;
 }
 
@@ -112,11 +95,11 @@
 }
 
 .selected strong {
-  color: #15803d;
+  color: var(--success);
 }
 
 .excluded strong {
-  color: #b45309;
+  color: var(--warning);
 }
 
 .filter-card {
@@ -127,10 +110,10 @@
 .filter-card select {
   box-sizing: border-box;
   padding: 12px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
-  color: #172033;
+  background: var(--surface);
+  color: var(--text-primary);
   font: inherit;
   min-width: 0;
 }
@@ -148,16 +131,16 @@
 
 button {
   padding: 10px 14px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: white;
-  color: #172033;
+  background: var(--surface);
+  color: var(--text-primary);
   font-weight: 600;
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--surface-alt);
 }
 
 button:disabled {
@@ -171,7 +154,7 @@ button:disabled {
 
 .player-toolbar p {
   font-size: 14px;
-  color: #64748b;
+  color: var(--text-secondary);
 }
 
 .selection-actions {
@@ -195,31 +178,31 @@ table {
 th, td {
   padding: 14px 12px;
   text-align: left;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--border);
 }
 
 th {
   position: sticky;
   top: 0;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--surface-alt);
+  color: var(--text-secondary);
   z-index: 1;
 }
 
 tbody tr:hover {
-  background: #f8fafc;
+  background: var(--surface-alt);
 }
 
 input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: #15803d;
+  accent-color: var(--primary);
   cursor: pointer;
 }
 
 .excluded-row {
-  background: #f8fafc;
-  color: #64748b;
+  background: var(--surface-alt);
+  color: var(--text-secondary);
 }
 
 .official-price,
@@ -232,18 +215,18 @@ input[type="checkbox"] {
 }
 
 .official-price {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .mock-price {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
 .price-note,
 .message {
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -263,14 +246,14 @@ input[type="checkbox"] {
 }
 
 .save-button {
-  background: #15803d;
-  color: white;
+  background: var(--primary);
+  color: var(--text-on-primary);
   border: none;
   padding: 14px 22px;
 }
 
 .save-button:hover:not(:disabled) {
-  background: #166534;
+  background: var(--primary-hover);
 }
 
 .error,
@@ -281,13 +264,13 @@ input[type="checkbox"] {
 }
 
 .error {
-  background: #fee2e2;
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .success-message {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 @media (max-width: 600px) {
@@ -324,5 +307,59 @@ input[type="checkbox"] {
 
   .save-button {
     width: 100%;
+  }
+}
+
+/* Theme-aware player selection controls */
+
+.filter-card input,
+.filter-card select {
+  background: var(--input-bg);
+}
+
+.filter-card input::placeholder {
+  color: var(--text-secondary);
+}
+
+.competition span,
+.eyebrow {
+  color: var(--accent-text);
+}
+
+.back-link:hover {
+  color: var(--accent-text);
+}
+
+.excluded-row {
+  background: var(--surface-alt);
+}
+
+.excluded-row td:first-child {
+  border-left: 3px solid var(--warning);
+}
+
+input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+}
+
+.table-wrapper {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.summary-card,
+.filter-card,
+.player-card,
+.save-card {
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 380px) {
+  .summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .competition {
+    flex-wrap: wrap;
   }
 }

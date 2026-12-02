@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { KeyValuePipe } from '@angular/common';
 import { PlayerService, Player, PlayerSeasonStats } from '../../services/player';
 
@@ -14,6 +14,38 @@ export class PlayerStats implements OnInit {
 
   players = signal<Player[]>([]);
   selectedPlayerId = signal('');
+  playerSearch = signal('');
+  searchOpen = signal(false);
+
+  filteredPlayers = computed(() => {
+    const query = this.playerSearch().trim().toLowerCase();
+
+    return this.players()
+      .filter(player => player.name.toLowerCase().includes(query))
+      .slice(0, 12);
+  });
+
+  searchPlayer(value: string): void {
+    this.playerSearch.set(value);
+    this.selectedPlayerId.set('');
+    this.stats.set(null);
+    this.error.set('');
+    this.searchOpen.set(true);
+  }
+
+  selectPlayer(player: Player): void {
+    this.selectedPlayerId.set(player.id);
+    this.playerSearch.set(player.name);
+    this.searchOpen.set(false);
+    this.loadStats();
+  }
+
+  formatRole(role: string): string {
+    return role.toLowerCase()
+      .replaceAll('_', ' ')
+      .replace(/\b\w/g, letter => letter.toUpperCase());
+  }
+
   season = signal('2026');
 
   stats = signal<PlayerSeasonStats | null>(null);
@@ -27,10 +59,7 @@ export class PlayerStats implements OnInit {
         this.players.set(result);
         this.playersLoading.set(false);
 
-        if (result.length > 0) {
-          this.selectedPlayerId.set(result[0].id);
-          this.loadStats();
-        }
+
       },
       error: () => {
         this.error.set('Could not load players. Check your backend.');
@@ -104,8 +133,5 @@ export class PlayerStats implements OnInit {
     return source + (player.careerComplete ? ' CAREER' : ' RECORDS');
   }
 
-  onPlayerChange(playerId: string): void {
-    this.selectedPlayerId.set(playerId);
-    this.loadStats();
-  }
+
 }
