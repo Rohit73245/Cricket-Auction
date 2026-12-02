@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 
 import { AuctionsService } from './auctions.service.js';
@@ -119,6 +120,17 @@ markPlayerUnsold(@Param('id') id: string) {
   }
 
   // Get auction players in queue order.
+  @Put(':id/player-pool')
+  savePlayerPool(
+    @Param('id') id: string,
+    @Body() body: { playerIds: string[] },
+  ) {
+    return this.auctionsService.savePlayerPool(
+      id,
+      body?.playerIds,
+    );
+  }
+
   @Get(':id/eligible-players')
   getEligiblePlayers(@Param('id') id: string) {
     return this.auctionsService.getEligiblePlayers(id);

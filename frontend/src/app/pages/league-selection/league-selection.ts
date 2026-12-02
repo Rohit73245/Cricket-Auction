@@ -180,6 +180,10 @@ export class LeagueSelection implements OnInit {
   }
 
   toggleTeam(short: string): void {
+    if (this.auction()?.status !== 'DRAFT' || this.saving()) {
+      return;
+    }
+
     this.selectedTeams.update(current =>
       current.includes(short)
         ? current.filter(team => team !== short)
@@ -192,6 +196,10 @@ export class LeagueSelection implements OnInit {
   }
 
   continueToTeamSetup(): void {
+    if (this.auction()?.status !== 'DRAFT' || this.saving()) {
+      return;
+    }
+
     if (this.selectedTeams().length < 2) {
       this.errorMessage.set('Please select at least two teams.');
       return;

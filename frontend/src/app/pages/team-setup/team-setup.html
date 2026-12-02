@@ -139,7 +139,15 @@
           </p>
         </div>
 
-        @if (data.status === 'DRAFT') {
+        @if (data.status === 'DRAFT' && data.mode === 'EXISTING_LEAGUE') {
+          <button
+            class="start-auction-button"
+            [disabled]="!data.leagueRules?.verified ||
+              (data.selectedTeams?.length ?? 0) < 2"
+            [routerLink]="['/auctions', data.id, 'player-pool']">
+            Continue to Player Selection →
+          </button>
+        } @else if (data.status === 'DRAFT') {
           <button
             class="start-auction-button"
             [disabled]="starting() ||
@@ -161,7 +169,7 @@
 
         @if (data.mode === 'EXISTING_LEAGUE' && !data.leagueRules?.verified) {
           <p class="message">
-            Start is locked until verified official rules are attached.
+            Progression is locked until verified official rules are attached.
           </p>
         }
       </section>

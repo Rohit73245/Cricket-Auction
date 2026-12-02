@@ -125,3 +125,132 @@ describe('Auction setup validation', () => {
     );
   });
 });
+
+
+describe('Player pool selection', () => {
+  const a = '00000000-0000-4000-8000-000000000001';
+  const b = '00000000-0000-4000-8000-000000000002';
+  const c = '00000000-0000-4000-8000-000000000003';
+
+  function poolSetup(status = 'DRAFT', mode = 'EXISTING_LEAGUE') {
+    const prisma = {
+      auction: {
+        findUnique: vi.fn().mockResolvedValue({
+          status, mode, leagueId: 'IPL', season: '2026',
+        }),
+      },
+      leagueAuctionPlayer: {
+        findMany: vi.fn().mockImplementation(async ({ where }) =>
+          [
+            { playerId: a, basePrice: 20000000 },
+            { playerId: b, basePrice: 5000000 },
+          ].filter(p => where.playerId.in.includes(p.playerId))
+        ),
+      },
+      auctionPlayer: {
+        count: vi.fn().mockResolvedValue(0),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        createMany: vi.fn().mockResolvedValue({ count: 2 }),
+      },
+      bid: {
+        count: vi.fn().mockResolvedValue(0),
+      },
+      $transaction: vi.fn(),
+    };
+
+    prisma.$transaction.mockImplementation(
+      async callback => callback(prisma),
+    );
+
+    const service = new AuctionsService(prisma as any, {} as any);
+    const save = (ids: string[]) =>
+      service.savePlayerPool('test-auction', ids);
+
+    return { prisma, save };
+  }
+
+  it('accepts all eligible players', async () => {
+    const { save } = poolSetup();
+    expect((await save([a, b])).selectedCount).toBe(2);
+  });
+
+  it('allows manual player exclusion', async () => {
+    const { save } = poolSetup();
+    expect((await save([a])).selectedCount).toBe(1);
+  });
+
+  it('allows restoring excluded players', async () => {
+    const { save } = poolSetup();
+    await save([a]);
+    expect((await save([a, b])).selectedCount).toBe(2);
+  });
+
+  it('rejects duplicate players', async () => {
+    const { save } = poolSetup();
+    await expect(save([a, a])).rejects.toThrow('Duplicate');
+  });
+
+  it('rejects an empty selection', async () => {
+    const { save } = poolSetup();
+    await expect(save([])).rejects.toThrow('at least one');
+  });
+
+  it('rejects invalid player IDs', async () => {
+    const { save } = poolSetup();
+    await expect(save(['invalid'])).rejects.toThrow('valid player');
+  });
+
+  it('rejects ineligible players without deleting the queue', async () => {
+    const { save, prisma } = poolSetup();
+    await expect(save([a, c])).rejects.toThrow('ineligible');
+    expect(prisma.auctionPlayer.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.auctionPlayer.createMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects changes to an active auction', async () => {
+    const { save } = poolSetup('ACTIVE');
+    await expect(save([a])).rejects.toThrow('before the auction starts');
+  });
+
+  it('rejects Existing League pool selection in Custom mode', async () => {
+    const { save } = poolSetup('DRAFT', 'CUSTOM');
+    await expect(save([a])).rejects.toThrow('Existing League');
+  });
+
+  it('accepts eligible players without statistics', async () => {
+    const { save } = poolSetup();
+    expect((await save([a])).selectedCount).toBe(1);
+  });
+
+  it('preserves season prices and selected queue order', async () => {
+    const { save, prisma } = poolSetup();
+    await save([b, a]);
+
+    expect(prisma.auctionPlayer.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          auctionId: 'test-auction', playerId: b,
+          queueOrder: 1, status: 'QUEUED', basePrice: 5000000,
+        },
+        {
+          auctionId: 'test-auction', playerId: a,
+          queueOrder: 2, status: 'QUEUED', basePrice: 20000000,
+        },
+      ],
+    });
+  });
+
+  it('protects processed player records', async () => {
+    const { save, prisma } = poolSetup();
+    prisma.auctionPlayer.count.mockResolvedValue(1);
+    await expect(save([a])).rejects.toThrow('Processed');
+    expect(prisma.auctionPlayer.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('protects auctions with existing bids', async () => {
+    const { save, prisma } = poolSetup();
+    prisma.bid.count.mockResolvedValue(1);
+    await expect(save([a])).rejects.toThrow('after bidding');
+    expect(prisma.auctionPlayer.deleteMany).not.toHaveBeenCalled();
+  });
+});

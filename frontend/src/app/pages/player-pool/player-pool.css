@@ -1,0 +1,328 @@
+:host {
+  display: block;
+  color: #172033;
+}
+
+.pool-page {
+  min-height: 100vh;
+  background: #f5f7fb;
+}
+
+.pool-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 5%;
+  background: #101827;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.brand {
+  color: white;
+  text-decoration: none;
+  font-weight: 800;
+}
+
+.pool-container {
+  max-width: 1400px;
+  margin: auto;
+  padding: 32px 24px;
+}
+
+.back-link {
+  color: #64748b;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.intro {
+  margin: 28px 0;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.intro h1 {
+  font-size: clamp(30px, 5vw, 48px);
+  margin: 10px 0;
+}
+
+.intro h1 span {
+  color: #16834b;
+}
+
+.intro p {
+  color: #64748b;
+}
+
+.competition,
+.player-toolbar,
+.save-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.competition {
+  margin-bottom: 20px;
+}
+
+.competition span {
+  background: #e2e8f0;
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.summary-card,
+.filter-card,
+.player-card,
+.save-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 20px;
+}
+
+.summary-card span {
+  display: block;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.summary-card strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 32px;
+}
+
+.selected strong {
+  color: #15803d;
+}
+
+.excluded strong {
+  color: #b45309;
+}
+
+.filter-card {
+  margin-bottom: 20px;
+}
+
+.filter-card input,
+.filter-card select {
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  color: #172033;
+  font: inherit;
+  min-width: 0;
+}
+
+.filter-card input {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+button {
+  padding: 10px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  color: #172033;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.player-toolbar {
+  margin-bottom: 16px;
+}
+
+.player-toolbar p {
+  font-size: 14px;
+  color: #64748b;
+}
+
+.selection-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.table-wrapper {
+  overflow: auto;
+  max-height: 600px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+th, td {
+  padding: 14px 12px;
+  text-align: left;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: #f1f5f9;
+  color: #475569;
+  z-index: 1;
+}
+
+tbody tr:hover {
+  background: #f8fafc;
+}
+
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #15803d;
+  cursor: pointer;
+}
+
+.excluded-row {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.official-price,
+.mock-price {
+  display: inline-block;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.official-price {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.mock-price {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.price-note,
+.message {
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.price-note {
+  margin: 18px 0;
+}
+
+.save-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.save-card p {
+  margin: 4px 0;
+  font-size: 14px;
+}
+
+.save-button {
+  background: #15803d;
+  color: white;
+  border: none;
+  padding: 14px 22px;
+}
+
+.save-button:hover:not(:disabled) {
+  background: #166534;
+}
+
+.error,
+.success-message {
+  padding: 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.success-message {
+  background: #dcfce7;
+  color: #166534;
+}
+
+@media (max-width: 600px) {
+  .pool-container {
+    padding: 20px 12px;
+  }
+
+  .summary-grid {
+    gap: 8px;
+  }
+
+  .summary-card {
+    padding: 12px;
+  }
+
+  .summary-card strong {
+    font-size: 24px;
+  }
+
+  .summary-card span {
+    font-size: 11px;
+  }
+
+  .player-toolbar,
+  .save-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .player-card,
+  .filter-card {
+    padding: 12px;
+  }
+
+  .save-button {
+    width: 100%;
+  }
+}

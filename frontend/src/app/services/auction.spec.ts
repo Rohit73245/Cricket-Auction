@@ -1,12 +1,19 @@
 import { TestBed } from '@angular/core/testing';
-import { Auction } from './auction';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { AuctionService } from './auction';
 
-describe('Auction', () => {
-  let service: Auction;
+describe('AuctionService', () => {
+  let service: AuctionService;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
-    service = TestBed.inject(Auction);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting()
+      ]
+    });
+    service = TestBed.inject(AuctionService);
   });
 
   it('should be created', () => {

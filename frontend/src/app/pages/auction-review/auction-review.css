@@ -1,0 +1,313 @@
+:host {
+  display: block;
+  color: #172033;
+}
+
+.review-page {
+  min-height: 100vh;
+  background: #f5f7fb;
+}
+
+.review-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 5%;
+  background: #101827;
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.brand {
+  color: white;
+  text-decoration: none;
+  font-weight: 800;
+}
+
+.review-container {
+  max-width: 1100px;
+  margin: auto;
+  padding: 32px 24px;
+}
+
+.back-link {
+  color: #64748b;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.intro {
+  margin: 28px 0;
+}
+
+.eyebrow {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+}
+
+.intro h1 {
+  font-size: clamp(30px, 5vw, 48px);
+  margin: 10px 0;
+}
+
+.intro h1 span {
+  color: #15803d;
+}
+
+.intro p {
+  color: #64748b;
+}
+
+.review-card,
+.action-card,
+.warning-card {
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 24px;
+  margin-bottom: 20px;
+}
+
+.review-card h2 {
+  margin: 0 0 20px;
+  font-size: 21px;
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.details-grid > div {
+  padding: 16px;
+  background: #f8fafc;
+  border-radius: 10px;
+}
+
+.details-grid span,
+.summary-card span,
+.team-purse span {
+  display: block;
+  color: #64748b;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.details-grid strong {
+  overflow-wrap: anywhere;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.section-heading h2 {
+  margin: 0;
+}
+
+.section-heading a {
+  color: #15803d;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.teams-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+.team-card {
+  border: 1px solid #e2e8f0;
+  border-top: 5px solid var(--team-color);
+  border-radius: 12px;
+  padding: 20px 14px;
+  text-align: center;
+}
+
+.team-logo {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  margin: 0 auto 16px;
+  display: grid;
+  place-items: center;
+}
+
+.team-logo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: white;
+  z-index: 1;
+}
+
+.team-initials {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--team-color);
+  border-radius: 50%;
+  box-sizing: border-box;
+  color: var(--team-color);
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.team-card h3 {
+  margin: 8px 0;
+  font-size: 16px;
+}
+
+.team-card p {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.team-purse {
+  border-top: 1px solid #e2e8f0;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.team-purse strong {
+  font-size: 18px;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.summary-card {
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 20px;
+}
+
+.summary-card strong {
+  font-size: 32px;
+}
+
+.selected strong {
+  color: #15803d;
+}
+
+.excluded strong {
+  color: #b45309;
+}
+
+.warning-card {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.warning-card h3 {
+  margin-top: 0;
+}
+
+.warning-card p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.action-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.secondary-button,
+.start-button {
+  padding: 14px 22px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  text-align: center;
+}
+
+.secondary-button {
+  border: 1px solid #cbd5e1;
+  color: #172033;
+}
+
+.start-button {
+  background: #15803d;
+  color: white;
+  border: none;
+  cursor: pointer;
+}
+
+.start-button:hover:not(:disabled) {
+  background: #166534;
+}
+
+.start-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.message {
+  color: #64748b;
+}
+
+.error {
+  background: #fee2e2;
+  color: #b91c1c;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+@media (max-width: 600px) {
+  .review-container {
+    padding: 20px 12px;
+  }
+
+  .review-card,
+  .warning-card,
+  .action-card {
+    padding: 16px;
+  }
+
+  .teams-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .summary-grid {
+    gap: 8px;
+  }
+
+  .summary-card {
+    padding: 12px;
+  }
+
+  .summary-card strong {
+    font-size: 24px;
+  }
+
+  .summary-card span {
+    font-size: 11px;
+  }
+
+  .action-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

@@ -1,0 +1,187 @@
+<div class="review-page">
+  <header class="review-header">
+    <a routerLink="/" class="brand">🏏 CRICKET AUCTION</a>
+    <span>FINAL REVIEW</span>
+  </header>
+
+  <main class="review-container">
+    @if (auction(); as data) {
+      <a [routerLink]="['/auctions', data.id, 'player-pool']"
+         class="back-link">
+        ← Back to player selection
+      </a>
+    }
+
+    <section class="intro">
+      <p class="eyebrow">STEP 05 · FINAL AUCTION REVIEW</p>
+      <h1>Ready to start your <span>auction?</span></h1>
+      <p>Review your configuration before starting.</p>
+    </section>
+
+    @if (loading()) {
+      <p class="message">Loading auction configuration...</p>
+    }
+
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+
+    @if (auction(); as data) {
+      <section class="review-card">
+        <h2>Auction configuration</h2>
+
+        <div class="details-grid">
+          <div>
+            <span>Auction name</span>
+            <strong>{{ data.name }}</strong>
+          </div>
+
+          <div>
+            <span>League</span>
+            <strong>{{ data.leagueId }}</strong>
+          </div>
+
+          <div>
+            <span>Season</span>
+            <strong>{{ data.season }}</strong>
+          </div>
+
+          <div>
+            <span>Mode</span>
+            <strong>Existing League</strong>
+          </div>
+
+          <div>
+            <span>Visibility</span>
+            <strong>{{ data.visibility }}</strong>
+          </div>
+
+          <div>
+            <span>Status</span>
+            <strong>{{ data.status }}</strong>
+          </div>
+
+          <div>
+            <span>Official rules</span>
+            <strong>
+              {{ data.leagueRules?.verified ? 'Verified' : 'Pending' }}
+            </strong>
+          </div>
+
+          <div>
+            <span>Starting purse per team</span>
+            <strong>{{ formatPurse() }}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="review-card">
+        <div class="section-heading">
+          <h2>Participating teams ({{ teams().length }})</h2>
+
+          @if (data.status === 'DRAFT' && !starting()) {
+            <a [routerLink]="['/auctions', data.id, 'league']">
+              Edit teams
+            </a>
+          }
+        </div>
+
+        <div class="teams-grid">
+          @for (team of teams(); track team.short) {
+            <article class="team-card"
+              [style.--team-color]="team.color">
+
+              <div class="team-logo">
+                @if (team.logo) {
+                  <img [src]="team.logo" [alt]="team.name + ' logo'"
+                    (error)="$any($event.target).style.display = 'none'">
+                }
+                <span class="team-initials">{{ team.short }}</span>
+              </div>
+
+              <h3>{{ team.name }}</h3>
+              <p>{{ team.short }}</p>
+
+              <div class="team-purse">
+                <span>Starting purse</span>
+                <strong>{{ formatPurse() }}</strong>
+              </div>
+            </article>
+          }
+        </div>
+      </section>
+
+      <section class="review-card">
+        <div class="section-heading">
+          <h2>Player pool</h2>
+
+          @if (data.status === 'DRAFT' && !starting()) {
+            <a [routerLink]="['/auctions', data.id, 'player-pool']">
+              Edit players
+            </a>
+          }
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-card">
+            <span>Total players</span>
+            <strong>{{ totalCount() }}</strong>
+          </div>
+
+          <div class="summary-card selected">
+            <span>Selected</span>
+            <strong>{{ selectedCount() }}</strong>
+          </div>
+
+          <div class="summary-card excluded">
+            <span>Excluded</span>
+            <strong>{{ excludedCount() }}</strong>
+          </div>
+        </div>
+      </section>
+
+      @if (data.status === 'DRAFT') {
+        <section class="warning-card">
+          <h3>Before you start</h3>
+          <p>
+            Team and player selections will be locked
+            once the auction starts.
+          </p>
+
+          @if (!validPool()) {
+            <p class="error">
+              Save a valid player selection before starting.
+            </p>
+          }
+
+          @if (!data.leagueRules?.verified) {
+            <p class="error">Verified league rules are required.</p>
+          }
+
+          @if (teams().length < 2) {
+            <p class="error">Select at least two teams.</p>
+          }
+        </section>
+
+        <section class="action-card">
+          <a [routerLink]="['/auctions', data.id, 'player-pool']"
+             class="secondary-button">
+            ← Back to player pool
+          </a>
+
+          <button class="start-button"
+            [disabled]="!canStart()"
+            (click)="startAuction()">
+            {{ starting() ? 'Starting auction...' : 'Start Auction →' }}
+          </button>
+        </section>
+      } @else {
+        <p class="message">This auction is no longer in draft mode.</p>
+
+        <a [routerLink]="['/auctions', data.id]">
+          Open auction room →
+        </a>
+      }
+    }
+  </main>
+</div>

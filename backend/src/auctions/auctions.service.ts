@@ -720,6 +720,108 @@ export class AuctionsService {
     });
   }
 
+  async savePlayerPool(id: string, playerIds: string[]) {
+    if (
+      !Array.isArray(playerIds) ||
+      playerIds.length === 0 ||
+      playerIds.some(p => typeof p !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p))
+    ) {
+      throw new BadRequestException('Select at least one valid player.');
+    }
+
+    if (new Set(playerIds).size !== playerIds.length) {
+      throw new BadRequestException('Duplicate players are not allowed.');
+    }
+
+    return this.prisma.$transaction(async tx => {
+      const auction = await tx.auction.findUnique({
+        where: { id },
+      });
+
+      if (!auction) {
+        throw new NotFoundException('Auction not found.');
+      }
+
+      if (auction.status !== 'DRAFT') {
+        throw new BadRequestException(
+          'Player pool can only be changed before the auction starts.',
+        );
+      }
+
+      if (
+        auction.mode !== 'EXISTING_LEAGUE' ||
+        !auction.leagueId ||
+        !auction.season
+      ) {
+        throw new BadRequestException(
+          'This player pool is only available for Existing League auctions.',
+        );
+      }
+
+      const eligible = await tx.leagueAuctionPlayer.findMany({
+        where: {
+          leagueId: auction.leagueId,
+          season: auction.season,
+          verified: true,
+          playerId: { in: playerIds },
+        },
+      });
+
+      if (eligible.length !== playerIds.length) {
+        throw new BadRequestException(
+          'Selection contains ineligible players.',
+        );
+      }
+
+      const prices = new Map(
+        eligible.map(p => [p.playerId, p.basePrice]),
+      );
+
+      const processed = await tx.auctionPlayer.count({
+        where: {
+          auctionId: id,
+          status: { not: 'QUEUED' },
+        },
+      });
+
+      if (processed > 0) {
+        throw new BadRequestException(
+          'Processed player records cannot be replaced.',
+        );
+      }
+
+      const bids = await tx.bid.count({
+        where: { auctionId: id },
+      });
+
+      if (bids > 0) {
+        throw new BadRequestException(
+          'Player pool cannot be replaced after bidding.',
+        );
+      }
+
+      await tx.auctionPlayer.deleteMany({
+        where: { auctionId: id },
+      });
+
+      await tx.auctionPlayer.createMany({
+        data: playerIds.map((playerId, index) => ({
+          auctionId: id,
+          playerId,
+          queueOrder: index + 1,
+          status: 'QUEUED',
+          basePrice: prices.get(playerId)!,
+        })),
+      });
+
+      return {
+        auctionId: id,
+        selectedCount: playerIds.length,
+      };
+    }, { isolationLevel: 'Serializable' });
+  }
+
   async addPlayerToAuction(id: string, playerId: string) {
 
     const auction = await this.prisma.auction.findUnique({

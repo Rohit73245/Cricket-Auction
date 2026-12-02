@@ -56,6 +56,7 @@ export interface AuctionPlayer {
   id: string;
   status: 'QUEUED' | 'LIVE' | 'SOLD' | 'UNSOLD';
   queueOrder: number;
+  basePrice: number | string;
   biddingEndsAt: string | null;
   soldPrice: number | string | null;
   player: {
@@ -71,6 +72,28 @@ export interface AuctionPlayer {
     amount: number | string;
     team: AuctionTeam;
   }[];
+}
+
+export interface EligiblePlayer {
+  id: string;
+  playerId: string;
+  basePrice: number | string;
+  classification: string;
+  isCapped: boolean;
+  isRetained: boolean;
+  priceSource: string;
+  verified: boolean;
+  player: {
+    id: string;
+    name: string;
+    role: string;
+    nationality: string;
+  };
+}
+
+export interface PlayerPoolResponse {
+  auctionId: string;
+  selectedCount: number;
 }
 
 export interface CreateAuctionRequest {
@@ -110,6 +133,34 @@ export class AuctionService {
 
   getAuctionPlayers(id: string): Observable<AuctionPlayer[]> {
     return this.http.get<AuctionPlayer[]>(`${this.apiUrl}/${id}/players`);
+  }
+
+  getEligiblePlayers(id: string): Observable<EligiblePlayer[]> {
+    return this.http.get<EligiblePlayer[]>(
+      `${this.apiUrl}/${id}/eligible-players`
+    );
+  }
+
+  savePlayerPool(
+    id: string,
+    playerIds: string[]
+  ): Observable<PlayerPoolResponse> {
+    return this.http.put<PlayerPoolResponse>(
+      `${this.apiUrl}/${id}/player-pool`,
+      { playerIds }
+    );
+  }
+
+  attachLeagueRules(id: string): Observable<Auction> {
+    return this.http.post<Auction>(
+      `${this.apiUrl}/${id}/attach-league-rules`, {}
+    );
+  }
+
+  initializeTeams(id: string): Observable<AuctionTeam[]> {
+    return this.http.post<AuctionTeam[]>(
+      `${this.apiUrl}/${id}/initialize-teams`, {}
+    );
   }
 
   createAuction(data: CreateAuctionRequest): Observable<Auction> {

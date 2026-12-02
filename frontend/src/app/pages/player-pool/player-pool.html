@@ -1,0 +1,191 @@
+<div class="pool-page">
+  <header class="pool-header">
+    <a routerLink="/" class="brand">🏏 CRICKET AUCTION</a>
+    <span>PLAYER POOL</span>
+  </header>
+
+  <main class="pool-container">
+    @if (auction(); as data) {
+      <a [routerLink]="['/auctions', data.id, 'team-setup']"
+         class="back-link">
+        ← Back to team setup
+      </a>
+    }
+
+    <section class="intro">
+      <p class="eyebrow">STEP 04 · PLAYER POOL SELECTION</p>
+      <h1>Select your <span>players.</span></h1>
+      <p>Choose eligible players for your auction.</p>
+    </section>
+
+    @if (loading()) {
+      <p class="message">Loading eligible players...</p>
+    }
+
+    @if (error()) {
+      <p class="error">{{ error() }}</p>
+    }
+
+    @if (success()) {
+      <p class="success-message">{{ success() }}</p>
+    }
+
+    @if (auction(); as data) {
+      <section class="competition">
+        <h2>{{ data.leagueId }} · {{ data.season }}</h2>
+        <span>{{ data.status }}</span>
+      </section>
+
+      @if (!loading()) {
+        <section class="summary-grid">
+          <div class="summary-card">
+            <span>Eligible players</span>
+            <strong>{{ totalCount() }}</strong>
+          </div>
+          <div class="summary-card selected">
+            <span>Selected players</span>
+            <strong>{{ selectedCount() }}</strong>
+          </div>
+          <div class="summary-card excluded">
+            <span>Excluded players</span>
+            <strong>{{ excludedCount() }}</strong>
+          </div>
+        </section>
+
+        @if (!editable() && !saving()) {
+          <p class="message">
+            Player selection is locked for this auction.
+          </p>
+        }
+
+        <section class="filter-card">
+          <input
+            type="search"
+            placeholder="Search player name..."
+            aria-label="Search player name"
+            [value]="search()"
+            (input)="search.set($any($event.target).value)"
+          />
+
+          <div class="filters">
+            <select aria-label="Player role"
+              [value]="role()"
+              (change)="role.set($any($event.target).value)">
+              <option value="">All roles</option>
+              @for (item of roles(); track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+
+            <select aria-label="Nationality"
+              [value]="nationality()"
+              (change)="nationality.set($any($event.target).value)">
+              <option value="">All nationalities</option>
+              @for (item of nationalities(); track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+
+            <select aria-label="Classification"
+              [value]="classification()"
+              (change)="classification.set($any($event.target).value)">
+              <option value="">All classifications</option>
+              <option value="CAPPED">Capped</option>
+              <option value="UNCAPPED">Uncapped</option>
+            </select>
+
+            <select aria-label="Selection status"
+              [value]="selectionFilter()"
+              (change)="selectionFilter.set($any($event.target).value)">
+              <option value="">All selections</option>
+              <option value="SELECTED">Selected</option>
+              <option value="EXCLUDED">Excluded</option>
+            </select>
+
+            <button (click)="clearFilters()">Clear filters</button>
+          </div>
+        </section>
+
+        <section class="player-card">
+          <div class="player-toolbar">
+            <p>
+              Showing {{ filteredPlayers().length }}
+              of {{ totalCount() }} players
+            </p>
+
+            <div class="selection-actions">
+              <button [disabled]="!editable()"
+                (click)="selectAll()">Select all players</button>
+
+              <button [disabled]="!editable()"
+                (click)="deselectAll()">Deselect all players</button>
+            </div>
+          </div>
+
+          <div class="table-wrapper">
+            <table>
+              <thead>
+                <tr>
+                  <th>Select</th>
+                  <th>Player</th>
+                  <th>Role</th>
+                  <th>Nationality</th>
+                  <th>Classification</th>
+                  <th>Base price</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                @for (p of filteredPlayers(); track p.playerId) {
+                  <tr [class.excluded-row]="!selected().has(p.playerId)">
+                    <td>
+                      <input type="checkbox"
+                        [attr.aria-label]="'Select ' + p.player.name"
+                        [checked]="selected().has(p.playerId)"
+                        [disabled]="!editable()"
+                        (change)="togglePlayer(p.playerId)"
+                      />
+                    </td>
+
+                    <td><strong>{{ p.player.name }}</strong></td>
+                    <td>{{ p.player.role }}</td>
+                    <td>{{ p.player.nationality }}</td>
+                    <td>{{ p.classification }}</td>
+                    <td>{{ formatPrice(p.basePrice) }}</td>
+
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6">No matching players found.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <p class="price-note">
+          Official base prices are used wherever available. Retained players without official base prices are assigned standard base prices.
+          Excluding a player does not remove them from the master player pool.
+        </p>
+
+        <section class="save-card">
+          <div>
+            <h2>{{ selectedCount() }} players selected</h2>
+            <p>{{ excludedCount() }} players excluded from this auction.</p>
+
+            @if (!selectedCount()) {
+              <p class="error">Select at least one player to continue.</p>
+            }
+          </div>
+
+          <button class="save-button"
+            [disabled]="!editable() || selectedCount() === 0"
+            (click)="saveSelection()">
+            {{ saving() ? 'Saving...' : 'Save & Continue to Review →' }}
+          </button>
+        </section>
+      }
+    }
+  </main>
+</div>
