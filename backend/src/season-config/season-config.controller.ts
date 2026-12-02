@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { SeasonConfigService } from './season-config.service.js';
 
-@Controller('api/v1/season-config')
+@Controller('season-config')
 export class SeasonConfigController {
   constructor(private readonly seasonConfigService: SeasonConfigService) {}
 

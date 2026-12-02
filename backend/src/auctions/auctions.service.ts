@@ -1,3 +1,4 @@
+import { HISTORICAL_TEAMS } from '../data/historical-teams.js';
 
 
 import {
@@ -228,6 +229,38 @@ export class AuctionsService {
 
       );
 
+    }
+
+    const officialTeams =
+      HISTORICAL_TEAMS[data.leagueId]?.[data.season];
+
+    if (!officialTeams?.length) {
+      throw new BadRequestException(
+        'Team data is unavailable for this league and season.',
+      );
+    }
+
+    const validCodes = new Set(officialTeams.map(team => team.short));
+
+    if (data.selectedTeams.some(code => !validCodes.has(code))) {
+      throw new BadRequestException(
+        'Invalid team selected for this league and season.',
+      );
+    }
+
+    const initializedTeams = await this.prisma.auctionTeam.findMany({
+      where: { auctionId: id },
+    });
+
+    if (initializedTeams.length > 0) {
+      const existing = initializedTeams.map(t => t.teamCode).sort();
+      const requested = [...data.selectedTeams].sort();
+
+      if (JSON.stringify(existing) !== JSON.stringify(requested)) {
+        throw new BadRequestException(
+          'Participating teams cannot be changed after initialization.',
+        );
+      }
     }
 
     return this.prisma.auction.update({
@@ -502,6 +535,16 @@ export class AuctionsService {
 
         }
 
+      }
+
+      const playerCount = await tx.auctionPlayer.count({
+        where: { auctionId: id, status: 'QUEUED' },
+      });
+
+      if (playerCount === 0) {
+        throw new BadRequestException(
+          'Add at least one player before starting the auction.',
+        );
       }
 
       // Activate only after team initialization succeeds.

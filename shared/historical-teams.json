@@ -1,0 +1,2866 @@
+{
+  "IPL": {
+    "2008": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Deccan Chargers",
+        "short": "DCH",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      }
+    ],
+    "2009": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Deccan Chargers",
+        "short": "DCH",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      }
+    ],
+    "2010": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Deccan Chargers",
+        "short": "DCH",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      }
+    ],
+    "2011": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Deccan Chargers",
+        "short": "DCH",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Kochi Tuskers Kerala",
+        "short": "KTK",
+        "color": "#f26522"
+      },
+      {
+        "name": "Pune Warriors India",
+        "short": "PWI",
+        "color": "#00843d"
+      }
+    ],
+    "2012": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Deccan Chargers",
+        "short": "DCH",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Pune Warriors India",
+        "short": "PWI",
+        "color": "#00843d"
+      }
+    ],
+    "2013": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Pune Warriors India",
+        "short": "PWI",
+        "color": "#00843d"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2014": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2015": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2016": [
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Lions",
+        "short": "GL",
+        "color": "#f26522"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rising Pune Supergiant",
+        "short": "RPS",
+        "color": "#c9a227"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2017": [
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Lions",
+        "short": "GL",
+        "color": "#f26522"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rising Pune Supergiant",
+        "short": "RPS",
+        "color": "#c9a227"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2018": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Daredevils",
+        "short": "DD",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2019": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2020": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Kings XI Punjab",
+        "short": "KXIP",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2021": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ],
+    "2022": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      },
+      {
+        "name": "Gujarat Titans",
+        "short": "GT",
+        "color": "#1c2c5b"
+      },
+      {
+        "name": "Lucknow Super Giants",
+        "short": "LSG",
+        "color": "#00a6a6"
+      }
+    ],
+    "2023": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bangalore",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      },
+      {
+        "name": "Gujarat Titans",
+        "short": "GT",
+        "color": "#1c2c5b"
+      },
+      {
+        "name": "Lucknow Super Giants",
+        "short": "LSG",
+        "color": "#00a6a6"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bengaluru",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      },
+      {
+        "name": "Gujarat Titans",
+        "short": "GT",
+        "color": "#1c2c5b"
+      },
+      {
+        "name": "Lucknow Super Giants",
+        "short": "LSG",
+        "color": "#00a6a6"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bengaluru",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      },
+      {
+        "name": "Gujarat Titans",
+        "short": "GT",
+        "color": "#1c2c5b"
+      },
+      {
+        "name": "Lucknow Super Giants",
+        "short": "LSG",
+        "color": "#00a6a6"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Chennai Super Kings",
+        "short": "CSK",
+        "color": "#f9cd05"
+      },
+      {
+        "name": "Delhi Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Titans",
+        "short": "GT",
+        "color": "#1c2c5b"
+      },
+      {
+        "name": "Kolkata Knight Riders",
+        "short": "KKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Lucknow Super Giants",
+        "short": "LSG",
+        "color": "#00a6a6"
+      },
+      {
+        "name": "Mumbai Indians",
+        "short": "MI",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Punjab Kings",
+        "short": "PBKS",
+        "color": "#ed1b24"
+      },
+      {
+        "name": "Rajasthan Royals",
+        "short": "RR",
+        "color": "#ea1a85"
+      },
+      {
+        "name": "Royal Challengers Bengaluru",
+        "short": "RCB",
+        "color": "#d71920"
+      },
+      {
+        "name": "Sunrisers Hyderabad",
+        "short": "SRH",
+        "color": "#f26522"
+      }
+    ]
+  },
+  "PSL": {
+    "2016": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      }
+    ],
+    "2017": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      }
+    ],
+    "2018": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2019": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2020": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2021": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2022": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2023": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Hyderabad Kingsmen",
+        "short": "HK",
+        "color": "#17449b"
+      },
+      {
+        "name": "Islamabad United",
+        "short": "IU",
+        "color": "#d71920"
+      },
+      {
+        "name": "Karachi Kings",
+        "short": "KK",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Lahore Qalandars",
+        "short": "LQ",
+        "color": "#00843d"
+      },
+      {
+        "name": "Multan Sultans",
+        "short": "MS",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Peshawar Zalmi",
+        "short": "PZ",
+        "color": "#ffb81c"
+      },
+      {
+        "name": "Quetta Gladiators",
+        "short": "QG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Rawalpindiz",
+        "short": "RWP",
+        "color": "#d71920"
+      }
+    ]
+  },
+  "BBL": {
+    "2011-12": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2012-13": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2013-14": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2014-15": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2015-16": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2016-17": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2017-18": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2018-19": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2019-20": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2020-21": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2021-22": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2022-23": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2023-24": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2024-25": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ],
+    "2025-26": [
+      {
+        "name": "Adelaide Strikers",
+        "short": "STR",
+        "color": "#0072ce"
+      },
+      {
+        "name": "Brisbane Heat",
+        "short": "HEA",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Hobart Hurricanes",
+        "short": "HUR",
+        "color": "#6c2c91"
+      },
+      {
+        "name": "Melbourne Renegades",
+        "short": "REN",
+        "color": "#d71920"
+      },
+      {
+        "name": "Melbourne Stars",
+        "short": "STA",
+        "color": "#00843d"
+      },
+      {
+        "name": "Perth Scorchers",
+        "short": "SCO",
+        "color": "#f26522"
+      },
+      {
+        "name": "Sydney Sixers",
+        "short": "SIX",
+        "color": "#e31837"
+      },
+      {
+        "name": "Sydney Thunder",
+        "short": "THU",
+        "color": "#00a3e0"
+      }
+    ]
+  },
+  "SA20": {
+    "2022-23": [
+      {
+        "name": "Durban's Super Giants",
+        "short": "DSG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Joburg Super Kings",
+        "short": "JSK",
+        "color": "#c9a227"
+      },
+      {
+        "name": "MI Cape Town",
+        "short": "MICT",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Paarl Royals",
+        "short": "PR",
+        "color": "#6d1d45"
+      },
+      {
+        "name": "Pretoria Capitals",
+        "short": "PC",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Sunrisers Eastern Cape",
+        "short": "SEC",
+        "color": "#f26522"
+      }
+    ],
+    "2023-24": [
+      {
+        "name": "Durban's Super Giants",
+        "short": "DSG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Joburg Super Kings",
+        "short": "JSK",
+        "color": "#c9a227"
+      },
+      {
+        "name": "MI Cape Town",
+        "short": "MICT",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Paarl Royals",
+        "short": "PR",
+        "color": "#6d1d45"
+      },
+      {
+        "name": "Pretoria Capitals",
+        "short": "PC",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Sunrisers Eastern Cape",
+        "short": "SEC",
+        "color": "#f26522"
+      }
+    ],
+    "2024-25": [
+      {
+        "name": "Durban's Super Giants",
+        "short": "DSG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Joburg Super Kings",
+        "short": "JSK",
+        "color": "#c9a227"
+      },
+      {
+        "name": "MI Cape Town",
+        "short": "MICT",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Paarl Royals",
+        "short": "PR",
+        "color": "#6d1d45"
+      },
+      {
+        "name": "Pretoria Capitals",
+        "short": "PC",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Sunrisers Eastern Cape",
+        "short": "SEC",
+        "color": "#f26522"
+      }
+    ],
+    "2025-26": [
+      {
+        "name": "Durban's Super Giants",
+        "short": "DSG",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Joburg Super Kings",
+        "short": "JSK",
+        "color": "#c9a227"
+      },
+      {
+        "name": "MI Cape Town",
+        "short": "MICT",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Paarl Royals",
+        "short": "PR",
+        "color": "#6d1d45"
+      },
+      {
+        "name": "Pretoria Capitals",
+        "short": "PC",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Sunrisers Eastern Cape",
+        "short": "SEC",
+        "color": "#f26522"
+      }
+    ]
+  },
+  "HUNDRED_M": {
+    "2021": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals",
+        "short": "MOR",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers",
+        "short": "NSC",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles",
+        "short": "OVI",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ],
+    "2022": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals",
+        "short": "MOR",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers",
+        "short": "NSC",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles",
+        "short": "OVI",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ],
+    "2023": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals",
+        "short": "MOR",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers",
+        "short": "NSC",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles",
+        "short": "OVI",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals",
+        "short": "MOR",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers",
+        "short": "NSC",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles",
+        "short": "OVI",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals",
+        "short": "MOR",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers",
+        "short": "NSC",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles",
+        "short": "OVI",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Birmingham Phoenix",
+        "short": "BPH",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit",
+        "short": "LSP",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Super Giants",
+        "short": "MSG",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "SunRisers Leeds",
+        "short": "SRL",
+        "color": "#c7a900"
+      },
+      {
+        "name": "MI London",
+        "short": "MIL",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave",
+        "short": "SOB",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets",
+        "short": "TR",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire",
+        "short": "WF",
+        "color": "#d71920"
+      }
+    ]
+  },
+  "HUNDRED_W": {
+    "2021": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals Women",
+        "short": "MORW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers Women",
+        "short": "NSCW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles Women",
+        "short": "OVIW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ],
+    "2022": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals Women",
+        "short": "MORW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers Women",
+        "short": "NSCW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles Women",
+        "short": "OVIW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ],
+    "2023": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals Women",
+        "short": "MORW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers Women",
+        "short": "NSCW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles Women",
+        "short": "OVIW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals Women",
+        "short": "MORW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers Women",
+        "short": "NSCW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles Women",
+        "short": "OVIW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Originals Women",
+        "short": "MORW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Northern Superchargers Women",
+        "short": "NSCW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "Oval Invincibles Women",
+        "short": "OVIW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Birmingham Phoenix Women",
+        "short": "BPHW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "London Spirit Women",
+        "short": "LSPW",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Manchester Super Giants Women",
+        "short": "MSGW",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "SunRisers Leeds Women",
+        "short": "SRLW",
+        "color": "#c7a900"
+      },
+      {
+        "name": "MI London Women",
+        "short": "MILW",
+        "color": "#17243b"
+      },
+      {
+        "name": "Southern Brave Women",
+        "short": "SOBW",
+        "color": "#007f5f"
+      },
+      {
+        "name": "Trent Rockets Women",
+        "short": "TRW",
+        "color": "#d71920"
+      },
+      {
+        "name": "Welsh Fire Women",
+        "short": "WFW",
+        "color": "#d71920"
+      }
+    ]
+  },
+  "ILT20": {
+    "2022-23": [
+      {
+        "name": "Abu Dhabi Knight Riders",
+        "short": "ADKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Desert Vipers",
+        "short": "DV",
+        "color": "#d71920"
+      },
+      {
+        "name": "Dubai Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gulf Giants",
+        "short": "GG",
+        "color": "#f5a623"
+      },
+      {
+        "name": "MI Emirates",
+        "short": "MIE",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Sharjah Warriorz",
+        "short": "SW",
+        "color": "#d71920"
+      }
+    ],
+    "2023-24": [
+      {
+        "name": "Abu Dhabi Knight Riders",
+        "short": "ADKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Desert Vipers",
+        "short": "DV",
+        "color": "#d71920"
+      },
+      {
+        "name": "Dubai Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gulf Giants",
+        "short": "GG",
+        "color": "#f5a623"
+      },
+      {
+        "name": "MI Emirates",
+        "short": "MIE",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Sharjah Warriorz",
+        "short": "SW",
+        "color": "#d71920"
+      }
+    ],
+    "2024-25": [
+      {
+        "name": "Abu Dhabi Knight Riders",
+        "short": "ADKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Desert Vipers",
+        "short": "DV",
+        "color": "#d71920"
+      },
+      {
+        "name": "Dubai Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gulf Giants",
+        "short": "GG",
+        "color": "#f5a623"
+      },
+      {
+        "name": "MI Emirates",
+        "short": "MIE",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Sharjah Warriorz",
+        "short": "SW",
+        "color": "#d71920"
+      }
+    ],
+    "2025-26": [
+      {
+        "name": "Abu Dhabi Knight Riders",
+        "short": "ADKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "Desert Vipers",
+        "short": "DV",
+        "color": "#d71920"
+      },
+      {
+        "name": "Dubai Capitals",
+        "short": "DC",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gulf Giants",
+        "short": "GG",
+        "color": "#f5a623"
+      },
+      {
+        "name": "MI Emirates",
+        "short": "MIE",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Sharjah Warriorz",
+        "short": "SW",
+        "color": "#d71920"
+      }
+    ]
+  },
+  "MLC": {
+    "2023": [
+      {
+        "name": "Los Angeles Knight Riders",
+        "short": "LAKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "MI New York",
+        "short": "MINY",
+        "color": "#004ba0"
+      },
+      {
+        "name": "San Francisco Unicorns",
+        "short": "SFU",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Seattle Orcas",
+        "short": "SEO",
+        "color": "#00843d"
+      },
+      {
+        "name": "Texas Super Kings",
+        "short": "TSK",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Washington Freedom",
+        "short": "WAF",
+        "color": "#17449b"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Los Angeles Knight Riders",
+        "short": "LAKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "MI New York",
+        "short": "MINY",
+        "color": "#004ba0"
+      },
+      {
+        "name": "San Francisco Unicorns",
+        "short": "SFU",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Seattle Orcas",
+        "short": "SEO",
+        "color": "#00843d"
+      },
+      {
+        "name": "Texas Super Kings",
+        "short": "TSK",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Washington Freedom",
+        "short": "WAF",
+        "color": "#17449b"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Los Angeles Knight Riders",
+        "short": "LAKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "MI New York",
+        "short": "MINY",
+        "color": "#004ba0"
+      },
+      {
+        "name": "San Francisco Unicorns",
+        "short": "SFU",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Seattle Orcas",
+        "short": "SEO",
+        "color": "#00843d"
+      },
+      {
+        "name": "Texas Super Kings",
+        "short": "TSK",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Washington Freedom",
+        "short": "WAF",
+        "color": "#17449b"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Los Angeles Knight Riders",
+        "short": "LAKR",
+        "color": "#5a2d82"
+      },
+      {
+        "name": "MI New York",
+        "short": "MINY",
+        "color": "#004ba0"
+      },
+      {
+        "name": "San Francisco Unicorns",
+        "short": "SFU",
+        "color": "#00a3e0"
+      },
+      {
+        "name": "Seattle Orcas",
+        "short": "SEO",
+        "color": "#00843d"
+      },
+      {
+        "name": "Texas Super Kings",
+        "short": "TSK",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Washington Freedom",
+        "short": "WAF",
+        "color": "#17449b"
+      }
+    ]
+  },
+  "WPL": {
+    "2023": [
+      {
+        "name": "Delhi Capitals Women",
+        "short": "DCW",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Giants Women",
+        "short": "GGW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Mumbai Indians Women",
+        "short": "MIW",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Royal Challengers Bengaluru Women",
+        "short": "RCBW",
+        "color": "#d71920"
+      },
+      {
+        "name": "UP Warriorz",
+        "short": "UPW",
+        "color": "#e0a800"
+      }
+    ],
+    "2024": [
+      {
+        "name": "Delhi Capitals Women",
+        "short": "DCW",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Giants Women",
+        "short": "GGW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Mumbai Indians Women",
+        "short": "MIW",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Royal Challengers Bengaluru Women",
+        "short": "RCBW",
+        "color": "#d71920"
+      },
+      {
+        "name": "UP Warriorz",
+        "short": "UPW",
+        "color": "#e0a800"
+      }
+    ],
+    "2025": [
+      {
+        "name": "Delhi Capitals Women",
+        "short": "DCW",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Giants Women",
+        "short": "GGW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Mumbai Indians Women",
+        "short": "MIW",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Royal Challengers Bengaluru Women",
+        "short": "RCBW",
+        "color": "#d71920"
+      },
+      {
+        "name": "UP Warriorz",
+        "short": "UPW",
+        "color": "#e0a800"
+      }
+    ],
+    "2026": [
+      {
+        "name": "Delhi Capitals Women",
+        "short": "DCW",
+        "color": "#17449b"
+      },
+      {
+        "name": "Gujarat Giants Women",
+        "short": "GGW",
+        "color": "#f5a623"
+      },
+      {
+        "name": "Mumbai Indians Women",
+        "short": "MIW",
+        "color": "#004ba0"
+      },
+      {
+        "name": "Royal Challengers Bengaluru Women",
+        "short": "RCBW",
+        "color": "#d71920"
+      },
+      {
+        "name": "UP Warriorz",
+        "short": "UPW",
+        "color": "#e0a800"
+      }
+    ]
+  }
+}
