@@ -393,6 +393,8 @@ export class AuctionDetails implements OnInit, OnDestroy {
       DOMESTIC_T20: 'DOMESTIC T20',
       VIJAY_HAZARE: 'VHT',
       LIST_A: 'LIST A',
+      U19_T20: 'U19 INTERNATIONAL T20',
+      U19_ODI: 'U19 INTERNATIONAL ODI',
       ODI: 'ODI',
     };
 

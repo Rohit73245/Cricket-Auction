@@ -10,7 +10,7 @@ export class AppController {
     return this.appService.getHello();
   }
 
-  @Get('api/v1/health')
+  @Get('health')
   getHealth() {
     return this.appService.getHealth();
   }

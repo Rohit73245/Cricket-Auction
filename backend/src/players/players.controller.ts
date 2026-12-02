@@ -44,7 +44,7 @@ export class PlayersController {
     @Body() body: {
       season: string;
       sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20'
-      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI';
+      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI' | 'U19_T20' | 'U19_ODI';
     careerComplete?: boolean;
       asOfDate?: string;
       statistics: Record<string, unknown>;

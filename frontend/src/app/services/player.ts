@@ -15,7 +15,7 @@ export interface PlayerSeasonStats {
   playerId: string;
   playerName: string;
   season: string;
-  sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20' | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI' | null;
+  sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20' | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI' | 'U19_T20' | 'U19_ODI' | null;
   asOfDate: string | null;
   statistics: Record<string, number | null> | null;
   sourceName: string | null;

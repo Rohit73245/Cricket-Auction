@@ -52,6 +52,8 @@ enum PlayerStatsSourceType {
   VIJAY_HAZARE
   LIST_A
   ODI
+  U19_T20
+  U19_ODI
 }
 
 model Auction {

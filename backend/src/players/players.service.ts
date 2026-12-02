@@ -53,7 +53,7 @@ export class PlayersService {
     playerId: string;
     season: string;
     sourceType: 'IPL' | 'T20' | 'SMAT' | 'DOMESTIC_T20'
-      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI';
+      | 'VIJAY_HAZARE' | 'LIST_A' | 'ODI' | 'U19_T20' | 'U19_ODI';
     careerComplete?: boolean;
     asOfDate?: string;
     statistics: Record<string, unknown>;
@@ -76,7 +76,7 @@ export class PlayersService {
 
     const validSources = [
       'IPL', 'T20', 'SMAT', 'DOMESTIC_T20',
-      'VIJAY_HAZARE', 'LIST_A', 'ODI',
+      'VIJAY_HAZARE', 'LIST_A', 'ODI', 'U19_T20', 'U19_ODI',
     ];
 
     if (!validSources.includes(data.sourceType)) {
@@ -231,7 +231,7 @@ export class PlayersService {
 
     const priority = [
       'IPL', 'T20', 'SMAT', 'DOMESTIC_T20',
-      'VIJAY_HAZARE', 'LIST_A', 'ODI',
+      'VIJAY_HAZARE', 'LIST_A', 'ODI', 'U19_T20', 'U19_ODI',
     ];
 
     const selectedStats = priority
