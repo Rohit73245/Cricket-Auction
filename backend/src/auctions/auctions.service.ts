@@ -1,3 +1,4 @@
+import { orderAuctionQueue } from './auction-queue.js';
 import { HISTORICAL_TEAMS } from '../data/historical-teams.js';
 
 
@@ -8,6 +9,7 @@ import {
   NotFoundException,
 
   BadRequestException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 
@@ -437,6 +439,14 @@ export class AuctionsService {
 
     const startedAuction = await this.prisma.$transaction(async (tx) => {
 
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM "Auction"
+        WHERE "id" = ${id}
+        FOR UPDATE
+      `;
+
+
       // Recheck auction status inside the transaction.
 
       const currentAuction = await tx.auction.findUnique({
@@ -756,6 +766,14 @@ export class AuctionsService {
     }
 
     return this.prisma.$transaction(async tx => {
+
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM "Auction"
+        WHERE "id" = ${id}
+        FOR UPDATE
+      `;
+
       const auction = await tx.auction.findUnique({
         where: { id },
       });
@@ -787,6 +805,9 @@ export class AuctionsService {
           verified: true,
           playerId: { in: playerIds },
         },
+        include: {
+          player: { select: { name: true } },
+        },
       });
 
       if (eligible.length !== playerIds.length) {
@@ -795,8 +816,12 @@ export class AuctionsService {
         );
       }
 
-      const prices = new Map(
-        eligible.map(p => [p.playerId, p.basePrice]),
+      const eligibleById = new Map(
+        eligible.map(p => [p.playerId, p]),
+      );
+
+      const orderedPlayers = orderAuctionQueue(
+        playerIds.map(playerId => eligibleById.get(playerId)!),
       );
 
       const processed = await tx.auctionPlayer.count({
@@ -827,12 +852,17 @@ export class AuctionsService {
       });
 
       await tx.auctionPlayer.createMany({
-        data: playerIds.map((playerId, index) => ({
+        data: orderedPlayers.map((entry, index) => ({
           auctionId: id,
-          playerId,
+          playerId: entry.playerId,
           queueOrder: index + 1,
           status: 'QUEUED',
-          basePrice: prices.get(playerId)!,
+          basePrice: entry.basePrice,
+          ...(entry.setNumber != null ? {
+            setNumber: entry.setNumber,
+            setCode: entry.setCode,
+            setAssignmentSource: entry.setAssignmentSource,
+          } : {}),
         })),
       });
 
@@ -840,139 +870,225 @@ export class AuctionsService {
         auctionId: id,
         selectedCount: playerIds.length,
       };
-    }, { isolationLevel: 'Serializable' });
-  }
-
-  async addPlayerToAuction(id: string, playerId: string) {
-
-    const auction = await this.prisma.auction.findUnique({
-
-      where: { id },
-
-    });
-
-    if (!auction) {
-
-      throw new NotFoundException('Auction not found');
-
-    }
-
-    // Players can only be added before the auction starts.
-
-    if (auction.status !== 'DRAFT') {
-
-      throw new BadRequestException(
-
-        'Players can only be added before the auction starts.',
-
-      );
-
-    }
-
-    const player = await this.prisma.player.findUnique({
-
-      where: { id: playerId },
-
-    });
-
-    if (!player) {
-
-      throw new NotFoundException('Player not found');
-
-    }
-
-    let basePrice = player.basePrice;
-
-    if (auction.mode === 'EXISTING_LEAGUE') {
-      if (!auction.leagueId || !auction.season) {
-        throw new BadRequestException('League and season are required.');
-      }
-
-      const eligiblePlayer = await this.prisma.leagueAuctionPlayer.findUnique({
-        where: {
-          playerId_leagueId_season: {
-            playerId,
-            leagueId: auction.leagueId,
-            season: auction.season,
-          },
-        },
-      });
-
-      if (!eligiblePlayer || !eligiblePlayer.verified) {
-        throw new BadRequestException(
-          'Player is not verified for the selected league and season.',
+    }, { isolationLevel: 'Serializable' }).catch(error => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (
+          error.code === 'P2034' ||
+          (
+            error.code === 'P2010' &&
+            (
+              error.meta?.code === '40001' ||
+              (
+                error.meta?.driverAdapterError as {
+                  cause?: { originalCode?: string };
+                } | undefined
+              )?.cause?.originalCode === '40001'
+            )
+          )
+        )
+      ) {
+        throw new ConflictException(
+          'The auction changed during player pool saving. Refresh and try again.',
         );
       }
 
-      basePrice = eligiblePlayer.basePrice;
-    }
+      throw error;
+    });
+  }
 
-    const existingPlayer =
+  async addPlayerToAuction(id: string, playerId: string) {
+    return this.prisma.$transaction(async tx => {
 
-      await this.prisma.auctionPlayer.findUnique({
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM "Auction"
+        WHERE "id" = ${id}
+        FOR UPDATE
+      `;
 
-        where: {
 
-          auctionId_playerId: {
+      const auction = await tx.auction.findUnique({
 
-            auctionId: id,
+        where: { id },
 
-            playerId,
+      });
+
+      if (!auction) {
+
+        throw new NotFoundException('Auction not found');
+
+      }
+
+      // Players can only be added before the auction starts.
+
+      if (auction.status !== 'DRAFT') {
+
+        throw new BadRequestException(
+
+          'Players can only be added before the auction starts.',
+
+        );
+
+      }
+
+      const player = await tx.player.findUnique({
+
+        where: { id: playerId },
+
+      });
+
+      if (!player) {
+
+        throw new NotFoundException('Player not found');
+
+      }
+
+      let basePrice = player.basePrice;
+
+      let setMetadata: {
+        setNumber: number | null;
+        setCode: string | null;
+        setAssignmentSource:
+          Prisma.AuctionPlayerUncheckedCreateInput['setAssignmentSource'];
+      } = {
+        setNumber: null,
+        setCode: null,
+        setAssignmentSource: null,
+      };
+
+      if (auction.mode === 'EXISTING_LEAGUE') {
+        if (!auction.leagueId || !auction.season) {
+          throw new BadRequestException('League and season are required.');
+        }
+
+        const eligiblePlayer = await tx.leagueAuctionPlayer.findUnique({
+          where: {
+            playerId_leagueId_season: {
+              playerId,
+              leagueId: auction.leagueId,
+              season: auction.season,
+            },
+          },
+        });
+
+        if (!eligiblePlayer || !eligiblePlayer.verified) {
+          throw new BadRequestException(
+            'Player is not verified for the selected league and season.',
+          );
+        }
+
+        basePrice = eligiblePlayer.basePrice;
+
+        setMetadata = {
+          setNumber: eligiblePlayer.setNumber,
+          setCode: eligiblePlayer.setCode,
+          setAssignmentSource: eligiblePlayer.setAssignmentSource,
+        };
+      }
+
+      const existingPlayer =
+
+        await tx.auctionPlayer.findUnique({
+
+          where: {
+
+            auctionId_playerId: {
+
+              auctionId: id,
+
+              playerId,
+
+            },
 
           },
 
-        },
+        });
 
-      });
+      if (existingPlayer) {
 
-    if (existingPlayer) {
+        throw new BadRequestException(
 
-      throw new BadRequestException(
+          'Player is already added to this auction.',
 
-        'Player is already added to this auction.',
+        );
 
-      );
+      }
 
-    }
-
-    const lastPlayer =
-
-      await this.prisma.auctionPlayer.aggregate({
-
+      const queue = await tx.auctionPlayer.findMany({
         where: { auctionId: id },
+        orderBy: { queueOrder: 'asc' },
+      });
 
-        _max: {
+      if (queue.some(p => p.status !== 'QUEUED')) {
+        throw new BadRequestException(
+          'Processed player records cannot be reordered.',
+        );
+      }
 
-          queueOrder: true,
+      if (await tx.bid.count({ where: { auctionId: id } })) {
+        throw new BadRequestException(
+          'Players cannot be added after bidding.',
+        );
+      }
+
+      const hasSets = queue.some(p => p.setNumber != null);
+      const legacyQueue = queue.length > 0 && !hasSets;
+
+      if (legacyQueue) {
+        setMetadata = {
+          setNumber: null,
+          setCode: null,
+          setAssignmentSource: null,
+        };
+      }
+
+      let nextQueueOrder =
+        (queue.at(-1)?.queueOrder ?? 0) + 1;
+
+      if (setMetadata.setNumber != null) {
+        const targetSet = setMetadata.setNumber;
+
+        const insertionPoint = queue.find(
+          p => p.setNumber == null || p.setNumber > targetSet,
+        );
+
+        if (insertionPoint) {
+          nextQueueOrder = insertionPoint.queueOrder;
+
+          // Shift from highest to lowest to avoid unique collisions.
+          for (const entry of [...queue].reverse()) {
+            if (entry.queueOrder < nextQueueOrder) break;
+
+            await tx.auctionPlayer.update({
+              where: { id: entry.id },
+              data: { queueOrder: entry.queueOrder + 1 },
+            });
+          }
+        }
+      }
+
+      return tx.auctionPlayer.create({
+
+        data: {
+
+          auctionId: id,
+
+          playerId,
+          queueOrder: nextQueueOrder,
+          status: 'QUEUED',
+          basePrice,
+          ...setMetadata,
+        },
+
+        include: {
+
+          player: true,
 
         },
 
       });
-
-    const nextQueueOrder =
-
-      (lastPlayer._max.queueOrder ?? 0) + 1;
-
-    return this.prisma.auctionPlayer.create({
-
-      data: {
-
-        auctionId: id,
-
-        playerId,
-        queueOrder: nextQueueOrder,
-        status: 'QUEUED',
-        basePrice,
-      },
-
-      include: {
-
-        player: true,
-
-      },
-
     });
-
   }
 
   // Start bidding on the next queued player.
@@ -1866,6 +1982,9 @@ async sellPlayer(auctionId: string) {
         id: soldPlayer.id,
         status: soldPlayer.status,
         queueOrder: soldPlayer.queueOrder,
+        setNumber: soldPlayer.setNumber,
+        setCode: soldPlayer.setCode,
+        setAssignmentSource: soldPlayer.setAssignmentSource,
         completedAt: soldPlayer.completedAt,
         basePrice: soldPlayer.basePrice,
         soldPrice: soldPlayer.soldPrice,
@@ -2421,6 +2540,9 @@ async markPlayerUnsold(auctionId: string) {
               id: outcome.settledPlayer.id,
               status: outcome.settledPlayer.status,
               queueOrder: outcome.settledPlayer.queueOrder,
+              setNumber: outcome.settledPlayer.setNumber,
+              setCode: outcome.settledPlayer.setCode,
+              setAssignmentSource: outcome.settledPlayer.setAssignmentSource,
               completedAt: outcome.settledPlayer.completedAt,
               basePrice: outcome.settledPlayer.basePrice,
               soldPrice: outcome.settledPlayer.soldPrice,

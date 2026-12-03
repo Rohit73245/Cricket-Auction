@@ -59,7 +59,15 @@ export interface AuctionTeam {
   remainingPurse: number | string;
 }
 
+export type AuctionSetAssignmentSource =
+  | 'OFFICIAL'
+  | 'MOCK_RETAINED'
+  | 'MOCK_ADJUSTMENT';
+
 export interface AuctionPlayer {
+  setNumber?: number | null;
+  setCode?: string | null;
+  setAssignmentSource?: AuctionSetAssignmentSource | null;
   id: string;
   status: 'QUEUED' | 'LIVE' | 'SOLD' | 'UNSOLD';
   queueOrder: number;
@@ -83,6 +91,9 @@ export interface AuctionPlayer {
 }
 
 export interface EligiblePlayer {
+  setNumber?: number | null;
+  setCode?: string | null;
+  setAssignmentSource?: AuctionSetAssignmentSource | null;
   id: string;
   playerId: string;
   basePrice: number | string;

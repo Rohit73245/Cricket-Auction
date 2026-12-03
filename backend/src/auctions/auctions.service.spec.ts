@@ -42,6 +42,7 @@ function setup(initializedTeams: string[] = []) {
     auctionPlayer: {
       count: vi.fn().mockResolvedValue(0),
     },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(),
   };
 
@@ -205,7 +206,8 @@ describe('Player pool selection', () => {
       bid: {
         count: vi.fn().mockResolvedValue(0),
       },
-      $transaction: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+    $transaction: vi.fn(),
     };
 
     prisma.$transaction.mockImplementation(
@@ -218,6 +220,101 @@ describe('Player pool selection', () => {
 
     return { prisma, save };
   }
+
+  it('returns HTTP 409 for serialization conflicts', async () => {
+    const { save, prisma } = poolSetup();
+
+    const { Prisma } = await import(
+      '../../generated/prisma/client.js'
+    );
+
+    prisma.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError(
+        'Transaction conflict',
+        {
+          code: 'P2034',
+          clientVersion: '7.10.1',
+        },
+      ),
+    );
+
+    await expect(save([a])).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('Refresh and try again'),
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { code: '40001' },
+    {
+      driverAdapterError: {
+        cause: {
+          originalCode: '40001',
+          kind: 'TransactionWriteConflict',
+        },
+      },
+    },
+  ])('returns HTTP 409 for raw serialization errors: %j', async meta => {
+    const { save, prisma } = poolSetup();
+    const { Prisma } = await import(
+      '../../generated/prisma/client.js'
+    );
+
+    prisma.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError(
+        'Raw query serialization failure',
+        {
+          code: 'P2010',
+          clientVersion: '7.10.1',
+          meta,
+        },
+      ),
+    );
+
+    await expect(save([a])).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining('Refresh and try again'),
+    });
+  });
+
+  it.each([
+    { code: '23505' },
+    {
+      driverAdapterError: {
+        cause: { originalCode: '42601' },
+      },
+    },
+  ])('preserves unrelated raw query errors: %j', async meta => {
+    const { save, prisma } = poolSetup();
+    const { Prisma } = await import(
+      '../../generated/prisma/client.js'
+    );
+
+    const error = new Prisma.PrismaClientKnownRequestError(
+      'Unrelated raw query error',
+      {
+        code: 'P2010',
+        clientVersion: '7.10.1',
+        meta,
+      },
+    );
+
+    prisma.$transaction.mockRejectedValueOnce(error);
+
+    await expect(save([a])).rejects.toBe(error);
+  });
+
+  it('preserves unexpected transaction errors', async () => {
+    const { save, prisma } = poolSetup();
+
+    const error = new Error('Unexpected database error');
+
+    prisma.$transaction.mockRejectedValueOnce(error);
+
+    await expect(save([a])).rejects.toBe(error);
+  });
 
   it('accepts all eligible players', async () => {
     const { save } = poolSetup();
@@ -288,6 +385,122 @@ describe('Player pool selection', () => {
         },
       ],
     });
+  });
+
+  it('generates a set-wise queue regardless of selection order', async () => {
+    const { save, prisma } = poolSetup();
+
+    prisma.leagueAuctionPlayer.findMany.mockResolvedValue([
+      {
+        playerId: a, basePrice: 20000000,
+        setNumber: 2, setCode: 'AL1',
+        officialSerial: 7,
+        setAssignmentSource: 'OFFICIAL',
+      },
+      {
+        playerId: b, basePrice: 5000000,
+        setNumber: 1, setCode: 'BA1',
+        officialSerial: null,
+        setAssignmentSource: 'MOCK_RETAINED',
+      },
+    ] as any);
+
+    await save([a, b]);
+
+    expect(prisma.auctionPlayer.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          auctionId: 'test-auction', playerId: b,
+          queueOrder: 1, status: 'QUEUED',
+          basePrice: 5000000,
+          setNumber: 1, setCode: 'BA1',
+          setAssignmentSource: 'MOCK_RETAINED',
+        },
+        {
+          auctionId: 'test-auction', playerId: a,
+          queueOrder: 2, status: 'QUEUED',
+          basePrice: 20000000,
+          setNumber: 2, setCode: 'AL1',
+          setAssignmentSource: 'OFFICIAL',
+        },
+      ],
+    });
+  });
+
+  it('places official players before retained players in the same set', async () => {
+    const { save, prisma } = poolSetup();
+
+    prisma.leagueAuctionPlayer.findMany.mockResolvedValue([
+      {
+        playerId: a, basePrice: 20000000,
+        setNumber: 1, setCode: 'BA1',
+        officialSerial: null,
+        setAssignmentSource: 'MOCK_RETAINED',
+      },
+      {
+        playerId: b, basePrice: 5000000,
+        setNumber: 1, setCode: 'BA1',
+        officialSerial: 3,
+        setAssignmentSource: 'OFFICIAL',
+      },
+    ] as any);
+
+    await save([a, b]);
+
+    const rows = prisma.auctionPlayer.createMany.mock.calls[0][0].data;
+
+    expect(rows.map(p => p.playerId)).toEqual([b, a]);
+    expect(rows.map(p => p.queueOrder)).toEqual([1, 2]);
+  });
+
+  it('preserves mock adjustment metadata in the auction snapshot', async () => {
+    const { save, prisma } = poolSetup();
+
+    prisma.leagueAuctionPlayer.findMany.mockResolvedValue([
+      {
+        playerId: a, basePrice: 3000000,
+        officialSerial: 360,
+        officialSetNumber: 31,
+        officialSetCode: 'UBA4',
+        setNumber: 30, setCode: 'UBA4',
+        setAssignmentSource: 'MOCK_ADJUSTMENT',
+      },
+    ] as any);
+
+    await save([a]);
+
+    expect(prisma.auctionPlayer.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          auctionId: 'test-auction', playerId: a,
+          queueOrder: 1, status: 'QUEUED',
+          basePrice: 3000000,
+          setNumber: 30, setCode: 'UBA4',
+          setAssignmentSource: 'MOCK_ADJUSTMENT',
+        },
+      ],
+    });
+  });
+
+  it('does not exclude players without set metadata', async () => {
+    const { save, prisma } = poolSetup();
+
+    prisma.leagueAuctionPlayer.findMany.mockResolvedValue([
+      { playerId: a, basePrice: 20000000 },
+      {
+        playerId: b, basePrice: 5000000,
+        setNumber: 1, setCode: 'BA1',
+        officialSerial: 1,
+        setAssignmentSource: 'OFFICIAL',
+      },
+    ] as any);
+
+    expect((await save([a, b])).selectedCount).toBe(2);
+
+    const rows = prisma.auctionPlayer.createMany.mock.calls[0][0].data;
+
+    expect(rows.map(p => p.playerId)).toEqual([b, a]);
+    expect(rows[1].basePrice).toBe(20000000);
   });
 
   it('protects processed player records', async () => {
@@ -550,7 +763,11 @@ describe('Auction-specific opening bid price', () => {
 });
 
 describe('Auction player completion timestamps', () => {
-  function settlementSetup(sold: boolean, automatic = false) {
+  function settlementSetup(
+    sold: boolean,
+    automatic = false,
+    hasSet = true,
+  ) {
     const now = new Date('2026-12-03T10:00:00Z');
 
     const team = {
@@ -568,6 +785,9 @@ describe('Auction player completion timestamps', () => {
       basePrice: 20000000,
       biddingEndsAt: new Date(now.getTime() - 1000),
       player: { name: 'Test Player' },
+      setNumber: hasSet ? 1 : null,
+      setCode: hasSet ? 'BA1' : null,
+      setAssignmentSource: hasSet ? 'OFFICIAL' : null,
     };
 
     const settled = {
@@ -624,16 +844,20 @@ describe('Auction player completion timestamps', () => {
   }
 
   it.each([
-    ['manual SOLD', true, false],
-    ['manual UNSOLD', false, false],
-    ['automatic SOLD', true, true],
-    ['automatic UNSOLD', false, true],
-  ] as const)('records completedAt for %s', async (_, sold, automatic) => {
+    ['manual SOLD with set', true, false, true],
+    ['manual SOLD without set', true, false, false],
+    ['manual UNSOLD with set', false, false, true],
+    ['manual UNSOLD without set', false, false, false],
+    ['automatic SOLD with set', true, true, true],
+    ['automatic SOLD without set', true, true, false],
+    ['automatic UNSOLD with set', false, true, true],
+    ['automatic UNSOLD without set', false, true, false],
+  ] as const)('records completedAt for %s', async (_, sold, automatic, hasSet) => {
     vi.useFakeTimers();
 
     try {
       const { service, prisma, gateway, now } =
-        settlementSetup(sold, automatic);
+        settlementSetup(sold, automatic, hasSet);
 
       vi.setSystemTime(now);
 
@@ -674,6 +898,9 @@ describe('Auction player completion timestamps', () => {
               soldPrice: 20000000,
               queueOrder: 1,
               basePrice: 20000000,
+              setNumber: hasSet ? 1 : null,
+              setCode: hasSet ? 'BA1' : null,
+              setAssignmentSource: hasSet ? 'OFFICIAL' : null,
             }),
           }),
         );
@@ -691,6 +918,9 @@ describe('Auction player completion timestamps', () => {
               soldPrice: null,
               queueOrder: 1,
               basePrice: 20000000,
+              setNumber: hasSet ? 1 : null,
+              setCode: hasSet ? 'BA1' : null,
+              setAssignmentSource: hasSet ? 'OFFICIAL' : null,
             }),
           }),
         );
@@ -757,5 +987,206 @@ describe('Auction player completion timestamps', () => {
     expect(activation).toBeDefined();
     expect(activation?.data).not.toHaveProperty('completedAt');
     expect(gateway.emitPlayerLive).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Set-aware individual player addition', () => {
+  function additionSetup(
+    queue: any[] = [],
+    setNumber: number | null = 2,
+    mode = 'EXISTING_LEAGUE',
+    status = 'DRAFT',
+  ) {
+    const prisma = {
+      auction: {
+        findUnique: vi.fn().mockResolvedValue({
+          status, mode, leagueId: 'IPL', season: '2026',
+        }),
+      },
+      player: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'new-player', basePrice: 10000000,
+        }),
+      },
+      leagueAuctionPlayer: {
+        findUnique: vi.fn().mockResolvedValue({
+          verified: true,
+          basePrice: 5000000,
+          setNumber,
+          setCode: setNumber === null ? null : 'AL1',
+          setAssignmentSource:
+            setNumber === null ? null : 'OFFICIAL',
+        }),
+      },
+      auctionPlayer: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue(queue),
+        update: vi.fn().mockResolvedValue({}),
+        create: vi.fn().mockImplementation(async ({ data }) => data),
+      },
+      bid: {
+        count: vi.fn().mockResolvedValue(0),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      $transaction: vi.fn(),
+    };
+
+    prisma.$transaction.mockImplementation(
+      async callback => callback(prisma),
+    );
+
+    const service = new AuctionsService(prisma as any, {} as any);
+
+    return {
+      prisma,
+      add: () => service.addPlayerToAuction(
+        'test-auction', 'new-player',
+      ),
+    };
+  }
+
+  const entry = (
+    id: string,
+    queueOrder: number,
+    setNumber: number | null,
+    status = 'QUEUED',
+  ) => ({ id, queueOrder, setNumber, status });
+
+  it('copies season price and set metadata into an empty queue', async () => {
+    const { add } = additionSetup();
+
+    expect(await add()).toMatchObject({
+      queueOrder: 1,
+      basePrice: 5000000,
+      setNumber: 2,
+      setCode: 'AL1',
+      setAssignmentSource: 'OFFICIAL',
+    });
+  });
+
+  it('inserts into the correct set and shifts positions safely', async () => {
+    const { add, prisma } = additionSetup([
+      entry('a', 1, 1),
+      entry('b', 2, 2),
+      entry('c', 3, 3),
+      entry('d', 4, 4),
+    ]);
+
+    expect(await add()).toMatchObject({ queueOrder: 3 });
+
+    expect(prisma.auctionPlayer.update.mock.calls).toEqual([
+      [{ where: { id: 'd' }, data: { queueOrder: 5 } }],
+      [{ where: { id: 'c' }, data: { queueOrder: 4 } }],
+    ]);
+  });
+
+  it('appends after existing players in the same set', async () => {
+    const { add, prisma } = additionSetup([
+      entry('a', 1, 2),
+      entry('b', 2, 2),
+    ]);
+
+    expect(await add()).toMatchObject({ queueOrder: 3 });
+    expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+  });
+
+  it('inserts before unassigned players in a mixed queue', async () => {
+    const { add } = additionSetup([
+      entry('a', 1, 1),
+      entry('b', 2, null),
+    ]);
+
+    expect(await add()).toMatchObject({ queueOrder: 2 });
+  });
+
+  it('preserves legacy queues without set snapshots', async () => {
+    const { add, prisma } = additionSetup([
+      entry('a', 1, null),
+      entry('b', 2, null),
+    ]);
+
+    expect(await add()).toMatchObject({
+      queueOrder: 3,
+      setNumber: null,
+      setCode: null,
+      setAssignmentSource: null,
+    });
+
+    expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+  });
+
+  it('preserves Custom auction pricing and ordering', async () => {
+    const { add, prisma } = additionSetup(
+      [entry('a', 1, null)], null, 'CUSTOM',
+    );
+
+    expect(await add()).toMatchObject({
+      queueOrder: 2,
+      basePrice: 10000000,
+      setNumber: null,
+    });
+
+    expect(prisma.leagueAuctionPlayer.findUnique)
+      .not.toHaveBeenCalled();
+  });
+
+  it('rejects additions to active auctions', async () => {
+    const { add, prisma } = additionSetup(
+      [], 2, 'EXISTING_LEAGUE', 'ACTIVE',
+    );
+
+    await expect(add()).rejects.toThrow('before the auction starts');
+    expect(prisma.auctionPlayer.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects duplicate players', async () => {
+    const { add, prisma } = additionSetup();
+
+    prisma.auctionPlayer.findUnique.mockResolvedValue({
+      id: 'existing-player',
+    } as any);
+
+    await expect(add()).rejects.toThrow('already added');
+  });
+
+  it('rejects unverified players', async () => {
+    const { add, prisma } = additionSetup();
+
+    prisma.leagueAuctionPlayer.findUnique.mockResolvedValue({
+      verified: false,
+    } as any);
+
+    await expect(add()).rejects.toThrow('not verified');
+  });
+
+  it('protects processed player records', async () => {
+    const { add, prisma } = additionSetup([
+      entry('a', 1, 1, 'SOLD'),
+    ]);
+
+    await expect(add()).rejects.toThrow('Processed');
+    expect(prisma.auctionPlayer.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects additions when bids already exist', async () => {
+    const { add, prisma } = additionSetup();
+
+    prisma.bid.count.mockResolvedValue(1);
+
+    await expect(add()).rejects.toThrow('after bidding');
+    expect(prisma.auctionPlayer.create).not.toHaveBeenCalled();
+  });
+
+  it('acquires the auction lock before reading its status', async () => {
+    const { add, prisma } = additionSetup();
+
+    await add();
+
+    expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(
+        prisma.auction.findUnique.mock.invocationCallOrder[0],
+      );
   });
 });

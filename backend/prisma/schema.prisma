@@ -142,6 +142,10 @@ model AuctionTeam {
 }
 
 model AuctionPlayer {
+  setNumber           Int?
+  setCode             String?
+  setAssignmentSource AuctionSetAssignmentSource?
+
   id               String              @id @default(uuid()) @db.Uuid
   auctionId        String              @db.Uuid
   playerId         String              @db.Uuid
@@ -222,6 +226,13 @@ model AuctionSeasonConfig {
 }
 
 model LeagueAuctionPlayer {
+  officialSerial      Int?
+  officialSetNumber   Int?
+  officialSetCode     String?
+  setNumber           Int?
+  setCode             String?
+  setAssignmentSource AuctionSetAssignmentSource?
+
   classification PlayerClassification?
   isCapped       Boolean?
   isRetained     Boolean?
@@ -263,4 +274,10 @@ enum PlayerClassification {
   CAPPED
   UNCAPPED
   ASSOCIATE
+}
+
+enum AuctionSetAssignmentSource {
+  OFFICIAL
+  MOCK_RETAINED
+  MOCK_ADJUSTMENT
 }
