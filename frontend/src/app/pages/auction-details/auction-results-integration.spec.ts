@@ -394,4 +394,204 @@ describe('AuctionDetails recent results integration', () => {
     expect(root.querySelector('.results-search')).toBeNull();
     expect(root.querySelectorAll('.history-item')).toHaveLength(5);
   });
+
+  it('displays the historical full team name', () => {
+    component.ngOnInit();
+
+    expect(component.teamCardDetails().get(team.id)?.name)
+      .toBe('Mumbai Indians');
+  });
+
+  it('calculates the remaining purse percentage', () => {
+    component.ngOnInit();
+
+    expect(component.teamCardDetails().get(team.id)?.pursePercentage)
+      .toBeCloseTo(98.4);
+  });
+
+  it('counts only purchased players in the squad', () => {
+    players = [
+      result(1),
+      result(2, 'UNSOLD'),
+      result(3, 'QUEUED'),
+    ];
+
+    component.ngOnInit();
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(1);
+  });
+
+  it('updates squad size immediately after a purchase', () => {
+    component.ngOnInit();
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(0);
+
+    emitSold(result(1));
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(1);
+  });
+
+  it('counts overseas purchases for IPL teams', () => {
+    const overseas = result(2);
+    overseas.player.nationality = 'Australia';
+
+    players = [result(1), overseas];
+
+    component.ngOnInit();
+
+    expect(component.teamCardDetails().get(team.id)?.overseasLabel)
+      .toBe('1');
+  });
+
+  it('does not increase squad size for unsold players', () => {
+    component.ngOnInit();
+
+    emitSold(result(1));
+    unsold.next({ player: result(2, 'UNSOLD') });
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(1);
+  });
+
+  it('restores squad purchases after reconnecting', () => {
+    players = [result(1)];
+    component.ngOnInit();
+
+    connection.next(false);
+
+    players = [result(1), result(2), result(3, 'UNSOLD')];
+
+    connection.next(true);
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(2);
+  });
+
+  it('does not count duplicate SOLD events twice', () => {
+    component.ngOnInit();
+
+    emitSold(result(1));
+    emitSold(result(1));
+
+    expect(component.teamCardDetails().get(team.id)?.squadSize)
+      .toBe(1);
+  });
+
+  it('renders the squad summary and View Full Squad button', () => {
+    players = [result(1)];
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('.team-details strong')?.textContent)
+      .toContain('Mumbai Indians');
+
+    expect(root.querySelector('.team-squad-summary')?.textContent)
+      .toContain('Squad Size');
+
+    expect(root.querySelector('.view-squad-button')?.textContent)
+      .toContain('View Full Squad');
+
+    expect(root.querySelector('.purse-progress'))
+      .not.toBeNull();
+  });
+
+  it('opens the squad without changing bidding team selection', () => {
+    fixture.detectChanges();
+
+    component.selectedTeamId.set('another-team');
+
+    const open = vi.spyOn(component, 'openTeamSquad');
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.view-squad-button')!.click();
+
+    expect(open).toHaveBeenCalledWith(team.id, expect.any(Event));
+
+    expect(component.selectedTeamId()).toBe('another-team');
+  });
+
+
+  it('opens the actual squad dialog', () => {
+    players = [result(1)];
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    expect(document.querySelectorAll('.squad-dialog').length)
+      .toBe(1);
+  });
+
+  it('prevents duplicate squad dialogs', () => {
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    expect(document.querySelectorAll('.squad-dialog').length)
+      .toBe(1);
+  });
+
+  it('updates the open squad after a SOLD event', () => {
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    emitSold(result(1));
+    TestBed.tick();
+
+    expect(document.querySelectorAll('.squad-player-row').length)
+      .toBe(1);
+  });
+
+  it('excludes unsold players from the open squad', () => {
+    players = [result(1)];
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    unsold.next({ player: result(2, 'UNSOLD') });
+    TestBed.tick();
+
+    expect(document.querySelectorAll('.squad-player-row').length)
+      .toBe(1);
+  });
+
+  it('closes and reopens the squad dialog', () => {
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    document.querySelector<HTMLButtonElement>(
+      '.squad-dialog .close-icon'
+    )!.click();
+
+    expect(document.querySelector('.squad-dialog')).toBeNull();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    expect(document.querySelectorAll('.squad-dialog').length)
+      .toBe(1);
+  });
+
+  it('closes the squad when leaving the auction room', () => {
+    fixture.detectChanges();
+
+    component.openTeamSquad(team.id, new Event('click'));
+    fixture.detectChanges();
+
+    fixture.destroy();
+
+    expect(document.querySelector('.squad-dialog')).toBeNull();
+  });
+
 });

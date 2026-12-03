@@ -1,3 +1,9 @@
+import { Dialog, DialogModule, DialogRef } from '@angular/cdk/dialog';
+import { TeamSquadDialog, TeamSquadDialogData } from '../../components/team-squad-dialog/team-squad-dialog';
+
+import { getTeamIdentity } from '../../data/team-identity';
+import { getTeamSquad, getOverseasCount } from '../../utils/auction-squad';
+
 import { FitText } from '../../directives/fit-text';
 import { formatAuctionPrice } from '../../utils/auction-price';
 import { AuctionResult, mergeAuctionResults } from '../../utils/auction-results';
@@ -31,11 +37,14 @@ type PlayerWithExtras = AuctionPlayer['player'] & {
 
 @Component({
   selector: 'app-auction-details',
-  imports: [RouterLink, FitText],
+  imports: [RouterLink, FitText, DialogModule],
   templateUrl: './auction-details.html',
   styleUrl: './auction-details.css',
 })
 export class AuctionDetails implements OnInit, OnDestroy {
+  private readonly dialog = inject(Dialog);
+  private squadDialogRef: DialogRef<unknown, TeamSquadDialog> | null = null;
+
   private readonly route = inject(ActivatedRoute);
   private readonly auctionService = inject(AuctionService);
   private readonly realtime = inject(AuctionRealtimeService);
@@ -67,6 +76,61 @@ export class AuctionDetails implements OnInit, OnDestroy {
   teams = signal<AuctionTeam[]>([]);
 
   completedResults = signal<AuctionResult[]>([]);
+  readonly teamCardDetails = computed(() => {
+    const auction = this.auction();
+    const results = this.completedResults();
+    const rules = auction?.leagueRules;
+
+    return new Map(this.teams().map(team => {
+      const identity = getTeamIdentity(
+        auction?.leagueId ?? '',
+        auction?.season ?? '',
+        team.teamCode,
+      );
+
+      const squad = getTeamSquad(results, team.id);
+
+      const overseas = getOverseasCount(
+        squad,
+        auction?.mode === 'EXISTING_LEAGUE'
+          ? auction.leagueId
+          : null,
+      );
+
+      const total = Number(team.totalPurse);
+      const remaining = Number(team.remainingPurse);
+
+      const pursePercentage =
+        Number.isFinite(total) &&
+        Number.isFinite(remaining) &&
+        total > 0 &&
+        remaining >= 0 &&
+        remaining <= total
+          ? (remaining / total) * 100
+          : null;
+
+      return [team.id, {
+        name: auction?.mode === 'EXISTING_LEAGUE'
+          && identity.name !== team.teamCode
+          ? identity.name
+          : team.teamName,
+        short: team.teamCode,
+        color: identity.color,
+        logo: identity.logo,
+        pursePercentage,
+        squadSize: squad.length,
+        squadLabel: rules?.maximumSquadSize != null
+          ? `${squad.length}/${rules.maximumSquadSize}`
+          : `${squad.length}`,
+        overseasLabel: overseas === null
+          ? 'N/A'
+          : rules?.maximumOverseasPlayers != null
+            ? `${overseas}/${rules.maximumOverseasPlayers}`
+            : `${overseas}`,
+      }] as const;
+    }));
+  });
+
   recentResults = computed(() => this.completedResults().slice(0, 5));
   showAllResults = signal(false);
   resultSearch = signal('');
@@ -277,6 +341,9 @@ export class AuctionDetails implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.squadDialogRef?.close();
+    this.squadDialogRef = null;
+
     this.subscriptions.forEach((subscription) =>
       subscription.unsubscribe(),
     );
@@ -370,6 +437,44 @@ export class AuctionDetails implements OnInit, OnDestroy {
     );
 
     this.setBiddingEnd(state.biddingEndsAt);
+  }
+
+  openTeamSquad(teamId: string, event: Event): void {
+    event.stopPropagation();
+
+    if (this.squadDialogRef) return;
+
+    const data: TeamSquadDialogData = {
+      teamId,
+      teams: this.teams,
+      results: this.completedResults,
+      auction: this.auction,
+      secondsRemaining: this.secondsRemaining,
+      hasLivePlayer: computed(() => !!this.livePlayer()),
+      connected: this.connected,
+    };
+
+    const ref = this.dialog.open<unknown, TeamSquadDialogData, TeamSquadDialog>(
+      TeamSquadDialog,
+      {
+        data,
+        width: '640px',
+        maxWidth: 'calc(100vw - 24px)',
+        panelClass: 'team-squad-overlay',
+        backdropClass: 'team-squad-backdrop',
+        ariaLabelledBy: 'squad-dialog-title',
+        autoFocus: 'first-tabbable',
+        restoreFocus: true,
+        disableClose: false,
+        hasBackdrop: true,
+      },
+    );
+
+    this.squadDialogRef = ref;
+
+    ref.closed.subscribe(() => {
+      this.squadDialogRef = null;
+    });
   }
 
   selectTeam(teamId: string): void {

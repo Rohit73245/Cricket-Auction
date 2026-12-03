@@ -1,0 +1,371 @@
+:host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.squad-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 90dvh;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+}
+
+.squad-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.squad-team-logo {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--accent-text);
+  font-weight: 800;
+}
+
+.squad-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.squad-heading h2 {
+  margin: 0;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+
+.squad-heading p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.close-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.close-icon:hover {
+  background: var(--surface-alt);
+}
+
+.squad-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.summary-item span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.summary-item strong {
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+
+.composition-heading,
+.squad-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.composition-heading h3,
+.squad-list-heading h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.squad-list-heading {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.squad-list-heading span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 76px;
+  padding: 8px 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.role-card strong {
+  font-size: 23px;
+}
+
+.role-card span {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.role-card:hover,
+.all-players-button:hover {
+  border-color: var(--primary);
+}
+
+.role-card.active,
+.all-players-button.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.all-players-button {
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.squad-player-list {
+  flex: 1 1 auto;
+  min-height: 100px;
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.squad-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.squad-player-row:last-child {
+  border-bottom: 0;
+}
+
+.player-number {
+  flex-shrink: 0;
+  width: 22px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.squad-player-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.squad-player-details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.squad-player-details strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.squad-player-details span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.squad-player-price {
+  flex-shrink: 0;
+  color: var(--success);
+  font-size: 14px;
+}
+
+.squad-empty {
+  padding: 24px 10px;
+  text-align: center;
+}
+
+.squad-empty h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.squad-empty p {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.squad-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.squad-footer p {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.close-squad-button {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-alt);
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.close-squad-button:hover {
+  background: var(--primary-soft);
+}
+
+.squad-live-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.squad-live-status strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.squad-connection-warning {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+}
+
+button:focus-visible,
+.squad-player-list:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .squad-dialog {
+    max-height: 92dvh;
+    padding: 16px;
+    gap: 12px;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .squad-heading h2 {
+    font-size: 18px;
+  }
+
+  .summary-item {
+    padding: 11px;
+  }
+
+  .summary-item strong {
+    font-size: 18px;
+  }
+
+  .role-grid {
+    gap: 5px;
+  }
+
+  .role-card {
+    min-height: 65px;
+  }
+
+  .role-card span {
+    font-size: 10px;
+  }
+
+  .squad-player-row {
+    gap: 7px;
+  }
+
+  .squad-player-avatar {
+    width: 30px;
+    height: 30px;
+  }
+
+  .squad-player-price {
+    font-size: 12px;
+  }
+
+  .squad-player-list {
+    max-height: 240px;
+  }
+}
+
+.squad-team-logo {
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+}

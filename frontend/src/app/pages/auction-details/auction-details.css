@@ -1237,3 +1237,93 @@ h1,
     font-size: 11px;
   }
 }
+
+/* Team squad access */
+.view-squad-button {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.view-squad-button:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.view-squad-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Team purse and squad summary */
+.team-details strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.purse-progress {
+  height: 6px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--border);
+}
+
+.purse-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success);
+  transition: width 0.3s ease;
+}
+
+.team-squad-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.team-squad-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.team-squad-stat span {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.team-squad-stat strong {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.selected-label {
+  min-height: 12px;
+}
+
+@media (max-width: 600px) {
+  .team-squad-stat {
+    padding: 7px;
+  }
+
+  .team-squad-stat strong {
+    font-size: 14px;
+  }
+}

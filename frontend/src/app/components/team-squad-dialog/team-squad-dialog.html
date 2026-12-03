@@ -1,0 +1,190 @@
+<section class="squad-dialog">
+
+  @if (team(); as currentTeam) {
+
+    <header class="squad-header">
+      <div class="squad-team-logo"
+        [style.border-color]="teamIdentity()?.color">
+        {{ currentTeam.teamCode || currentTeam.teamName.slice(0, 2).toUpperCase() }}
+      </div>
+
+      <div class="squad-heading">
+        <h2 id="squad-dialog-title">{{ teamIdentity()?.name || currentTeam.teamName }}</h2>
+        <p>
+          Full Squad
+          @if (data.auction()?.leagueId) {
+            · {{ data.auction()?.leagueId }} {{ data.auction()?.season }}
+          }
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="close-icon"
+        aria-label="Close squad"
+        (click)="close()">
+        ×
+      </button>
+    </header>
+
+    @if (!data.connected()) {
+      <div class="squad-connection-warning" role="status">
+        Reconnecting — showing last confirmed squad information.
+      </div>
+    }
+
+    @if (data.hasLivePlayer()) {
+      <div class="squad-live-status">
+        <span>AUCTION IN PROGRESS</span>
+        <strong>
+          {{ data.connected() ? data.secondsRemaining() + 's' : 'Reconnecting' }}
+        </strong>
+      </div>
+    }
+
+    <div class="squad-summary">
+
+      <div class="summary-item">
+        <span>Remaining purse</span>
+        <strong>{{ format(currentTeam.remainingPurse) }}</strong>
+      </div>
+
+      <div class="summary-item">
+        <span>Total spent</span>
+        <strong>{{ format(totalSpent()) }}</strong>
+      </div>
+
+      <div class="summary-item">
+        <span>Squad size</span>
+        <strong>{{ squadSizeLabel() }}</strong>
+      </div>
+
+      <div class="summary-item">
+        <span>Overseas players</span>
+        <strong>{{ overseasLabel() }}</strong>
+      </div>
+
+    </div>
+
+    <section class="squad-composition">
+
+      <div class="composition-heading">
+        <h3>Squad composition</h3>
+
+        <button
+          type="button"
+          class="all-players-button"
+          [class.active]="selectedRole() === 'ALL'"
+          [attr.aria-pressed]="selectedRole() === 'ALL'"
+          (click)="showAll()">
+          All players ({{ squad().length }})
+        </button>
+      </div>
+
+      <div class="role-grid">
+        @for (role of composition(); track role.value) {
+          <button
+            type="button"
+            class="role-card"
+            [class.active]="selectedRole() === role.value"
+            [attr.aria-pressed]="selectedRole() === role.value"
+            (click)="selectRole(role.value)">
+            <strong>{{ role.count }}</strong>
+            <span>{{ role.label }}</span>
+          </button>
+        }
+      </div>
+
+    </section>
+
+    <div class="squad-list-heading">
+      <h3>{{ filterLabel() }} ({{ filteredSquad().length }})</h3>
+      <span>Purchase price</span>
+    </div>
+
+    <div class="squad-player-list"
+         role="region"
+         aria-label="Purchased players"
+         tabindex="0">
+
+      @for (result of filteredSquad(); track result.id; let i = $index) {
+
+        <article class="squad-player-row">
+
+          <span class="player-number">{{ i + 1 }}</span>
+
+          <div class="squad-player-avatar" aria-hidden="true">
+            {{ result.player.name.slice(0, 1).toUpperCase() }}
+          </div>
+
+          <div class="squad-player-details">
+            <strong>{{ result.player.name }}</strong>
+            <span>
+              {{ roleLabel(result.player.role) }}
+              · {{ result.player.nationality || 'N/A' }}
+            </span>
+          </div>
+
+          <strong class="squad-player-price">
+            {{ format(result.soldPrice) }}
+          </strong>
+
+        </article>
+
+      } @empty {
+
+        <div class="squad-empty">
+
+          @if (squad().length === 0) {
+            <h3>No players purchased yet</h3>
+            <p>Purchased players will appear here during the auction.</p>
+          } @else {
+            <h3>No players in this category</h3>
+            <p>The team has not purchased any players in this role yet.</p>
+
+            <button
+              type="button"
+              class="all-players-button"
+              (click)="showAll()">
+              Show all players
+            </button>
+          }
+
+        </div>
+
+      }
+
+    </div>
+
+    <footer class="squad-footer">
+      <p>
+        {{ data.connected()
+          ? 'Squad updates automatically'
+          : 'Waiting for connection' }}
+      </p>
+
+      <button
+        type="button"
+        class="close-squad-button"
+        (click)="close()">
+        Close Squad
+      </button>
+    </footer>
+
+  } @else {
+
+    <div class="squad-empty">
+      <h2 id="squad-dialog-title">Team unavailable</h2>
+      <p>Squad information is currently unavailable.</p>
+
+      <button
+        type="button"
+        class="close-squad-button"
+        (click)="close()">
+        Close Squad
+      </button>
+    </div>
+
+  }
+
+</section>

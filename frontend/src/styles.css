@@ -256,3 +256,30 @@ img {
   --warning-soft: #382b16;
   --danger-soft: #3d2028;
 }
+
+/* Full squad dialog overlay */
+.team-squad-backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.team-squad-overlay {
+  max-height: 90dvh;
+}
+
+.team-squad-overlay cdk-dialog-container {
+  display: block;
+  width: 100%;
+  outline: none;
+}
+
+@media (max-width: 600px) {
+  .cdk-global-overlay-wrapper:has(.team-squad-overlay) {
+    align-items: flex-end !important;
+  }
+
+  .team-squad-overlay {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92dvh;
+  }
+}

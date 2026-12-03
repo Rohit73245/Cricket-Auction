@@ -80,11 +80,13 @@
                 (click)="selectTeam(team.id)"
               >
                 <div class="team-identity">
-                  <div class="team-logo">
+                  <div class="team-logo"
+                       [style.border-color]="teamCardDetails().get(team.id)?.color">
                     {{ team.teamCode || team.teamName.slice(0, 2).toUpperCase() }}
                   </div>
+
                   <div class="team-details">
-                    <strong>{{ team.teamName }}</strong>
+                    <strong>{{ teamCardDetails().get(team.id)?.name ?? team.teamName }}</strong>
                     <span>{{ team.teamCode || 'Auction team' }}</span>
                   </div>
                 </div>
@@ -92,11 +94,44 @@
                 <div class="team-purse">
                   <span>REMAINING PURSE</span>
                   <strong>{{ formatPurse(team.remainingPurse) }}</strong>
+
+                  @if (teamCardDetails().get(team.id)?.pursePercentage != null) {
+                    <div class="purse-progress"
+                         role="progressbar"
+                         aria-label="Remaining purse percentage"
+                         aria-valuemin="0"
+                         aria-valuemax="100"
+                         [attr.aria-valuenow]="teamCardDetails().get(team.id)?.pursePercentage">
+                      <div class="purse-progress-fill"
+                           [style.width.%]="teamCardDetails().get(team.id)?.pursePercentage">
+                      </div>
+                    </div>
+                  }
+                </div>
+
+                <div class="team-squad-summary">
+                  <div class="team-squad-stat">
+                    <span>Squad Size</span>
+                    <strong>{{ teamCardDetails().get(team.id)?.squadLabel ?? 'N/A' }}</strong>
+                  </div>
+
+                  <div class="team-squad-stat">
+                    <span>Overseas</span>
+                    <strong>{{ teamCardDetails().get(team.id)?.overseasLabel ?? 'N/A' }}</strong>
+                  </div>
                 </div>
 
                 @if (selectedTeamId() === team.id) {
                   <span class="selected-label">SELECTED TEAM</span>
                 }
+
+                <button
+                  type="button"
+                  class="view-squad-button"
+                  [attr.aria-label]="'View full squad of ' + team.teamName"
+                  (click)="openTeamSquad(team.id, $event)">
+                  View Full Squad
+                </button>
               </article>
             }
           </div>
