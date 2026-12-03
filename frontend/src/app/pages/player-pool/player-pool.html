@@ -59,13 +59,14 @@
           <input
             type="search"
             placeholder="Search player name..."
+            id="pool-player-search"
             aria-label="Search player name"
             [value]="search()"
             (input)="search.set($any($event.target).value)"
           />
 
           <div class="filters">
-            <select aria-label="Player role"
+            <select id="pool-role" aria-label="Player role"
               [value]="role()"
               (change)="role.set($any($event.target).value)">
               <option value="">All roles</option>
@@ -74,7 +75,7 @@
               }
             </select>
 
-            <select aria-label="Nationality"
+            <select id="pool-nationality" aria-label="Nationality"
               [value]="nationality()"
               (change)="nationality.set($any($event.target).value)">
               <option value="">All nationalities</option>
@@ -83,7 +84,7 @@
               }
             </select>
 
-            <select aria-label="Classification"
+            <select id="pool-classification" aria-label="Classification"
               [value]="classification()"
               (change)="classification.set($any($event.target).value)">
               <option value="">All classifications</option>
@@ -91,7 +92,7 @@
               <option value="UNCAPPED">Uncapped</option>
             </select>
 
-            <select aria-label="Selection status"
+            <select id="pool-selection-status" aria-label="Selection status"
               [value]="selectionFilter()"
               (change)="selectionFilter.set($any($event.target).value)">
               <option value="">All selections</option>
@@ -137,6 +138,7 @@
                   <tr [class.excluded-row]="!selected().has(p.playerId)">
                     <td>
                       <input type="checkbox"
+                        [id]="'pool-player-' + p.playerId"
                         [attr.aria-label]="'Select ' + p.player.name"
                         [checked]="selected().has(p.playerId)"
                         [disabled]="!editable()"

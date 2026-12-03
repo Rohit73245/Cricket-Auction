@@ -105,7 +105,6 @@
 .live-tag span,
 .history-live-dot {
   background: var(--success);
-  box-shadow: 0 0 12px transparent;
 }
 
 .notice {
@@ -670,11 +669,81 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.history-item {
+  flex-shrink: 0;
+  height: 64px;
+}
+
+.results-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-bottom: 10px;
+}
+
+.results-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.results-search input:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.results-search button {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  color: var(--accent-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bid-history-list.all-results {
+  height: 314px;
+  max-height: 314px;
+}
+
+.results-toggle {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-alt);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.results-toggle:hover {
+  background: var(--primary-soft);
 }
 
 .history-item {
   display: grid;
-  grid-template-columns: 27px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   padding: 12px 9px;
@@ -683,16 +752,24 @@
   border-radius: 9px;
 }
 
-.history-number {
-  width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-  background: var(--surface-alt);
-  border-radius: 7px;
-  color: var(--accent-text);
+.result-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.result-status {
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 800;
+}
+
+.result-status.sold {
+  color: var(--success);
+}
+
+.result-status.unsold {
+  color: var(--danger);
 }
 
 .history-details {
@@ -1042,7 +1119,6 @@
   }
 
   .history-item {
-    grid-template-columns: 25px minmax(0, 1fr) auto;
     gap: 7px;
   }
 }

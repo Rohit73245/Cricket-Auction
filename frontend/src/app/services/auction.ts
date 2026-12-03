@@ -65,6 +65,7 @@ export interface AuctionPlayer {
   queueOrder: number;
   basePrice: number | string;
   biddingEndsAt: string | null;
+  completedAt: string | null;
   soldPrice: number | string | null;
   player: {
     id: string;

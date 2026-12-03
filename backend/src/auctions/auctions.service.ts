@@ -1791,6 +1791,7 @@ async sellPlayer(auctionId: string) {
       data: {
 
         status: 'SOLD',
+        completedAt: new Date(),
 
         teamId: highestBid.teamId,
 
@@ -1861,6 +1862,16 @@ async sellPlayer(auctionId: string) {
       player: soldPlayer.player,
       team: soldPlayer.team,
       soldPrice: soldPlayer.soldPrice,
+      result: {
+        id: soldPlayer.id,
+        status: soldPlayer.status,
+        queueOrder: soldPlayer.queueOrder,
+        completedAt: soldPlayer.completedAt,
+        basePrice: soldPlayer.basePrice,
+        soldPrice: soldPlayer.soldPrice,
+        player: soldPlayer.player,
+        team: soldPlayer.team,
+      },
     });
     this.auctionsGateway.emitTeamUpdated(auctionId, {
       teamName: soldPlayer.team.teamName,
@@ -2005,6 +2016,7 @@ async markPlayerUnsold(auctionId: string) {
       data: {
 
         status: 'UNSOLD',
+        completedAt: new Date(),
 
         teamId: null,
 
@@ -2255,6 +2267,7 @@ async markPlayerUnsold(auctionId: string) {
               },
               data: {
                 status: 'UNSOLD',
+                completedAt: new Date(),
                 teamId: null,
                 soldPrice: null,
               },
@@ -2287,6 +2300,7 @@ async markPlayerUnsold(auctionId: string) {
               },
               data: {
                 status: 'SOLD',
+                completedAt: new Date(),
                 teamId: highestBid.teamId,
                 soldPrice: highestBid.amount,
               },
@@ -2403,6 +2417,16 @@ async markPlayerUnsold(auctionId: string) {
             player: outcome.settledPlayer.player,
             team: outcome.winningTeam,
             soldPrice: outcome.settledPlayer.soldPrice,
+            result: {
+              id: outcome.settledPlayer.id,
+              status: outcome.settledPlayer.status,
+              queueOrder: outcome.settledPlayer.queueOrder,
+              completedAt: outcome.settledPlayer.completedAt,
+              basePrice: outcome.settledPlayer.basePrice,
+              soldPrice: outcome.settledPlayer.soldPrice,
+              player: outcome.settledPlayer.player,
+              team: outcome.winningTeam,
+            },
           });
           this.auctionsGateway.emitTeamUpdated(candidate.auctionId, {
             teamName: outcome.winningTeam.teamName,

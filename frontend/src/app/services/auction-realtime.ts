@@ -27,6 +27,7 @@ export interface AuctionPlayerSoldEvent {
   player: AuctionPlayer['player'];
   team: AuctionTeam;
   soldPrice: number | string;
+  result: Omit<AuctionPlayer, 'biddingEndsAt' | 'bids'>;
 }
 
 export interface AuctionPlayerUnsoldEvent {

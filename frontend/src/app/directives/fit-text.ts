@@ -14,6 +14,7 @@ export class FitText implements AfterViewInit, OnDestroy {
   private readonly element = inject(ElementRef<HTMLElement>).nativeElement;
   private resizeObserver?: ResizeObserver;
   private lastWidth = 0;
+  private pendingFrame: number | null = null;
   private mutationObserver?: MutationObserver;
 
   ngAfterViewInit(): void {
@@ -22,7 +23,7 @@ export class FitText implements AfterViewInit, OnDestroy {
 
       if (width !== this.lastWidth) {
         this.lastWidth = width;
-        this.fit();
+        this.scheduleFit();
       }
     });
 
@@ -30,7 +31,7 @@ export class FitText implements AfterViewInit, OnDestroy {
       this.element.parentElement ?? this.element
     );
 
-    this.mutationObserver = new MutationObserver(() => this.fit());
+    this.mutationObserver = new MutationObserver(() => this.scheduleFit());
     this.mutationObserver.observe(this.element, {
       childList: true,
       characterData: true,
@@ -38,6 +39,15 @@ export class FitText implements AfterViewInit, OnDestroy {
     });
 
     this.fit();
+  }
+
+  private scheduleFit(): void {
+    if (this.pendingFrame !== null) return;
+
+    this.pendingFrame = requestAnimationFrame(() => {
+      this.pendingFrame = null;
+      this.fit();
+    });
   }
 
   private fit(): void {
@@ -61,6 +71,11 @@ export class FitText implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.pendingFrame !== null) {
+      cancelAnimationFrame(this.pendingFrame);
+      this.pendingFrame = null;
+    }
+
     this.resizeObserver?.disconnect();
     this.mutationObserver?.disconnect();
   }

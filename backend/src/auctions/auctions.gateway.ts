@@ -140,6 +140,7 @@ export class AuctionsGateway
       player: object;
       team: object;
       soldPrice: unknown;
+      result: object;
     },
   ): void {
     this.broadcast(auctionId, 'auction:player-sold', payload);

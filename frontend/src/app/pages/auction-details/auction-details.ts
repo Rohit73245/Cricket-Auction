@@ -1,6 +1,7 @@
 import { FitText } from '../../directives/fit-text';
 import { formatAuctionPrice } from '../../utils/auction-price';
-import { Component, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { AuctionResult, mergeAuctionResults } from '../../utils/auction-results';
+import { Component, OnDestroy, OnInit, computed, effect, inject, signal, ElementRef, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 
@@ -65,13 +66,41 @@ export class AuctionDetails implements OnInit, OnDestroy {
   livePlayer = signal<AuctionPlayer | null>(null);
   teams = signal<AuctionTeam[]>([]);
 
+  completedResults = signal<AuctionResult[]>([]);
+  recentResults = computed(() => this.completedResults().slice(0, 5));
+  showAllResults = signal(false);
+  resultSearch = signal('');
+  private readonly resultsList =
+    viewChild<ElementRef<HTMLElement>>('resultsList');
+
+  displayedResults = computed(() => {
+    if (!this.showAllResults()) return this.recentResults();
+
+    const query = this.resultSearch().trim().toLowerCase();
+
+    return this.completedResults().filter(result =>
+      result.player.name.toLowerCase().includes(query),
+    );
+  });
+
+  toggleResults(): void {
+    this.updateResultSearch('');
+    this.showAllResults.update(value => !value);
+  }
+
+  updateResultSearch(value: string): void {
+    this.resultSearch.set(value);
+
+    const list = this.resultsList()?.nativeElement;
+    if (list) list.scrollTop = 0;
+  }
+
   currentBid = signal<{
     amount: number | string;
     teamId: string;
     teamName: string;
   } | null>(null);
 
-  bidHistory = signal<NonNullable<AuctionPlayer['bids']>>([]);
 
   selectedTeamId = signal('');
   bidSubmitting = signal(false);
@@ -152,13 +181,12 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
         this.setBiddingEnd(event.biddingEndsAt);
 
-        // Fetch the authoritative bid history after the accepted bid.
+        // Refresh the authoritative auction state after the accepted bid.
         this.refreshAuctionState(id);
       }),
 
       this.realtime.playerLive$.subscribe((event) => {
         this.livePlayer.set(event.player);
-        this.bidHistory.set(event.player.bids ?? []);
         this.currentBid.set(null);
         this.bidError.set('');
         this.bidMessage.set('');
@@ -171,8 +199,8 @@ export class AuctionDetails implements OnInit, OnDestroy {
       }),
 
       this.realtime.playerSold$.subscribe((event) => {
+        this.mergeResults([event.result]);
         this.livePlayer.set(null);
-        this.bidHistory.set([]);
         this.currentBid.set(null);
         this.bidMessage.set('');
         this.bidError.set('');
@@ -185,8 +213,8 @@ export class AuctionDetails implements OnInit, OnDestroy {
       }),
 
       this.realtime.playerUnsold$.subscribe((event) => {
+        this.mergeResults([event.player]);
         this.livePlayer.set(null);
-        this.bidHistory.set([]);
         this.currentBid.set(null);
         this.bidMessage.set('');
         this.bidError.set('');
@@ -267,6 +295,7 @@ export class AuctionDetails implements OnInit, OnDestroy {
       players: this.auctionService.getAuctionPlayers(id),
     }).subscribe({
       next: ({ auction, teams, players }) => {
+        this.mergeResults(players);
         this.auction.set(auction);
         this.teams.set(teams);
 
@@ -281,7 +310,6 @@ export class AuctionDetails implements OnInit, OnDestroy {
           players.find((player) => player.status === 'LIVE') ?? null;
 
         this.livePlayer.set(livePlayer);
-        this.bidHistory.set(livePlayer?.bids ?? []);
 
         const latestBid = livePlayer?.bids?.[0];
 
@@ -306,7 +334,14 @@ export class AuctionDetails implements OnInit, OnDestroy {
     });
   }
 
+  private mergeResults(players: AuctionResult[]): void {
+    this.completedResults.update(existing =>
+      mergeAuctionResults(existing, players),
+    );
+  }
+
   private applyState(state: AuctionRealtimeState): void {
+    this.mergeResults(state.players);
     this.auction.update((auction) =>
       auction ? { ...auction, status: state.auction.status } : auction,
     );
@@ -321,7 +356,6 @@ export class AuctionDetails implements OnInit, OnDestroy {
     }
 
     this.livePlayer.set(state.currentPlayer);
-    this.bidHistory.set(state.currentPlayer?.bids ?? []);
 
     const latestBid = state.currentPlayer?.bids?.[0];
 

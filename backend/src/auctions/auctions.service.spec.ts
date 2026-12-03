@@ -548,3 +548,214 @@ describe('Auction-specific opening bid price', () => {
     }
   });
 });
+
+describe('Auction player completion timestamps', () => {
+  function settlementSetup(sold: boolean, automatic = false) {
+    const now = new Date('2026-12-03T10:00:00Z');
+
+    const team = {
+      id: 'team-1',
+      teamName: 'MI',
+      remainingPurse: 1230000000,
+    };
+
+    const live = {
+      id: 'player-1',
+      auctionId: 'auction-1',
+      status: 'LIVE',
+      completedAt: null,
+      queueOrder: 1,
+      basePrice: 20000000,
+      biddingEndsAt: new Date(now.getTime() - 1000),
+      player: { name: 'Test Player' },
+    };
+
+    const settled = {
+      ...live,
+      status: sold ? 'SOLD' : 'UNSOLD',
+      completedAt: now,
+      team: sold ? team : null,
+      soldPrice: sold ? 20000000 : null,
+    };
+
+    const prisma = {
+      auction: {
+        findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      auctionPlayer: {
+        findMany: vi.fn().mockResolvedValue([live]),
+        findFirst: vi.fn()
+          .mockResolvedValueOnce(live)
+          .mockResolvedValueOnce(automatic ? null : live)
+          .mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(settled),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      auctionTeam: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue(team),
+      },
+      bid: {
+        findFirst: vi.fn().mockResolvedValue(
+          sold ? { teamId: team.id, amount: 20000000, team } : null,
+        ),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ id: live.id }]),
+      $transaction: vi.fn(),
+    };
+
+    prisma.$transaction.mockImplementation(
+      async callback => callback(prisma),
+    );
+
+    const gateway = {
+      emitPlayerSold: vi.fn(),
+      emitPlayerUnsold: vi.fn(),
+      emitTeamUpdated: vi.fn(),
+      emitPlayerLive: vi.fn(),
+      emitAuctionStatus: vi.fn(),
+    };
+
+    const service = new AuctionsService(prisma as any, gateway as any);
+
+    return { service, prisma, gateway, now, live };
+  }
+
+  it.each([
+    ['manual SOLD', true, false],
+    ['manual UNSOLD', false, false],
+    ['automatic SOLD', true, true],
+    ['automatic UNSOLD', false, true],
+  ] as const)('records completedAt for %s', async (_, sold, automatic) => {
+    vi.useFakeTimers();
+
+    try {
+      const { service, prisma, gateway, now } =
+        settlementSetup(sold, automatic);
+
+      vi.setSystemTime(now);
+
+      if (automatic) {
+        await service.processExpiredBiddingTimers();
+      } else if (sold) {
+        await service.sellPlayer('auction-1');
+      } else {
+        await service.markPlayerUnsold('auction-1');
+      }
+
+      expect(prisma.auctionPlayer.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'player-1',
+          auctionId: 'auction-1',
+          status: 'LIVE',
+        },
+        data: {
+          status: sold ? 'SOLD' : 'UNSOLD',
+          completedAt: now,
+          teamId: sold ? 'team-1' : null,
+          soldPrice: sold ? 20000000 : null,
+        },
+      });
+
+      expect(sold ? gateway.emitPlayerSold : gateway.emitPlayerUnsold)
+        .toHaveBeenCalledOnce();
+
+      if (sold) {
+        expect(gateway.emitPlayerSold).toHaveBeenCalledWith(
+          'auction-1',
+          expect.objectContaining({
+            soldPrice: 20000000,
+            result: expect.objectContaining({
+              id: 'player-1',
+              status: 'SOLD',
+              completedAt: now,
+              soldPrice: 20000000,
+              queueOrder: 1,
+              basePrice: 20000000,
+            }),
+          }),
+        );
+
+        const payload = gateway.emitPlayerSold.mock.calls[0][1];
+        expect(payload.result).not.toHaveProperty('bids');
+      } else {
+        expect(gateway.emitPlayerUnsold).toHaveBeenCalledWith(
+          'auction-1',
+          expect.objectContaining({
+            player: expect.objectContaining({
+              id: 'player-1',
+              status: 'UNSOLD',
+              completedAt: now,
+              soldPrice: null,
+              queueOrder: 1,
+              basePrice: 20000000,
+            }),
+          }),
+        );
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not update completion time when sale has no valid bid', async () => {
+    const { service, prisma, gateway } = settlementSetup(false);
+
+    await expect(service.sellPlayer('auction-1')).rejects.toThrow('No valid bids');
+
+    expect(prisma.auctionPlayer.updateMany).not.toHaveBeenCalled();
+    expect(gateway.emitPlayerSold).not.toHaveBeenCalled();
+  });
+
+  it('does not mark a player with a valid bid as UNSOLD', async () => {
+    const { service, prisma, gateway } = settlementSetup(true);
+
+    await expect(service.markPlayerUnsold('auction-1'))
+      .rejects.toThrow('valid bid');
+
+    expect(prisma.auctionPlayer.updateMany).not.toHaveBeenCalled();
+    expect(gateway.emitPlayerUnsold).not.toHaveBeenCalled();
+  });
+
+  it('does not set completedAt when activating the next player', async () => {
+    const { service, prisma, gateway, live } =
+      settlementSetup(false, true);
+
+    const next = {
+      ...live,
+      id: 'player-2',
+      status: 'LIVE',
+      completedAt: null,
+    };
+
+    prisma.auctionPlayer.findFirst
+      .mockReset()
+      .mockResolvedValueOnce(live)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: next.id });
+
+    prisma.auctionPlayer.findUnique.mockResolvedValueOnce({
+      ...live,
+      status: 'UNSOLD',
+      completedAt: new Date(),
+      team: null,
+      soldPrice: null,
+    }).mockResolvedValueOnce({
+      ...next,
+      team: null,
+      soldPrice: null,
+    });
+
+    await service.processExpiredBiddingTimers();
+
+    const activation = prisma.auctionPlayer.updateMany.mock.calls
+      .map(([args]) => args)
+      .find(args => args.data.status === 'LIVE');
+
+    expect(activation).toBeDefined();
+    expect(activation?.data).not.toHaveProperty('completedAt');
+    expect(gateway.emitPlayerLive).toHaveBeenCalledOnce();
+  });
+});

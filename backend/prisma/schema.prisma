@@ -152,6 +152,7 @@ model AuctionPlayer {
   soldPrice        Decimal?            @db.Decimal(12, 2)
   biddingStartedAt DateTime?
   biddingEndsAt    DateTime?
+  completedAt      DateTime?
 
   auction Auction      @relation(fields: [auctionId], references: [id], onDelete: Cascade)
   player  Player       @relation(fields: [playerId], references: [id])

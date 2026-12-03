@@ -11,12 +11,25 @@ class TestHost {
 }
 
 describe('FitText', () => {
+  let frame: FrameRequestCallback;
+  let requestFrame: ReturnType<typeof vi.fn>;
+  let cancelFrame: ReturnType<typeof vi.fn>;
   let width: number;
   let requiredWidth: number;
   let resize: () => void;
   let disconnect: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
+    requestFrame = vi.fn((callback: FrameRequestCallback) => {
+      frame = callback;
+      return 1;
+    });
+
+    cancelFrame = vi.fn();
+
+    vi.stubGlobal('requestAnimationFrame', requestFrame);
+    vi.stubGlobal('cancelAnimationFrame', cancelFrame);
+
     width = 300;
     requiredWidth = 200;
     disconnect = vi.fn();
@@ -93,7 +106,42 @@ describe('FitText', () => {
     width = 600;
     resize();
 
+    expect(heading.style.fontSize).not.toBe('');
+
+    frame(0);
+
     expect(heading.style.fontSize).toBe('');
+  });
+
+  it('schedules only one pending resize adjustment', () => {
+    setup();
+    requestFrame.mockClear();
+
+    width = 400;
+    resize();
+
+    width = 500;
+    resize();
+
+    expect(requestFrame).toHaveBeenCalledTimes(1);
+
+    frame(0);
+
+    width = 600;
+    resize();
+
+    expect(requestFrame).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels pending adjustments on destruction', () => {
+    const { fixture } = setup();
+
+    width = 600;
+    resize();
+
+    fixture.destroy();
+
+    expect(cancelFrame).toHaveBeenCalledWith(1);
   });
 
   it('disconnects the resize observer on destruction', () => {

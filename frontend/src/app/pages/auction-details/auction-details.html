@@ -274,35 +274,101 @@
 
       </section>
 
-      <!-- RIGHT: BID HISTORY -->
+      <!-- RIGHT: RECENT AUCTION RESULTS -->
       <aside class="side-panel history-panel">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow">LIVE ACTIVITY</span>
-            <h2>Recent bids</h2>
+            <span class="eyebrow">AUCTION RESULTS</span>
+            <h2>{{ showAllResults() ? 'All Auction Results' : 'Recent Auction Results' }}</h2>
           </div>
-          <span class="panel-count">{{ bidHistory().length }}</span>
+          <span class="panel-count">
+            {{ displayedResults().length }} of {{ completedResults().length }}
+          </span>
         </div>
 
-        @if (bidHistory().length > 0) {
-          <div class="bid-history-list">
-            @for (bid of bidHistory().slice(0, 8); track bid.id; let i = $index) {
+        @if (showAllResults()) {
+          <div class="results-search">
+            <input
+              type="search"
+              placeholder="Search player name..."
+              id="auction-results-search"
+              aria-label="Search auction results by player name"
+              [value]="resultSearch()"
+              (input)="updateResultSearch($any($event.target).value)"
+            />
+            @if (resultSearch()) {
+              <button
+                type="button"
+                aria-label="Clear player search"
+                (click)="updateResultSearch('')"
+              >Clear</button>
+            }
+          </div>
+        }
+
+        @if (recentResults().length > 0) {
+          <div
+            #resultsList
+            id="auction-results-list"
+            class="bid-history-list"
+            [class.all-results]="showAllResults()"
+            tabindex="0"
+            aria-label="Auction results"
+          >
+            @for (result of displayedResults(); track result.id) {
               <article class="history-item">
-                <div class="history-number">{{ i + 1 }}</div>
                 <div class="history-details">
-                  <strong>{{ bid.team.teamName }}</strong>
-                  <span>{{ i === 0 ? 'Latest bid' : 'Bid placed' }}</span>
+                  <strong [title]="result.player.name">
+                    {{ result.player.name }}
+                  </strong>
+                  <span>
+                    {{ result.status === 'SOLD' ? (result.team?.teamCode || 'N/A') : 'UNSOLD' }}
+                  </span>
                 </div>
-                <strong class="history-amount">{{ formatBid(bid.amount) }}</strong>
+
+                <div class="result-outcome">
+                  <strong
+                    class="result-status"
+                    [class.sold]="result.status === 'SOLD'"
+                    [class.unsold]="result.status === 'UNSOLD'"
+                  >
+                    {{ result.status }}
+                  </strong>
+
+                  @if (result.status === 'SOLD') {
+                    <strong class="history-amount">
+                      {{ formatBid(result.soldPrice ?? 'N/A') }}
+                    </strong>
+                  }
+                </div>
               </article>
+            } @empty {
+              <div class="empty-history">
+                <h3>No matching players</h3>
+                <p>Try another player name.</p>
+              </div>
             }
           </div>
         } @else {
           <div class="empty-history">
-            <div class="empty-history-icon">↗</div>
-            <h3>No bids yet</h3>
-            <p>Valid bids will appear here as the auction progresses.</p>
+            <div class="empty-history-icon">✓</div>
+            <h3>No results yet</h3>
+            <p>Sold and unsold players will appear here as the auction progresses.</p>
           </div>
+        }
+
+        @if (completedResults().length > 5) {
+          <button
+            type="button"
+            class="results-toggle"
+            [attr.aria-expanded]="showAllResults()"
+            aria-controls="auction-results-list"
+            (click)="toggleResults()"
+          >
+            {{ showAllResults()
+              ? 'Show Recent 5 Results ↑'
+              : 'View All ' + completedResults().length + ' Results ↓' }}
+          </button>
         }
 
         <div class="history-footer">

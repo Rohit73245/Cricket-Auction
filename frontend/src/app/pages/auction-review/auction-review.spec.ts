@@ -77,6 +77,7 @@ describe('AuctionReview start validation', () => {
     queueOrder: 1,
     basePrice: 20000000,
     biddingEndsAt: null,
+    completedAt: null,
     soldPrice: null,
     player,
     team: null,
