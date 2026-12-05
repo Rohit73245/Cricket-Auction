@@ -10,6 +10,13 @@ import {
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma.service.js';
 
+type AuctionPhase =
+  | 'IDLE'
+  | 'SET_PREPARATION'
+  | 'BIDDING'
+  | 'UNSOLD_NOMINATION'
+  | 'FINISHED';
+
 @WebSocketGateway({
   cors: {
     origin: [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/],
@@ -96,6 +103,9 @@ export class AuctionsGateway
         id: auction.id,
         name: auction.name,
         status: auction.status,
+        phase: auction.phase,
+        currentSetNumber: auction.currentSetNumber,
+        preparationEndsAt: auction.preparationEndsAt,
         mode: auction.mode,
         visibility: auction.visibility,
         leagueId: auction.leagueId,
@@ -110,7 +120,7 @@ export class AuctionsGateway
 
   emitAuctionStatus(
     auctionId: string,
-    payload: { status: string; auction?: object },
+    payload: { status: string; phase?: AuctionPhase; auction?: object },
   ): void {
     this.broadcast(auctionId, 'auction:status', payload);
   }
@@ -129,7 +139,7 @@ export class AuctionsGateway
 
   emitPlayerLive(
     auctionId: string,
-    payload: { player: object; biddingEndsAt: Date | null },
+    payload: { player: object; biddingEndsAt: Date | null; phase?: AuctionPhase },
   ): void {
     this.broadcast(auctionId, 'auction:player-live', payload);
   }
@@ -141,12 +151,13 @@ export class AuctionsGateway
       team: object;
       soldPrice: unknown;
       result: object;
+      phase?: AuctionPhase;
     },
   ): void {
     this.broadcast(auctionId, 'auction:player-sold', payload);
   }
 
-  emitPlayerUnsold(auctionId: string, payload: { player: object }): void {
+  emitPlayerUnsold(auctionId: string, payload: { player: object; phase?: AuctionPhase }): void {
     this.broadcast(auctionId, 'auction:player-unsold', payload);
   }
 

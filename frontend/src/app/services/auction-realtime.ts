@@ -1,10 +1,27 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { io, Socket } from 'socket.io-client';
-import { Auction, AuctionPlayer, AuctionTeam } from './auction';
+import {
+  Auction,
+  AuctionPhase,
+  AuctionPlayer,
+  AuctionTeam,
+} from './auction';
 
 export interface AuctionRealtimeState {
-  auction: Pick<Auction, 'id' | 'name' | 'status' | 'mode' | 'visibility'>;
+  auction: Pick<
+    Auction,
+    | 'id'
+    | 'name'
+    | 'status'
+    | 'mode'
+    | 'visibility'
+    | 'phase'
+    | 'currentSetNumber'
+    | 'preparationEndsAt'
+    | 'leagueId'
+    | 'season'
+  >;
   currentPlayer: AuctionPlayer | null;
   biddingEndsAt: string | null;
   players: AuctionPlayer[];
@@ -19,11 +36,13 @@ export interface AuctionBidEvent {
 }
 
 export interface AuctionPlayerLiveEvent {
+  phase?: AuctionPhase;
   player: AuctionPlayer;
   biddingEndsAt: string | null;
 }
 
 export interface AuctionPlayerSoldEvent {
+  phase?: AuctionPhase;
   player: AuctionPlayer['player'];
   team: AuctionTeam;
   soldPrice: number | string;
@@ -31,6 +50,7 @@ export interface AuctionPlayerSoldEvent {
 }
 
 export interface AuctionPlayerUnsoldEvent {
+  phase?: AuctionPhase;
   player: AuctionPlayer;
 }
 
@@ -41,6 +61,7 @@ export interface AuctionTeamUpdatedEvent {
 }
 
 export interface AuctionStatusEvent {
+  phase?: AuctionPhase;
   status: string;
   auction?: Partial<Auction>;
 }

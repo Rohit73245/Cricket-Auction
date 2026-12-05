@@ -175,6 +175,37 @@ export class AuctionDetails implements OnInit, OnDestroy {
   activityMessage = signal('');
 
   private readonly subscriptions: Subscription[] = [];
+  private metadataRevision = 0;
+  private pendingAuctionMetadata: Partial<Auction> = {};
+  private readonly metadataFieldRevisions = new Map<keyof Auction, number>();
+  private auctionRequestSequence = 0;
+  private acceptedAuctionRequest = 0;
+  private biddingStateRevision = 0;
+
+  private pendingEarlyBid: {
+    playerId: string;
+    amount: number | string;
+    teamId: string;
+    teamName: string;
+    biddingEndsAt: string;
+  } | null = null;
+  private teamStateRevision = 0;
+  private teamSnapshotRevision = 0;
+
+  private readonly pendingTeamUpdates = new Map<
+    string,
+    {
+      revision: number;
+      teamId?: string;
+      teamName: string;
+      remainingPurse: number | string;
+      team?: AuctionTeam;
+    }
+  >();
+  private refreshRequestSequence = 0;
+  private acceptedRefreshRequest = 0;
+  private refreshSubscription: Subscription | null = null;
+  private bidRequestSubscription: Subscription | null = null;
   private biddingEndsAt: string | null = null;
   private countdownInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -230,6 +261,39 @@ export class AuctionDetails implements OnInit, OnDestroy {
       this.realtime.state$.subscribe((state) => this.applyState(state)),
 
       this.realtime.bid$.subscribe((event) => {
+        if (this.isTerminalAuction()) return;
+
+        const currentPlayer = this.livePlayer();
+
+        if (
+          currentPlayer &&
+          currentPlayer.player.id !== event.player.id
+        ) {
+          return;
+        }
+
+        if (
+          !currentPlayer &&
+          this.completedResults().some(
+            result => result.player.id === event.player.id,
+          )
+        ) {
+          return;
+        }
+
+        this.biddingStateRevision++;
+
+        if (!currentPlayer) {
+          this.pendingEarlyBid = {
+            playerId: event.player.id,
+            amount: event.amount,
+            teamId: event.team.id,
+            teamName: event.team.teamName,
+            biddingEndsAt: event.biddingEndsAt,
+          };
+        } else {
+          this.pendingEarlyBid = null;
+        }
         this.currentBid.set({
           amount: event.amount,
           teamId: event.team.id,
@@ -250,6 +314,16 @@ export class AuctionDetails implements OnInit, OnDestroy {
       }),
 
       this.realtime.playerLive$.subscribe((event) => {
+        if (this.isTerminalAuction()) return;
+
+        this.pendingEarlyBid = null;
+        this.biddingStateRevision++;
+        this.mergeAuctionMetadata({
+          phase: event.phase,
+          preparationEndsAt: null,
+          currentSetNumber: event.player.setNumber,
+        });
+
         this.livePlayer.set(event.player);
         this.currentBid.set(null);
         this.bidError.set('');
@@ -264,6 +338,26 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
       this.realtime.playerSold$.subscribe((event) => {
         this.mergeResults([event.result]);
+
+        if (this.isTerminalAuction()) return;
+
+        const currentPlayer = this.livePlayer();
+
+        if (
+          currentPlayer &&
+          currentPlayer.id !== event.result.id
+        ) {
+          return;
+        }
+
+        if (
+          this.pendingEarlyBid?.playerId === event.result.player.id
+        ) {
+          this.pendingEarlyBid = null;
+        }
+
+        this.biddingStateRevision++;
+        this.mergeAuctionMetadata({ phase: event.phase });
         this.livePlayer.set(null);
         this.currentBid.set(null);
         this.bidMessage.set('');
@@ -278,6 +372,26 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
       this.realtime.playerUnsold$.subscribe((event) => {
         this.mergeResults([event.player]);
+
+        if (this.isTerminalAuction()) return;
+
+        const currentPlayer = this.livePlayer();
+
+        if (
+          currentPlayer &&
+          currentPlayer.id !== event.player.id
+        ) {
+          return;
+        }
+
+        if (
+          this.pendingEarlyBid?.playerId === event.player.player.id
+        ) {
+          this.pendingEarlyBid = null;
+        }
+
+        this.biddingStateRevision++;
+        this.mergeAuctionMetadata({ phase: event.phase });
         this.livePlayer.set(null);
         this.currentBid.set(null);
         this.bidMessage.set('');
@@ -291,29 +405,23 @@ export class AuctionDetails implements OnInit, OnDestroy {
       }),
 
       this.realtime.teamUpdated$.subscribe((event) => {
-        if (event.team) {
-          const updatedTeam = event.team;
-
-          this.teams.update((teams) =>
-            teams.map((team) =>
-              team.id === updatedTeam.id ? updatedTeam : team,
-            ),
-          );
-        } else {
-          this.teams.update((teams) =>
-            teams.map((team) =>
-              team.teamName === event.teamName
-                ? { ...team, remainingPurse: event.remainingPurse }
-                : team,
-            ),
-          );
-        }
+        this.applyRealtimeTeamUpdate(event);
       }),
 
       this.realtime.status$.subscribe((event) => {
-        this.auction.update((auction) =>
-          auction ? { ...auction, status: event.status } : auction,
-        );
+        this.mergeAuctionMetadata({
+          ...event.auction,
+          status: event.status,
+          phase: event.phase ?? event.auction?.phase,
+        });
+
+        if (
+          event.status === 'COMPLETED' ||
+          event.status === 'CANCELLED'
+        ) {
+          this.biddingStateRevision++;
+          this.clearLiveBiddingState();
+        }
       }),
 
       this.realtime.error$.subscribe((message) =>
@@ -323,9 +431,12 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
     this.realtime.connectToAuction(id);
 
-    this.auctionService.getAuction(id).subscribe({
+    const requestRevision = this.metadataRevision;
+    const requestSequence = ++this.auctionRequestSequence;
+
+    this.subscriptions.push(this.auctionService.getAuction(id).subscribe({
       next: (auction) => {
-        this.auction.set(auction);
+        this.applyRestAuction(auction, requestRevision, requestSequence);
         this.loading.set(false);
       },
       error: (err) => {
@@ -337,10 +448,17 @@ export class AuctionDetails implements OnInit, OnDestroy {
 
         this.loading.set(false);
       },
-    });
+    }));
   }
 
   ngOnDestroy(): void {
+    this.bidRequestSubscription?.unsubscribe();
+    this.bidRequestSubscription = null;
+    this.bidSubmitting.set(false);
+
+    this.refreshSubscription?.unsubscribe();
+    this.refreshSubscription = null;
+
     this.squadDialogRef?.close();
     this.squadDialogRef = null;
 
@@ -356,41 +474,128 @@ export class AuctionDetails implements OnInit, OnDestroy {
   }
 
   private refreshAuctionState(id: string): void {
-    forkJoin({
+    const requestRevision = this.metadataRevision;
+    const requestSequence = ++this.auctionRequestSequence;
+
+    const biddingRevision = this.biddingStateRevision;
+    const teamRevision = this.teamStateRevision;
+    const refreshSequence = ++this.refreshRequestSequence;
+
+    this.refreshSubscription?.unsubscribe();
+
+    this.refreshSubscription = forkJoin({
       auction: this.auctionService.getAuction(id),
       teams: this.auctionService.getAuctionTeams(id),
       players: this.auctionService.getAuctionPlayers(id),
     }).subscribe({
       next: ({ auction, teams, players }) => {
         this.mergeResults(players);
-        this.auction.set(auction);
-        this.teams.set(teams);
 
-        if (
-          !this.selectedTeamId() ||
-          !teams.some((team) => team.id === this.selectedTeamId())
-        ) {
-          this.selectedTeamId.set(teams[0]?.id ?? '');
-        }
+        if (refreshSequence < this.acceptedRefreshRequest) return;
 
-        const livePlayer =
-          players.find((player) => player.status === 'LIVE') ?? null;
+        this.acceptedRefreshRequest = refreshSequence;
 
-        this.livePlayer.set(livePlayer);
-
-        const latestBid = livePlayer?.bids?.[0];
-
-        this.currentBid.set(
-          latestBid
-            ? {
-                amount: latestBid.amount,
-                teamId: latestBid.team.id,
-                teamName: latestBid.team.teamName,
-              }
-            : null,
+        this.applyRestAuction(
+          auction,
+          requestRevision,
+          requestSequence,
         );
 
-        this.setBiddingEnd(livePlayer?.biddingEndsAt ?? null);
+        this.applyRestTeams(teams, teamRevision);
+
+        if (this.isTerminalAuction()) {
+          this.clearLiveBiddingState();
+        } else if (biddingRevision === this.biddingStateRevision) {
+          const livePlayer =
+            players.find(player => player.status === 'LIVE') ?? null;
+
+          const pendingBid = this.pendingEarlyBid;
+
+          const pendingPlayerSettled =
+            pendingBid !== null &&
+            players.some(
+              player =>
+                player.player.id === pendingBid.playerId &&
+                (
+                  player.status === 'SOLD' ||
+                  player.status === 'UNSOLD'
+                ),
+            );
+
+          if (
+            pendingBid &&
+            !livePlayer &&
+            this.auction()?.status === 'ACTIVE' &&
+            this.auction()?.phase === 'BIDDING' &&
+            !pendingPlayerSettled &&
+            Date.parse(pendingBid.biddingEndsAt) > Date.now()
+          ) {
+            // Keep accepted bid information privately until
+            // the matching LIVE player can be recovered.
+            this.livePlayer.set(null);
+            this.currentBid.set(null);
+            this.setBiddingEnd(null);
+            this.loading.set(false);
+            return;
+          }
+
+          this.livePlayer.set(livePlayer);
+
+          if (
+            pendingBid &&
+            livePlayer?.player.id === pendingBid.playerId
+          ) {
+            const latestRestBid = livePlayer.bids?.[0];
+
+            const restDeadline = Date.parse(
+              livePlayer.biddingEndsAt ?? '',
+            );
+
+            const pendingDeadline = Date.parse(
+              pendingBid.biddingEndsAt,
+            );
+
+            const restHasNewerBid =
+              latestRestBid !== undefined &&
+              Number(latestRestBid.amount) >=
+                Number(pendingBid.amount) &&
+              restDeadline >= pendingDeadline;
+
+            this.pendingEarlyBid = null;
+
+            if (!restHasNewerBid) {
+              this.currentBid.set({
+                amount: pendingBid.amount,
+                teamId: pendingBid.teamId,
+                teamName: pendingBid.teamName,
+              });
+
+              this.setBiddingEnd(
+                pendingBid.biddingEndsAt,
+              );
+
+              this.loading.set(false);
+              return;
+            }
+          }
+
+          this.pendingEarlyBid = null;
+
+          const latestBid = livePlayer?.bids?.[0];
+
+          this.currentBid.set(
+            latestBid
+              ? {
+                  amount: latestBid.amount,
+                  teamId: latestBid.team.id,
+                  teamName: latestBid.team.teamName,
+                }
+              : null,
+          );
+
+          this.setBiddingEnd(livePlayer?.biddingEndsAt ?? null);
+        }
+
         this.loading.set(false);
       },
       error: () => {
@@ -401,25 +606,249 @@ export class AuctionDetails implements OnInit, OnDestroy {
     });
   }
 
+  private setSynchronizedTeams(teams: AuctionTeam[]): void {
+    this.teams.set(teams);
+
+    if (
+      !this.selectedTeamId() ||
+      !teams.some(team => team.id === this.selectedTeamId())
+    ) {
+      this.selectedTeamId.set(teams[0]?.id ?? '');
+    }
+  }
+
+  private applyRealtimeTeamUpdate(event: {
+    teamName: string;
+    remainingPurse: number | string;
+    team?: AuctionTeam;
+  }): void {
+    const revision = ++this.teamStateRevision;
+
+    const currentTeams = this.teams();
+
+    const matchingTeams = currentTeams.filter(
+      team => team.teamName === event.teamName,
+    );
+
+    const existingTeam = event.team
+      ? currentTeams.find(team => team.id === event.team?.id)
+      : matchingTeams.length === 1
+        ? matchingTeams[0]
+        : undefined;
+
+    const teamId = event.team?.id ?? existingTeam?.id;
+    const teamName = event.team?.teamName ?? event.teamName;
+
+    const key = teamId
+      ? `id:${teamId}`
+      : `name:${teamName}`;
+
+    const previous = this.pendingTeamUpdates.get(key);
+
+    if (teamId) {
+      this.pendingTeamUpdates.delete(`name:${teamName}`);
+    }
+
+    this.pendingTeamUpdates.set(key, {
+      revision,
+      teamId,
+      teamName,
+      remainingPurse: event.remainingPurse,
+      team: event.team ?? previous?.team,
+    });
+
+    if (event.team) {
+      const updatedTeam = {
+        ...event.team,
+        remainingPurse: event.remainingPurse,
+      };
+
+      const exists = currentTeams.some(
+        team => team.id === updatedTeam.id,
+      );
+
+      this.setSynchronizedTeams(
+        exists
+          ? currentTeams.map(team =>
+              team.id === updatedTeam.id ? updatedTeam : team,
+            )
+          : [...currentTeams, updatedTeam],
+      );
+
+      return;
+    }
+
+    if (existingTeam) {
+      this.setSynchronizedTeams(
+        currentTeams.map(team =>
+          team.id === existingTeam.id
+            ? { ...team, remainingPurse: event.remainingPurse }
+            : team,
+        ),
+      );
+    }
+  }
+
+  private applyRestTeams(
+    teams: AuctionTeam[],
+    requestRevision: number,
+  ): void {
+    // A complete realtime snapshot received during this request
+    // supersedes the older REST collection.
+    if (this.teamSnapshotRevision > requestRevision) return;
+
+    let merged = [...teams];
+
+    const updates = [...this.pendingTeamUpdates.entries()]
+      .sort((a, b) => a[1].revision - b[1].revision);
+
+    for (const [key, update] of updates) {
+      if (update.revision <= requestRevision) {
+        this.pendingTeamUpdates.delete(key);
+        continue;
+      }
+
+      const matchingTeams = merged.filter(
+        team => team.teamName === update.teamName,
+      );
+
+      const existingTeam = update.teamId
+        ? merged.find(team => team.id === update.teamId)
+        : matchingTeams.length === 1
+          ? matchingTeams[0]
+          : undefined;
+
+      if (existingTeam) {
+        merged = merged.map(team =>
+          team.id === existingTeam.id
+            ? {
+                ...team,
+                ...update.team,
+                remainingPurse: update.remainingPurse,
+              }
+            : team,
+        );
+
+        this.pendingTeamUpdates.delete(key);
+      } else if (update.team) {
+        merged.push({
+          ...update.team,
+          remainingPurse: update.remainingPurse,
+        });
+
+        this.pendingTeamUpdates.delete(key);
+      }
+    }
+
+    this.setSynchronizedTeams(merged);
+  }
+
+  private isTerminalAuction(): boolean {
+    const status = this.auction()?.status
+      ?? this.pendingAuctionMetadata.status;
+
+    return status === 'COMPLETED' || status === 'CANCELLED';
+  }
+
+  private clearLiveBiddingState(): void {
+    this.pendingEarlyBid = null;
+    this.livePlayer.set(null);
+    this.currentBid.set(null);
+    this.bidMessage.set('');
+    this.bidError.set('');
+    this.setBiddingEnd(null);
+  }
+
   private mergeResults(players: AuctionResult[]): void {
     this.completedResults.update(existing =>
       mergeAuctionResults(existing, players),
     );
   }
 
-  private applyState(state: AuctionRealtimeState): void {
-    this.mergeResults(state.players);
-    this.auction.update((auction) =>
-      auction ? { ...auction, status: state.auction.status } : auction,
+  private mergeAuctionMetadata(patch: Partial<Auction>): void {
+    const metadata: Partial<Auction> = {
+      ...(patch.status !== undefined
+        ? { status: patch.status }
+        : {}),
+      ...(patch.phase !== undefined
+        ? { phase: patch.phase }
+        : {}),
+      ...(patch.currentSetNumber !== undefined
+        ? { currentSetNumber: patch.currentSetNumber }
+        : {}),
+      ...(patch.preparationEndsAt !== undefined
+        ? { preparationEndsAt: patch.preparationEndsAt }
+        : {}),
+    };
+
+    const fields = Object.keys(metadata) as (keyof Auction)[];
+
+    if (fields.length === 0) return;
+
+    const revision = ++this.metadataRevision;
+
+    for (const field of fields) {
+      this.metadataFieldRevisions.set(field, revision);
+    }
+
+    this.pendingAuctionMetadata = {
+      ...this.pendingAuctionMetadata,
+      ...metadata,
+    };
+
+    this.auction.update(auction =>
+      auction ? { ...auction, ...metadata } : auction,
     );
+  }
 
-    this.teams.set(state.teams);
+  private applyRestAuction(
+    auction: Auction,
+    requestRevision: number,
+    requestSequence: number,
+  ): void {
+    if (requestSequence < this.acceptedAuctionRequest) return;
 
-    if (
-      !this.selectedTeamId() ||
-      !state.teams.some((team) => team.id === this.selectedTeamId())
-    ) {
-      this.selectedTeamId.set(state.teams[0]?.id ?? '');
+    const current = this.auction();
+    const pending = this.pendingAuctionMetadata;
+
+    const preserve = (field: keyof Auction): boolean =>
+      (!current && pending[field] !== undefined) ||
+      (this.metadataFieldRevisions.get(field) ?? 0) > requestRevision;
+
+    this.auction.set({
+      ...auction,
+      ...(preserve('status') && pending.status !== undefined
+        ? { status: pending.status }
+        : {}),
+      ...(preserve('phase') && pending.phase !== undefined
+        ? { phase: pending.phase }
+        : {}),
+      ...(preserve('currentSetNumber') &&
+          pending.currentSetNumber !== undefined
+        ? { currentSetNumber: pending.currentSetNumber }
+        : {}),
+      ...(preserve('preparationEndsAt') &&
+          pending.preparationEndsAt !== undefined
+        ? { preparationEndsAt: pending.preparationEndsAt }
+        : {}),
+    });
+
+    this.acceptedAuctionRequest = requestSequence;
+  }
+
+  private applyState(state: AuctionRealtimeState): void {
+    this.pendingEarlyBid = null;
+    this.biddingStateRevision++;
+    this.teamSnapshotRevision = ++this.teamStateRevision;
+    this.pendingTeamUpdates.clear();
+    this.mergeResults(state.players);
+    this.mergeAuctionMetadata(state.auction);
+
+    this.setSynchronizedTeams(state.teams);
+
+    if (this.isTerminalAuction()) {
+      this.clearLiveBiddingState();
+      return;
     }
 
     this.livePlayer.set(state.currentPlayer);
@@ -738,23 +1167,42 @@ export class AuctionDetails implements OnInit, OnDestroy {
       return;
     }
 
+    const submittedPlayerId = this.livePlayer()?.id;
+    const submittedRevision = this.biddingStateRevision;
+
+    const isCurrentBidContext = (): boolean =>
+      !this.isTerminalAuction() &&
+      this.livePlayer()?.id === submittedPlayerId &&
+      this.selectedTeamId() === teamId &&
+      this.biddingStateRevision === submittedRevision;
+
     this.bidSubmitting.set(true);
     this.bidError.set('');
     this.bidMessage.set('');
 
-    this.auctionService
+    this.bidRequestSubscription?.unsubscribe();
+
+    this.bidRequestSubscription = this.auctionService
       .placeBid(auctionId, { teamId, amount })
       .subscribe({
         next: () => {
-          this.bidMessage.set(
-            'Bid submitted. Waiting for live confirmation.',
-          );
+          if (isCurrentBidContext()) {
+            this.bidMessage.set(
+              'Bid submitted. Waiting for live confirmation.',
+            );
+          }
+
           this.bidSubmitting.set(false);
         },
         error: (err: {
           error?: { message?: string | string[] };
           message?: string;
         }) => {
+          if (!isCurrentBidContext()) {
+            this.bidSubmitting.set(false);
+            return;
+          }
+
           const message = err.error?.message;
 
           this.bidError.set(

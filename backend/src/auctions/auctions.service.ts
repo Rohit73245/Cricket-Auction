@@ -1,4 +1,4 @@
-import { orderAuctionQueue } from './auction-queue.js';
+import { orderAuctionQueue, finalizeAuctionQueue } from './auction-queue.js';
 import { HISTORICAL_TEAMS } from '../data/historical-teams.js';
 
 
@@ -24,6 +24,46 @@ import { AuctionsGateway } from './auctions.gateway.js';
 
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
+
+  private isAuctionConcurrencyConflict(error: unknown): boolean {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
+      return false;
+    }
+
+    if (error.code === 'P2034') {
+      return true;
+    }
+
+    if (error.code !== 'P2010') {
+      return false;
+    }
+
+    const directCode = error.meta?.code;
+
+    const nestedCode = (
+      error.meta?.driverAdapterError as {
+        cause?: { originalCode?: string };
+      } | undefined
+    )?.cause?.originalCode;
+
+    return (
+      directCode === '55P03' ||
+      directCode === '40001' ||
+      nestedCode === '55P03' ||
+      nestedCode === '40001'
+    );
+  }
+
+  private rethrowAuctionConcurrencyConflict(
+    error: unknown,
+    message: string,
+  ): never {
+    if (this.isAuctionConcurrencyConflict(error)) {
+      throw new ConflictException(message);
+    }
+
+    throw error;
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -438,6 +478,7 @@ export class AuctionsService {
     }
 
     const startedAuction = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
       await tx.$queryRaw`
         SELECT "id"
@@ -578,6 +619,105 @@ export class AuctionsService {
         );
       }
 
+      let firstSetNumber: number | null = null;
+
+      // Finalize set-based queues once, under the auction lock.
+      if (currentAuction.mode === 'EXISTING_LEAGUE') {
+        const queue = await tx.auctionPlayer.findMany({
+          where: { auctionId: id },
+          orderBy: { queueOrder: 'asc' },
+          include: { player: { select: { name: true } } },
+        });
+
+        const hasSetMetadata = queue.some(
+          p => p.setNumber != null,
+        );
+
+        if (hasSetMetadata) {
+          if (queue.some(p => p.setNumber == null)) {
+            throw new BadRequestException(
+              'Some selected players are missing auction set metadata. Save the player pool again after correcting the set assignments.',
+            );
+          }
+
+          if (queue.some(p =>
+            p.setNumber != null &&
+            (!Number.isInteger(p.setNumber) || p.setNumber <= 0)
+          )) {
+            throw new BadRequestException(
+              'Auction set numbers must be positive integers. Correct the set assignments and save the player pool again.',
+            );
+          }
+
+          if (queue.some(p => p.status !== 'QUEUED')) {
+            throw new BadRequestException(
+              'Processed player records cannot be reordered.',
+            );
+          }
+
+          if (await tx.bid.count({ where: { auctionId: id } })) {
+            throw new BadRequestException(
+              'Queue cannot be finalized after bidding.',
+            );
+          }
+
+          if (queue.some(p =>
+            p.setNumber != null &&
+            p.setAssignmentSource !== 'MOCK_RETAINED' &&
+            (p.officialSerial == null || p.officialSerial <= 0)
+          )) {
+            throw new BadRequestException(
+              'Official serial snapshots are missing. Save the player pool again before starting.',
+            );
+          }
+
+          const finalized = finalizeAuctionQueue(queue);
+
+          firstSetNumber = finalized[0]?.setNumber ?? null;
+
+          const changed = finalized.some(
+            (p, index) => p.queueOrder !== index + 1,
+          );
+
+          if (changed) {
+            const offset = Math.max(
+              queue.length,
+              ...queue.map(p => p.queueOrder),
+            );
+
+            await tx.auctionPlayer.updateMany({
+              where: { auctionId: id },
+              data: { queueOrder: { increment: offset } },
+            });
+
+            const ids = finalized.map(p => p.id);
+            const positions = finalized.map((_, index) => index + 1);
+
+            const updated = await tx.$executeRaw`
+              UPDATE "AuctionPlayer" AS p
+              SET "queueOrder" = q.position,
+                  "updatedAt" = CURRENT_TIMESTAMP
+              FROM unnest(
+                ${ids}::uuid[],
+                ${positions}::integer[]
+              ) AS q(id, position)
+              WHERE p."id" = q.id
+                AND p."auctionId" = ${id}::uuid
+            `;
+
+            if (updated !== finalized.length) {
+              throw new Error('Auction queue finalization was incomplete.');
+            }
+          }
+        }
+      }
+
+      // Start preparation only after the queue is finalized.
+      const preparationEndsAt =
+        firstSetNumber !== null
+          ? new Date(Date.now() + 60_000)
+          : null;
+
       // Activate only after team initialization succeeds.
 
       return tx.auction.update({
@@ -591,9 +731,14 @@ export class AuctionsService {
         },
 
         data: {
-
           status: 'ACTIVE',
-
+          ...(firstSetNumber !== null
+            ? {
+                phase: 'SET_PREPARATION' as const,
+                currentSetNumber: firstSetNumber,
+                preparationEndsAt,
+              }
+            : {}),
         },
 
         include: {
@@ -606,10 +751,16 @@ export class AuctionsService {
 
       });
 
+    }).catch(error => {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'The auction is busy. Please try starting it again.',
+      );
     });
 
     this.auctionsGateway.emitAuctionStatus(id, {
       status: startedAuction.status,
+      phase: startedAuction.phase,
       auction: startedAuction,
     });
     return startedAuction;
@@ -767,6 +918,8 @@ export class AuctionsService {
 
     return this.prisma.$transaction(async tx => {
 
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
       await tx.$queryRaw`
         SELECT "id"
         FROM "Auction"
@@ -862,6 +1015,7 @@ export class AuctionsService {
             setNumber: entry.setNumber,
             setCode: entry.setCode,
             setAssignmentSource: entry.setAssignmentSource,
+            officialSerial: entry.officialSerial ?? null,
           } : {}),
         })),
       });
@@ -871,34 +1025,17 @@ export class AuctionsService {
         selectedCount: playerIds.length,
       };
     }, { isolationLevel: 'Serializable' }).catch(error => {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        (
-          error.code === 'P2034' ||
-          (
-            error.code === 'P2010' &&
-            (
-              error.meta?.code === '40001' ||
-              (
-                error.meta?.driverAdapterError as {
-                  cause?: { originalCode?: string };
-                } | undefined
-              )?.cause?.originalCode === '40001'
-            )
-          )
-        )
-      ) {
-        throw new ConflictException(
-          'The auction changed during player pool saving. Refresh and try again.',
-        );
-      }
-
-      throw error;
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'The auction changed during player pool saving. Refresh and try again.',
+      );
     });
   }
 
   async addPlayerToAuction(id: string, playerId: string) {
     return this.prisma.$transaction(async tx => {
+
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
       await tx.$queryRaw`
         SELECT "id"
@@ -947,11 +1084,13 @@ export class AuctionsService {
       let basePrice = player.basePrice;
 
       let setMetadata: {
+        officialSerial: number | null;
         setNumber: number | null;
         setCode: string | null;
         setAssignmentSource:
           Prisma.AuctionPlayerUncheckedCreateInput['setAssignmentSource'];
       } = {
+        officialSerial: null,
         setNumber: null,
         setCode: null,
         setAssignmentSource: null,
@@ -981,6 +1120,7 @@ export class AuctionsService {
         basePrice = eligiblePlayer.basePrice;
 
         setMetadata = {
+          officialSerial: eligiblePlayer.officialSerial ?? null,
           setNumber: eligiblePlayer.setNumber,
           setCode: eligiblePlayer.setCode,
           setAssignmentSource: eligiblePlayer.setAssignmentSource,
@@ -1018,6 +1158,7 @@ export class AuctionsService {
       const queue = await tx.auctionPlayer.findMany({
         where: { auctionId: id },
         orderBy: { queueOrder: 'asc' },
+        include: { player: { select: { name: true } } },
       });
 
       if (queue.some(p => p.status !== 'QUEUED')) {
@@ -1037,6 +1178,7 @@ export class AuctionsService {
 
       if (legacyQueue) {
         setMetadata = {
+          officialSerial: null,
           setNumber: null,
           setCode: null,
           setAssignmentSource: null,
@@ -1050,7 +1192,21 @@ export class AuctionsService {
         const targetSet = setMetadata.setNumber;
 
         const insertionPoint = queue.find(
-          p => p.setNumber == null || p.setNumber > targetSet,
+          p => {
+            if (p.setNumber == null || p.setNumber > targetSet) {
+              return true;
+            }
+
+            if (p.setNumber !== targetSet) return false;
+
+            const candidate = {
+              playerId,
+              ...setMetadata,
+              player: { name: player.name },
+            };
+
+            return orderAuctionQueue([p, candidate])[0] === candidate;
+          },
         );
 
         if (insertionPoint) {
@@ -1088,6 +1244,11 @@ export class AuctionsService {
         },
 
       });
+    }).catch(error => {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'The auction is busy. Please try adding the player again.',
+      );
     });
   }
 
@@ -1096,6 +1257,8 @@ export class AuctionsService {
   async startBidding(id: string) {
 
     const livePlayer = await this.prisma.$transaction(async (tx) => {
+
+      await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
       await tx.$queryRaw`
        SELECT "id"
@@ -1125,6 +1288,19 @@ export class AuctionsService {
         );
 
       }
+
+      if (auction.phase !== 'IDLE') {
+        throw new BadRequestException(
+          'The auction must be in IDLE phase before bidding can start.',
+        );
+      }
+
+      if (auction.currentSetNumber != null) {
+        throw new BadRequestException(
+          'Manual bidding activation is disabled for set-aware auctions. Wait for automatic player activation.',
+        );
+      }
+
 
       const livePlayer = await tx.auctionPlayer.findFirst({
 
@@ -1212,6 +1388,11 @@ export class AuctionsService {
 
       }
 
+      await tx.auction.updateMany({
+        where: { id, status: 'ACTIVE' },
+        data: { phase: 'BIDDING' },
+      });
+
       return tx.auctionPlayer.findUnique({
 
         where: {
@@ -1230,10 +1411,16 @@ export class AuctionsService {
 
       });
 
+    }).catch(error => {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'The auction is busy. Please try starting bidding again.',
+      );
     });
 
     if (livePlayer) {
       this.auctionsGateway.emitPlayerLive(id, {
+        phase: 'BIDDING',
         player: livePlayer,
         biddingEndsAt: livePlayer.biddingEndsAt,
       });
@@ -1247,6 +1434,16 @@ export class AuctionsService {
 async restartBiddingTimer(auctionId: string) {
 
   const livePlayer = await this.prisma.$transaction(async (tx) => {
+
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Auction"
+      WHERE "id" = ${auctionId}
+      FOR UPDATE
+    `;
+
 
     const auction = await tx.auction.findUnique({
 
@@ -1266,6 +1463,19 @@ async restartBiddingTimer(auctionId: string) {
 
     }
 
+    if (auction.phase !== 'BIDDING') {
+      throw new BadRequestException(
+        'The auction must be in BIDDING phase.',
+      );
+    }
+
+
+    if (auction.currentSetNumber != null) {
+      throw new BadRequestException(
+        'Manual bidding timer restart is disabled for set-aware auctions. The timer resets only after a valid bid.',
+      );
+    }
+
     const livePlayer = await tx.auctionPlayer.findFirst({
 
       where: {
@@ -1283,6 +1493,13 @@ async restartBiddingTimer(auctionId: string) {
       throw new BadRequestException('There is no LIVE player.');
 
     }
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "AuctionPlayer"
+      WHERE "id" = ${livePlayer.id}
+      FOR UPDATE
+    `;
 
     const now = new Date();
 
@@ -1304,6 +1521,11 @@ async restartBiddingTimer(auctionId: string) {
 
     });
 
+  }).catch(error => {
+    this.rethrowAuctionConcurrencyConflict(
+      error,
+      'The auction is busy. Please try restarting the timer again.',
+    );
   });
 
   this.auctionsGateway.emitPlayerLive(auctionId, {
@@ -1332,6 +1554,16 @@ async placeBid(
 
   const result = await this.prisma.$transaction(async (tx) => {
 
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Auction"
+      WHERE "id" = ${auctionId}
+      FOR UPDATE
+    `;
+
+
     const auction = await tx.auction.findUnique({
 
       where: { id: auctionId },
@@ -1351,6 +1583,13 @@ async placeBid(
       throw new BadRequestException('Auction is not active.');
 
     }
+
+    if (auction.phase !== 'BIDDING') {
+      throw new BadRequestException(
+        'The auction must be in BIDDING phase.',
+      );
+    }
+
 
     // Find the currently LIVE player.
 
@@ -1702,6 +1941,11 @@ async placeBid(
       biddingEndsAt,
     };
 
+  }).catch(error => {
+    this.rethrowAuctionConcurrencyConflict(
+      error,
+      'The auction is busy. Please try placing the bid again.',
+    );
   });
 
   this.auctionsGateway.emitBid(auctionId, {
@@ -1719,6 +1963,16 @@ async placeBid(
 async sellPlayer(auctionId: string) {
 
   const soldPlayer = await this.prisma.$transaction(async (tx) => {
+
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Auction"
+      WHERE "id" = ${auctionId}
+      FOR UPDATE
+    `;
+
 
     // Check auction.
 
@@ -1739,6 +1993,19 @@ async sellPlayer(auctionId: string) {
       throw new BadRequestException('Auction is not active.');
 
     }
+
+    if (auction.phase !== 'BIDDING') {
+      throw new BadRequestException(
+        'The auction must be in BIDDING phase.',
+      );
+    }
+
+    if (auction.currentSetNumber != null) {
+      throw new BadRequestException(
+        'Manual sale is disabled for set-aware auctions. Wait for automatic settlement.',
+      );
+    }
+
 
     // Find the current LIVE player.
 
@@ -1929,6 +2196,11 @@ async sellPlayer(auctionId: string) {
 
     // Return the updated player and valid bid history.
 
+    await tx.auction.updateMany({
+      where: { id: auctionId, status: 'ACTIVE' },
+      data: { phase: 'IDLE' },
+    });
+
     return tx.auctionPlayer.findUnique({
 
       where: {
@@ -1971,10 +2243,16 @@ async sellPlayer(auctionId: string) {
 
     });
 
+  }).catch(error => {
+    this.rethrowAuctionConcurrencyConflict(
+      error,
+      'The auction is busy. Please try selling the player again.',
+    );
   });
 
   if (soldPlayer?.team) {
     this.auctionsGateway.emitPlayerSold(auctionId, {
+      phase: 'IDLE',
       player: soldPlayer.player,
       team: soldPlayer.team,
       soldPrice: soldPlayer.soldPrice,
@@ -2008,6 +2286,16 @@ async markPlayerUnsold(auctionId: string) {
 
   const unsoldPlayer = await this.prisma.$transaction(async (tx) => {
 
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "Auction"
+      WHERE "id" = ${auctionId}
+      FOR UPDATE
+    `;
+
+
     // Check auction.
 
     const auction = await tx.auction.findUnique({
@@ -2027,6 +2315,19 @@ async markPlayerUnsold(auctionId: string) {
       throw new BadRequestException('Auction is not active.');
 
     }
+
+    if (auction.phase !== 'BIDDING') {
+      throw new BadRequestException(
+        'The auction must be in BIDDING phase.',
+      );
+    }
+
+    if (auction.currentSetNumber != null) {
+      throw new BadRequestException(
+        'Manual UNSOLD settlement is disabled for set-aware auctions. Wait for automatic settlement.',
+      );
+    }
+
 
     // Find the current LIVE player.
 
@@ -2157,6 +2458,11 @@ async markPlayerUnsold(auctionId: string) {
 
     // Return updated player information.
 
+    await tx.auction.updateMany({
+      where: { id: auctionId, status: 'ACTIVE' },
+      data: { phase: 'IDLE' },
+    });
+
     return tx.auctionPlayer.findUnique({
 
       where: {
@@ -2193,10 +2499,16 @@ async markPlayerUnsold(auctionId: string) {
 
     });
 
+  }).catch(error => {
+    this.rethrowAuctionConcurrencyConflict(
+      error,
+      'The auction is busy. Please try marking the player unsold again.',
+    );
   });
 
   if (unsoldPlayer) {
     this.auctionsGateway.emitPlayerUnsold(auctionId, {
+      phase: 'IDLE',
       player: unsoldPlayer,
     });
   }
@@ -2303,10 +2615,217 @@ async markPlayerUnsold(auctionId: string) {
   }
 
 
-  // Automatically settle LIVE players when their bidding timer expires.
+  // Activate the first queued player when set preparation expires.
+  async processExpiredPreparationTimers(): Promise<void> {
+    const candidates = await this.prisma.auction.findMany({
+      where: {
+        status: 'ACTIVE',
+        phase: 'SET_PREPARATION',
+        preparationEndsAt: { lte: new Date() },
+      },
+      select: { id: true },
+    });
 
-  // Automatically settle expired players and activate the next queued player.
-  @Cron(CronExpression.EVERY_SECOND)
+    for (const candidate of candidates) {
+      try {
+        const outcome = await this.prisma.$transaction(async tx => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+          await tx.$queryRaw`
+            SELECT "id"
+            FROM "Auction"
+            WHERE "id" = ${candidate.id}
+            FOR UPDATE
+          `;
+
+          const auction = await tx.auction.findUnique({
+            where: { id: candidate.id },
+          });
+
+          if (
+            !auction ||
+            auction.status !== 'ACTIVE' ||
+            auction.phase !== 'SET_PREPARATION' ||
+            !auction.preparationEndsAt ||
+            auction.preparationEndsAt > new Date()
+          ) {
+            return null;
+          }
+
+          if (auction.currentSetNumber === null) {
+            throw new BadRequestException(
+              'Preparation cannot expire without a current set.',
+            );
+          }
+
+          const existingLivePlayer = await tx.auctionPlayer.findFirst({
+            where: {
+              auctionId: candidate.id,
+              status: 'LIVE',
+            },
+          });
+
+          if (existingLivePlayer) {
+            throw new BadRequestException(
+              'Preparation cannot expire while a player is LIVE.',
+            );
+          }
+
+          const nextPlayer = await tx.auctionPlayer.findFirst({
+            where: {
+              auctionId: candidate.id,
+              status: 'QUEUED',
+            },
+            orderBy: { queueOrder: 'asc' },
+          });
+
+          if (!nextPlayer) {
+            throw new BadRequestException(
+              'Preparation cannot expire without a queued player.',
+            );
+          }
+
+          if (nextPlayer.setNumber !== auction.currentSetNumber) {
+            throw new BadRequestException(
+              'The next queued player does not belong to the prepared set.',
+            );
+          }
+
+          const now = new Date();
+          const biddingEndsAt = new Date(now.getTime() + 30_000);
+
+          const playerUpdate = await tx.auctionPlayer.updateMany({
+            where: {
+              id: nextPlayer.id,
+              auctionId: candidate.id,
+              status: 'QUEUED',
+              setNumber: auction.currentSetNumber,
+            },
+            data: {
+              status: 'LIVE',
+              biddingStartedAt: now,
+              biddingEndsAt,
+            },
+          });
+
+          if (playerUpdate.count !== 1) {
+            throw new ConflictException(
+              'The queued player state changed during preparation expiry.',
+            );
+          }
+
+          const auctionUpdate = await tx.auction.updateMany({
+            where: {
+              id: candidate.id,
+              status: 'ACTIVE',
+              phase: 'SET_PREPARATION',
+              currentSetNumber: auction.currentSetNumber,
+              preparationEndsAt: auction.preparationEndsAt,
+            },
+            data: {
+              phase: 'BIDDING',
+              preparationEndsAt: null,
+            },
+          });
+
+          if (auctionUpdate.count !== 1) {
+            throw new ConflictException(
+              'The auction preparation state changed.',
+            );
+          }
+
+          const activatedPlayer = await tx.auctionPlayer.findUnique({
+            where: { id: nextPlayer.id },
+            include: { player: true, team: true },
+          });
+
+          if (!activatedPlayer) {
+            throw new BadRequestException(
+              'Could not load the automatically activated player.',
+            );
+          }
+
+          return {
+            player: activatedPlayer,
+            currentSetNumber: auction.currentSetNumber,
+          };
+        });
+
+        if (!outcome) {
+          continue;
+        }
+
+        this.auctionsGateway.emitAuctionStatus(candidate.id, {
+          status: 'ACTIVE',
+          phase: 'BIDDING',
+          auction: {
+            id: candidate.id,
+            status: 'ACTIVE',
+            phase: 'BIDDING',
+            currentSetNumber: outcome.currentSetNumber,
+            preparationEndsAt: null,
+          },
+        });
+
+        this.auctionsGateway.emitPlayerLive(candidate.id, {
+          phase: 'BIDDING',
+          player: outcome.player,
+          biddingEndsAt: outcome.player.biddingEndsAt,
+        });
+      } catch (error) {
+        if (this.isAuctionConcurrencyConflict(error)) {
+          this.logger.warn(
+            `Preparation expiry deferred due to database contention for auction ${candidate.id}.`,
+          );
+
+          continue;
+        }
+
+        const message =
+          error instanceof Error
+            ? error.stack ?? error.message
+            : String(error);
+
+        this.logger.error(
+          `Preparation expiry failed for auction ${candidate.id}: ${message}`,
+        );
+      }
+    }
+  }
+
+  // Run both auction timer processors without overlapping scheduler cycles.
+  @Cron(CronExpression.EVERY_SECOND, {
+    waitForCompletion: true,
+  })
+  async processAuctionTimers(): Promise<void> {
+    try {
+      await this.processExpiredBiddingTimers();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.stack ?? error.message
+          : String(error);
+
+      this.logger.error(
+        `Bidding timer processor failed: ${message}`,
+      );
+    }
+
+    try {
+      await this.processExpiredPreparationTimers();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.stack ?? error.message
+          : String(error);
+
+      this.logger.error(
+        `Preparation timer processor failed: ${message}`,
+      );
+    }
+  }
+
+  // Process expired bidding timers independently.
   async processExpiredBiddingTimers(): Promise<void> {
     const now = new Date();
 
@@ -2318,6 +2837,7 @@ async markPlayerUnsold(auctionId: string) {
         },
         auction: {
           status: 'ACTIVE',
+          phase: 'BIDDING',
         },
       },
       select: {
@@ -2329,6 +2849,8 @@ async markPlayerUnsold(auctionId: string) {
     for (const candidate of expiredPlayers) {
       try {
         const outcome = await this.prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
           await tx.$queryRaw`
             SELECT "id"
             FROM "Auction"
@@ -2338,9 +2860,17 @@ async markPlayerUnsold(auctionId: string) {
 
           const auction = await tx.auction.findUnique({
             where: { id: candidate.auctionId },
-            select: { status: true },
+            select: {
+              status: true,
+              phase: true,
+              currentSetNumber: true,
+            },
           });
-          if (!auction || auction.status !== 'ACTIVE') {
+          if (
+            !auction ||
+            auction.status !== 'ACTIVE' ||
+            auction.phase !== 'BIDDING'
+          ) {
             return null;
           }
 
@@ -2361,6 +2891,15 @@ async markPlayerUnsold(auctionId: string) {
           });
           if (!livePlayer) {
             return null;
+          }
+
+          if (
+            auction.currentSetNumber != null &&
+            livePlayer.setNumber !== auction.currentSetNumber
+          ) {
+            throw new BadRequestException(
+              'The LIVE player does not belong to the current auction set.',
+            );
           }
 
           const highestBid = await tx.bid.findFirst({
@@ -2456,6 +2995,7 @@ async markPlayerUnsold(auctionId: string) {
               settledPlayer,
               winningTeam,
               nextPlayer: null,
+              nextSetPreparation: null,
               auctionCompleted: false,
             };
           }
@@ -2482,7 +3022,7 @@ async markPlayerUnsold(auctionId: string) {
                       id: candidate.auctionId,
                       status: 'ACTIVE',
                     },
-                    data: { status: 'COMPLETED' },
+                    data: { status: 'COMPLETED', phase: 'FINISHED' },
                   })
                 : { count: 0 };
 
@@ -2490,8 +3030,58 @@ async markPlayerUnsold(auctionId: string) {
               settledPlayer,
               winningTeam,
               nextPlayer: null,
+              nextSetPreparation: null,
               auctionCompleted: completion.count === 1,
             };
+          }
+
+          if (auction.currentSetNumber != null) {
+            if (
+              nextPlayer.setNumber == null ||
+              nextPlayer.setNumber < auction.currentSetNumber
+            ) {
+              throw new BadRequestException(
+                'The next queued player has invalid auction set metadata.',
+              );
+            }
+
+            if (nextPlayer.setNumber > auction.currentSetNumber) {
+              const preparationEndsAt = new Date(
+                Date.now() + 60_000,
+              );
+
+              const nextSetPreparation = {
+                currentSetNumber: nextPlayer.setNumber,
+                preparationEndsAt,
+              };
+
+              const preparationUpdate = await tx.auction.updateMany({
+                where: {
+                  id: candidate.auctionId,
+                  status: 'ACTIVE',
+                  phase: 'BIDDING',
+                  currentSetNumber: auction.currentSetNumber,
+                },
+                data: {
+                  phase: 'SET_PREPARATION',
+                  ...nextSetPreparation,
+                },
+              });
+
+              if (preparationUpdate.count !== 1) {
+                throw new ConflictException(
+                  'The auction state changed during next-set preparation.',
+                );
+              }
+
+              return {
+                settledPlayer,
+                winningTeam,
+                nextPlayer: null,
+                nextSetPreparation,
+                auctionCompleted: false,
+              };
+            }
           }
 
           const nextStartTime = new Date();
@@ -2514,6 +3104,14 @@ async markPlayerUnsold(auctionId: string) {
             );
           }
 
+          await tx.auction.updateMany({
+            where: {
+              id: candidate.auctionId,
+              status: 'ACTIVE',
+            },
+            data: { phase: 'BIDDING' },
+          });
+
           const activatedPlayer = await tx.auctionPlayer.findUnique({
             where: { id: nextPlayer.id },
             include: { player: true, team: true },
@@ -2523,6 +3121,7 @@ async markPlayerUnsold(auctionId: string) {
             settledPlayer,
             winningTeam,
             nextPlayer: activatedPlayer,
+            nextSetPreparation: null,
             auctionCompleted: false,
           };
         });
@@ -2563,21 +3162,44 @@ async markPlayerUnsold(auctionId: string) {
 
         if (outcome.nextPlayer) {
           this.auctionsGateway.emitPlayerLive(candidate.auctionId, {
+            phase: 'BIDDING',
             player: outcome.nextPlayer,
             biddingEndsAt: outcome.nextPlayer.biddingEndsAt,
+          });
+        }
+
+        if (outcome.nextSetPreparation) {
+          this.auctionsGateway.emitAuctionStatus(candidate.auctionId, {
+            status: 'ACTIVE',
+            phase: 'SET_PREPARATION',
+            auction: {
+              id: candidate.auctionId,
+              status: 'ACTIVE',
+              phase: 'SET_PREPARATION',
+              ...outcome.nextSetPreparation,
+            },
           });
         }
 
         if (outcome.auctionCompleted) {
           this.auctionsGateway.emitAuctionStatus(candidate.auctionId, {
             status: 'COMPLETED',
+            phase: 'FINISHED',
             auction: {
               id: candidate.auctionId,
               status: 'COMPLETED',
+              phase: 'FINISHED',
             },
           });
         }
       } catch (error) {
+        if (this.isAuctionConcurrencyConflict(error)) {
+          this.logger.warn(
+            `Automatic expiry deferred due to database contention for auction player ${candidate.id}.`,
+          );
+          continue;
+        }
+
         const message =
           error instanceof Error
             ? error.stack ?? error.message

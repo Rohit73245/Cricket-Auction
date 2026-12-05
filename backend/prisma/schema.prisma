@@ -20,6 +20,14 @@ enum AuctionStatus {
   CANCELLED
 }
 
+enum AuctionPhase {
+  IDLE
+  SET_PREPARATION
+  BIDDING
+  UNSOLD_NOMINATION
+  FINISHED
+}
+
 enum AuctionVisibility {
   PRIVATE
   PUBLIC
@@ -57,6 +65,9 @@ enum PlayerStatsSourceType {
 }
 
 model Auction {
+  currentSetNumber  Int?
+  preparationEndsAt DateTime?
+  phase         AuctionPhase      @default(IDLE)
   id            String            @id @default(uuid()) @db.Uuid
   name          String
   mode          AuctionMode
@@ -142,6 +153,7 @@ model AuctionTeam {
 }
 
 model AuctionPlayer {
+  officialSerial      Int?
   setNumber           Int?
   setCode             String?
   setAssignmentSource AuctionSetAssignmentSource?

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { orderAuctionQueue } from './auction-queue.js';
+import { orderAuctionQueue, finalizeAuctionQueue } from './auction-queue.js';
 
 describe('Auction queue ordering', () => {
   const player = (
@@ -33,14 +33,14 @@ describe('Auction queue ordering', () => {
     expect(result.map(p => p.playerId)).toEqual(['a', 'b']);
   });
 
-  it('places official players before retained players', () => {
+  it('places retained players before official players', () => {
     const result = orderAuctionQueue([
-      player('retained', 1),
+      { ...player('retained', 1), setAssignmentSource: 'MOCK_RETAINED' },
       player('official', 1, 5),
     ]);
 
     expect(result.map(p => p.playerId))
-      .toEqual(['official', 'retained']);
+      .toEqual(['retained', 'official']);
   });
 
   it('orders retained players alphabetically', () => {
@@ -104,5 +104,107 @@ describe('Auction queue ordering', () => {
     orderAuctionQueue(input);
 
     expect(input.map(p => p.playerId)).toEqual(['b', 'a']);
+  });
+});
+
+describe('Finalized auction queue', () => {
+  const retained = (playerId: string, setNumber: number) => ({
+    playerId,
+    setNumber,
+    officialSerial: null,
+    setAssignmentSource: 'MOCK_RETAINED',
+  });
+
+  const official = (
+    playerId: string,
+    setNumber: number,
+    officialSerial: number,
+  ) => ({
+    playerId,
+    setNumber,
+    officialSerial,
+    setAssignmentSource: 'OFFICIAL',
+  });
+
+  it('randomizes retained players within their set', () => {
+    const result = finalizeAuctionQueue([
+      retained('a', 1),
+      retained('b', 1),
+      retained('c', 1),
+    ], () => 0);
+
+    expect(result.map(p => p.playerId))
+      .toEqual(['b', 'c', 'a']);
+  });
+
+  it('keeps retained players before official players', () => {
+    const result = finalizeAuctionQueue([
+      official('o1', 1, 1),
+      retained('r1', 1),
+      retained('r2', 1),
+    ], () => 0);
+
+    expect(result.map(p => p.playerId))
+      .toEqual(['r2', 'r1', 'o1']);
+  });
+
+  it('preserves official serial order', () => {
+    const result = finalizeAuctionQueue([
+      official('o3', 1, 3),
+      official('o1', 1, 1),
+      official('o2', 1, 2),
+    ], () => {
+      throw new Error('Official players must not be shuffled');
+    });
+
+    expect(result.map(p => p.playerId))
+      .toEqual(['o1', 'o2', 'o3']);
+  });
+
+  it('randomizes each set independently', () => {
+    const result = finalizeAuctionQueue([
+      retained('b1', 2),
+      retained('a1', 1),
+      retained('b2', 2),
+      retained('a2', 1),
+      official('o2', 2, 5),
+      official('o1', 1, 1),
+    ], () => 0);
+
+    expect(result.map(p => p.playerId))
+      .toEqual(['a2', 'a1', 'o1', 'b2', 'b1', 'o2']);
+  });
+
+  it('preserves queues without set metadata', () => {
+    const input = [
+      { playerId: 'c' },
+      { playerId: 'a' },
+      { playerId: 'b' },
+    ];
+
+    expect(finalizeAuctionQueue(input)).toEqual(input);
+  });
+
+  it('does not mutate or lose player records', () => {
+    const input = [
+      retained('a', 1),
+      retained('b', 1),
+      retained('c', 1),
+    ];
+
+    const original = structuredClone(input);
+    const result = finalizeAuctionQueue(input, () => 0);
+
+    expect(input).toEqual(original);
+    expect(result).toHaveLength(input.length);
+    expect(result).toEqual(expect.arrayContaining(input));
+  });
+
+  it('does not shuffle a single retained player', () => {
+    const input = [retained('a', 1)];
+
+    expect(finalizeAuctionQueue(input, () => {
+      throw new Error('Unnecessary shuffle');
+    })).toEqual(input);
   });
 });

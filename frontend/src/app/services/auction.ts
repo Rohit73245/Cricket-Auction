@@ -35,7 +35,17 @@ export interface LeagueRules {
   bidIncrements?: BidIncrements | null;
 }
 
+export type AuctionPhase =
+  | 'IDLE'
+  | 'SET_PREPARATION'
+  | 'BIDDING'
+  | 'UNSOLD_NOMINATION'
+  | 'FINISHED';
+
 export interface Auction {
+  phase?: AuctionPhase;
+  currentSetNumber?: number | null;
+  preparationEndsAt?: string | null;
   id: string;
   name: string;
   mode: 'EXISTING_LEAGUE' | 'CUSTOM';
