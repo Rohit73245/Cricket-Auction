@@ -28,10 +28,43 @@ Install dependencies from the committed lockfile:
 
     npm ci
 
-Configure DATABASE_URL in a local .env file using your
-PostgreSQL database credentials.
+For a new environment only, create a private environment
+file from the example:
 
-Never commit the .env file or real credentials.
+    cp .env.example .env
+    chmod 600 .env
+
+Do not overwrite an existing working .env file.
+
+Configure DATABASE_URL using the intended PostgreSQL
+database credentials.
+
+Generate a unique authentication signing secret locally:
+
+    openssl rand -hex 64
+
+Store the generated value privately as AUTH_JWT_SECRET.
+Never share or commit the generated secret.
+
+Review all settings in .env.example. The local frontend
+origin is http://localhost:4200 and the backend port is
+3000.
+
+Local HTTP development uses AUTH_COOKIE_SECURE=false.
+Production requires HTTPS and secure cookies.
+
+Google and SMTP configuration may remain unset until
+their respective features are implemented and configured.
+
+The application validates authentication configuration
+before starting its HTTP listener.
+
+Never commit .env, credentials or real authentication
+tokens.
+
+See [Authentication Infrastructure](../docs/authentication-infrastructure.md)
+for configuration, JWT, cookie, origin protection,
+rate limiting and startup behavior.
 
 ## Database
 
@@ -72,12 +105,36 @@ After building and configuring the required environment:
 
 ## Testing
 
-    npm test
+Backend regression:
+
+    npx vitest run
+
+TypeScript verification:
+
+    npx tsc --noEmit
+
+Application E2E tests:
+
     npm run test:e2e
+
+Coverage:
+
     npm run test:cov
 
-Use an appropriate isolated test database for tests
-that modify database records.
+Use a separately created and migrated test database for
+database-backed E2E tests. Verify the target database
+before running the tests.
+
+Do not point database-mutating tests at the working
+auction database.
+
+Frontend regression must use the Angular CLI runner
+from the frontend directory:
+
+    npm test -- --watch=false
+
+Direct frontend Vitest execution does not provide the
+required Angular test initialization.
 
 ## Dependency security
 

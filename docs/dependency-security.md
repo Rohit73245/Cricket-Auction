@@ -169,8 +169,10 @@ Checkpoint: Step 1230.26.2.6.6.
 - Generated Prisma client and backend environment file
   are Git-ignored.
 - Backend environment file is not tracked.
-- All 37 checksum entries across 11 evidence manifests
-  passed.
+- All 39 checksum entries across 11 original evidence
+  manifests passed. This is the corrected count.
+- The final foundation backup contains 57 verified
+  checksum entries.
 
 ### Final dependency audit
 
@@ -224,3 +226,63 @@ dependency composition and security mitigations.
 - Email delivery and password recovery remain pending.
 - Browser-level authentication testing remains pending.
 - Production deployment security review remains pending.
+
+## Authentication infrastructure verification
+
+Checkpoint: Step 1230.26.3.
+
+Verification date: 2026-12-06.
+
+- Backend regression: 1,170 tests across 24 suites.
+- Authentication infrastructure: 798 backend tests.
+- Frontend regression: 256 tests across 18 suites.
+- Combined regression: 1,426 tests across 42 suites.
+- Both production builds passed without reported warnings.
+- TypeScript verification passed.
+- Application E2E: 2/2 passed separately.
+- Prisma validation passed.
+- All 27 migrations remain successfully applied.
+- All original database fingerprints remain unchanged.
+- All four authentication tables remain empty.
+
+The package manifest and lockfile are unchanged from
+the authentication foundation commit.
+
+No fresh dependency audit is claimed by this checkpoint.
+The last verified audit reported three high-severity
+findings associated with GHSA-7589-6fvf-x4pw.
+
+### Infrastructure security implemented
+
+- Validated authentication configuration.
+- HS256 access-token signing and strict verification.
+- HttpOnly refresh-cookie infrastructure.
+- Exact trusted-origin enforcement.
+- Explicit credentialed HTTP CORS configuration.
+- Route-specific per-IP authentication rate limiting.
+- Sanitized startup failure reporting.
+- Bounded asynchronous startup and cleanup handling.
+
+### Security limitations and remaining work
+
+- Actual registration and login services are pending.
+- Application password hashing workflows are pending.
+- Database-backed session validation is pending.
+- Refresh rotation, replay detection and revocation are pending.
+- Account and session rate limits are not yet enforced.
+- Email cooldown enforcement is pending.
+- Google identity verification and email delivery are pending.
+- Rate-limit storage is process-local and resets on restart.
+- Production shared storage and trusted proxy design are pending.
+- Production HTTPS and browser authentication are unverified.
+- Comprehensive runtime log redaction is not established.
+- Socket.IO authentication and participant authorization are pending.
+- Production-scale concurrency and load testing are pending.
+- Full database backup restoration remains untested.
+
+HTTP concurrency was verified with a maximum of 64
+active client sockets and no automatic retries.
+Separate direct storage concurrency was not verified.
+
+Passing the planned regression tests does not establish
+exhaustive security coverage or public deployment readiness.

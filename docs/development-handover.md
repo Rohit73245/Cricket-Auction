@@ -4,19 +4,34 @@ Updated: 2026-12-06
 
 ## Current development position
 
-Step 1230.26.2.6.7.1:
-Authentication foundation documentation preparation.
+Authentication infrastructure checkpoint: Step 1230.26.3.
 
 Last verified completed substep:
-1230.26.2.6.6.
 
-Current committed baseline: f73ac0d.
+    1230.26.3.8.6.2
 
-Authentication foundation changes are currently local
-and have not yet been committed or pushed.
+Current work:
 
-Update the committed baseline after successful Git
-checkpoint verification.
+    1230.26.3.8.6.3
+
+Documentation and final checkpoint backup.
+
+Last verified committed and remotely synchronized baseline:
+
+    9602915b66f15cac3b86347b10a84844a1338637
+
+The authentication database foundation is committed.
+
+Authentication infrastructure changes are local and
+await final backup, Git review, commit and remote
+verification.
+
+Proposed commit message:
+
+    Implement authentication infrastructure and safe application startup
+
+The new commit hash must be recorded after successful
+commit and remote verification.
 
 ## Approved project scope
 
@@ -64,19 +79,42 @@ Step 1230.25:
 
 ## Current verified baseline
 
-- Backend: 372/372 automated tests.
+- Backend: 1,170/1,170 automated tests.
+- Backend test suites: 24/24.
+- Authentication infrastructure: 798 tests.
 - Frontend: 256/256 automated tests.
-- Database integration: 73/73 manual checks.
-- Combined: 701/701 verified checks.
+- Frontend test suites: 18/18.
+- Combined regression: 1,426 tests across 42 suites.
+- Application E2E: 2/2 separately verified.
 - Both production builds passed.
+- TypeScript verification passed.
+- Prisma schema validation passed.
 - Prisma migrations: 27 successful.
 - Historical rolled-back migrations: 1.
 - Unfinished migrations: 0.
 - Existing database records: 1,623 preserved.
 - Existing database fingerprints: 10/10 unchanged.
 - Authentication records: 0.
-- Backend audit: 3 known high-severity findings.
-- Production-only audit: same 3 findings.
+- Temporary startup testing database removed.
+- Last verified backend audit: 3 high-severity findings.
+- Last verified production audit: same 3 findings.
+
+Authentication infrastructure completed:
+
+- Environment configuration and validation.
+- Authentication configuration module.
+- Authentication module integration.
+- Access-token signing and verification.
+- Refresh-cookie infrastructure.
+- Trusted-origin guard and HTTP CORS.
+- Route-specific per-IP rate limiting.
+- Safe application startup and failure handling.
+- Database connection timeout and readiness query.
+- Startup watchdog and bounded cleanup.
+- Actual startup, HTTP and E2E verification.
+
+See authentication-infrastructure.md for detailed
+verification results and remaining limitations.
 
 ## Local development environment
 
@@ -115,15 +153,22 @@ nonblocking. Shell configuration repair is deferred.
 
 ## Current pending work
 
-1. Complete documentation preparation.
-2. Create final authentication foundation backup.
+1. Complete infrastructure documentation and corrections.
+2. Create and verify the final source and database backup.
 3. Review the exact intended Git commit files.
-4. Commit, push and verify the foundation checkpoint.
-5. Begin authentication configuration and module
-   implementation.
+4. Commit, push and verify the infrastructure checkpoint.
+5. Record the final commit hash and checkpoint closure.
+6. Continue authentication service implementation.
 
-The detailed authentication service implementation
-sequence will be established after checkpoint closure.
+The next implementation stage will inspect and implement
+the authentication DTOs, password hashing and account
+service requirements in a verified sequence.
+
+Refresh token rotation and replay handling require a
+specific design review before implementation.
+
+The approved project scope and subsequent checkpoint
+roadmap remain unchanged.
 
 ## Remaining project checkpoint roadmap
 
@@ -164,11 +209,17 @@ governed by the Master Development Blueprint.
 ## Known limitations
 
 - Authentication endpoints are not implemented.
+- Account and session rate-limit enforcement is pending.
+- Email cooldown enforcement is pending.
 - Google OAuth and email delivery are not configured.
-- Refresh replay and concurrent rotation design
-  remain pending.
-- Three known dependency audit findings remain.
+- Refresh replay and concurrent rotation design are pending.
+- Three previously verified dependency audit findings remain open.
+- Production shared rate-limit storage is pending.
+- Production trusted proxy configuration is pending.
 - Full backup restoration has not been tested.
-- Complete browser-level authentication verification
-  remains pending.
-- Public deployment security approval remains pending.
+- Complete browser-level authentication is unverified.
+- Production HTTPS and security approval remain pending.
+- Participant and Socket.IO authorization remain pending.
+
+The completed infrastructure is not a complete
+authentication system or a production-ready release.

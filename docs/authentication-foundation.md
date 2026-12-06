@@ -241,3 +241,40 @@ be required for robust replay detection.
 No global HOST or OWNER role is introduced in this
 database foundation. Auction-specific roles and
 permissions belong to the participant checkpoint.
+
+## Foundation checkpoint closure
+
+The foundation checkpoint was committed and remotely
+verified at:
+
+    9602915b66f15cac3b86347b10a84844a1338637
+
+Commit message:
+
+    Add authentication database foundation and security dependencies
+
+Corrected verification evidence counts:
+
+| Evidence category | Count |
+| --- | ---: |
+| Original evidence manifests | 11 |
+| Original checksum entries | 39 |
+| Original unique evidence files | 39 |
+| Copied evidence manifests | 10 |
+| Copied checksum entries | 28 |
+| Copied unique evidence files | 28 |
+| Final backup checksum entries | 57 |
+
+These counts supersede the earlier estimate of 37
+original evidence checksum entries.
+
+Historical backup evidence remains unchanged.
+
+The subsequent authentication infrastructure checkpoint
+is documented in authentication-infrastructure.md.
+
+Final database verification at Step 1230.26.3.8.6.2
+confirmed that all ten original table fingerprints
+still match the foundation baseline, all 1,623 original
+records remain preserved, and all four authentication
+tables remain empty.

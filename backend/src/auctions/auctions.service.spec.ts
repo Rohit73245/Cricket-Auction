@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { AuctionsService } from './auctions.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 
 function setup(initializedTeams: string[] = []) {
   const auction = {
@@ -1041,7 +1042,8 @@ describe('Player pool selection', () => {
 
     await save([a, b]);
 
-    const rows = prisma.auctionPlayer.createMany.mock.calls[0][0].data;
+    const rows: Prisma.AuctionPlayerCreateManyInput[] =
+      prisma.auctionPlayer.createMany.mock.calls[0][0].data;
 
     expect(rows.map(p => p.playerId)).toEqual([a, b]);
     expect(rows.map(p => p.queueOrder)).toEqual([1, 2]);
@@ -1092,7 +1094,8 @@ describe('Player pool selection', () => {
 
     expect((await save([a, b])).selectedCount).toBe(2);
 
-    const rows = prisma.auctionPlayer.createMany.mock.calls[0][0].data;
+    const rows: Prisma.AuctionPlayerCreateManyInput[] =
+      prisma.auctionPlayer.createMany.mock.calls[0][0].data;
 
     expect(rows.map(p => p.playerId)).toEqual([b, a]);
     expect(rows[1].basePrice).toBe(20000000);

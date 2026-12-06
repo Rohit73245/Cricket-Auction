@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
+import { AuthModule } from './auth/auth.module.js';
 
 import { AuctionsModule } from './auctions/auctions.module.js';
 import { AppController } from './app.controller.js';
@@ -15,6 +16,7 @@ import { SeasonConfigModule } from './season-config/season-config.module.js';
     AuctionsModule,
     PlayersModule,
     SeasonConfigModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
