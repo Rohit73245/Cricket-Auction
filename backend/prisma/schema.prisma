@@ -67,16 +67,16 @@ enum PlayerStatsSourceType {
 model Auction {
   currentSetNumber  Int?
   preparationEndsAt DateTime?
-  phase         AuctionPhase      @default(IDLE)
-  id            String            @id @default(uuid()) @db.Uuid
-  name          String
-  mode          AuctionMode
-  status        AuctionStatus     @default(DRAFT)
-  visibility    AuctionVisibility @default(PRIVATE)
-  leagueId      String?
-  season        String?
-  selectedTeams Json?
-  leagueRulesId String?           @db.Uuid
+  phase             AuctionPhase      @default(IDLE)
+  id                String            @id @default(uuid()) @db.Uuid
+  name              String
+  mode              AuctionMode
+  status            AuctionStatus     @default(DRAFT)
+  visibility        AuctionVisibility @default(PRIVATE)
+  leagueId          String?
+  season            String?
+  selectedTeams     Json?
+  leagueRulesId     String?           @db.Uuid
 
   leagueRules    LeagueRules?    @relation(fields: [leagueRulesId], references: [id])
   auctionTeams   AuctionTeam[]
@@ -292,4 +292,80 @@ enum AuctionSetAssignmentSource {
   OFFICIAL
   MOCK_RETAINED
   MOCK_ADJUSTMENT
+}
+
+// Authentication and account management
+
+enum AuthProvider {
+  GOOGLE
+}
+
+enum AuthTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model User {
+  id                 String    @id @default(uuid()) @db.Uuid
+  fullName           String
+  username           String
+  usernameNormalized String    @unique
+  email              String    @unique
+  passwordHash       String?
+  emailVerifiedAt    DateTime?
+
+  sessions   AuthSession[]
+  identities AuthIdentity[]
+  authTokens AuthToken[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  lastUsedAt       DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model AuthIdentity {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  provider       AuthProvider
+  providerUserId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model AuthToken {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  tokenHash String           @unique
+  purpose   AuthTokenPurpose
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
 }
