@@ -6,5 +6,6 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    exclude: ['**/*-postgresql.e2e-spec.ts', '**/node_modules/**', '**/dist/**'],
   },
 });

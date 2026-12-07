@@ -10,6 +10,9 @@ import {
   type AuthConfig,
 } from './config/auth.config.js';
 import { createHttpCorsOptions } from './auth/http/http-cors.config.js';
+import {
+  createAuthJsonRoutesMiddleware,
+} from './auth/validation/auth-json-routes.middleware.js';
 import { AppModule } from './app.module.js';
 
 const STARTUP_TIMEOUT_MS = 15000;
@@ -111,6 +114,10 @@ async function bootstrap(): Promise<void> {
     app.enableCors(createHttpCorsOptions(config));
 
     app.use(cookieParser());
+
+    // Inspect authentication JSON before NestJS installs
+    // its default body parsers during initialization.
+    app.use(createAuthJsonRoutesMiddleware());
 
     app.useGlobalPipes(
       new ValidationPipe({

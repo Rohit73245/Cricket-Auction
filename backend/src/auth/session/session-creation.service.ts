@@ -1,0 +1,222 @@
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+
+import {
+  AUTH_CONFIG,
+} from '../../config/auth-config.module.js';
+
+import type {
+  AuthConfig,
+} from '../../config/auth.config.js';
+
+import {
+  PrismaService,
+} from '../../prisma.service.js';
+
+import {
+  isValidUserId,
+} from '../account/account-id.policy.js';
+
+import {
+  isSupportedPasswordHash,
+} from '../password/password-hash.policy.js';
+
+import {
+  RefreshTokenService,
+} from './refresh-token.service.js';
+
+import {
+  isCanonicalRefreshToken,
+  isCanonicalRefreshTokenHash,
+} from './refresh-token.policy.js';
+
+import {
+  calculateSessionExpiry,
+} from './session-expiry.policy.js';
+
+import {
+  configureSessionTransaction,
+  lockSessionUser,
+  lockRefreshTokenHash,
+  isRefreshTokenHashAvailable,
+  SESSION_TRANSACTION_OPTIONS,
+} from './session-transaction.policy.js';
+
+export type CreatedSessionCredentials = Readonly<{
+  sessionId: string;
+  userId: string;
+  refreshToken: string;
+  createdAt: string;
+  expiresAt: string;
+}>;
+
+function invalidCredentials(): UnauthorizedException {
+  return new UnauthorizedException(
+    'Invalid authentication credentials.',
+  );
+}
+
+function unavailable(): ServiceUnavailableException {
+  return new ServiceUnavailableException(
+    'Authentication temporarily unavailable. Please try again.',
+  );
+}
+
+@Injectable()
+export class SessionCreationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly refreshTokens: RefreshTokenService,
+
+    @Inject(AUTH_CONFIG)
+    private readonly config: AuthConfig,
+  ) {}
+
+  /**
+   * Internal password-authentication workflow only.
+   *
+   * The caller must have successfully verified the user's
+   * password against verifiedPasswordHash before calling.
+   *
+   * This method does not itself verify a plaintext password,
+   * issue an access token, set a cookie, or grant permissions.
+   *
+   * Never serialize the returned object directly into an
+   * HTTP response. Its refresh token is sensitive.
+   */
+  async createForVerifiedPassword(
+    userId: unknown,
+    verifiedPasswordHash: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    if (
+      !isValidUserId(userId)
+      || typeof verifiedPasswordHash !== 'string'
+      || !isSupportedPasswordHash(verifiedPasswordHash)
+    ) {
+      throw invalidCredentials();
+    }
+
+    const normalizedUserId = userId.toLowerCase();
+
+    let outcome: CreatedSessionCredentials | null;
+
+    try {
+      const generated = this.refreshTokens.generate();
+
+      if (
+        !isCanonicalRefreshToken(generated.token)
+        || !isCanonicalRefreshTokenHash(generated.tokenHash)
+        || this.refreshTokens.hashPresentedToken(
+          generated.token,
+        ) !== generated.tokenHash
+      ) {
+        throw unavailable();
+      }
+
+      outcome = await this.prisma.$transaction(
+        async (tx) => {
+          await configureSessionTransaction(tx);
+
+          const locked = await lockSessionUser(
+            tx,
+            normalizedUserId,
+          );
+
+          if (!locked) {
+            return null;
+          }
+
+          const user = await tx.user.findUnique({
+            where: {
+              id: normalizedUserId,
+            },
+            select: {
+              id: true,
+              passwordHash: true,
+            },
+          });
+
+          if (
+            user === null
+            || user.passwordHash !== verifiedPasswordHash
+          ) {
+            return null;
+          }
+
+          await lockRefreshTokenHash(
+            tx,
+            generated.tokenHash,
+          );
+
+          const available =
+            await isRefreshTokenHashAvailable(
+              tx,
+              generated.tokenHash,
+            );
+
+          if (!available) {
+            throw unavailable();
+          }
+
+          const createdAtMs = Date.now();
+
+          const createdAt = new Date(createdAtMs);
+
+          const expiresAt = calculateSessionExpiry(
+            createdAtMs,
+            this.config.refreshTokenTtlSeconds,
+          );
+
+          const session = await tx.authSession.create({
+            data: {
+              userId: normalizedUserId,
+              refreshTokenHash: generated.tokenHash,
+              createdAt,
+              lastUsedAt: createdAt,
+              updatedAt: createdAt,
+              expiresAt,
+              revokedAt: null,
+            },
+            select: {
+              id: true,
+              userId: true,
+              createdAt: true,
+              expiresAt: true,
+            },
+          });
+
+          if (
+            !isValidUserId(session.id)
+            || session.userId !== normalizedUserId
+            || session.createdAt.getTime() !== createdAtMs
+            || session.expiresAt.getTime() !== expiresAt.getTime()
+          ) {
+            throw unavailable();
+          }
+
+          return Object.freeze({
+            sessionId: session.id,
+            userId: session.userId,
+            refreshToken: generated.token,
+            createdAt: session.createdAt.toISOString(),
+            expiresAt: session.expiresAt.toISOString(),
+          });
+        },
+        SESSION_TRANSACTION_OPTIONS,
+      );
+    } catch {
+      throw unavailable();
+    }
+
+    if (outcome === null) {
+      throw invalidCredentials();
+    }
+
+    // The transaction has successfully committed.
+    return outcome;
+  }
+}

@@ -113,9 +113,37 @@ TypeScript verification:
 
     npx tsc --noEmit
 
-Application E2E tests:
+Application E2E tests require an explicitly configured
+isolated PostgreSQL database:
 
     npm run test:e2e
+
+Actual PostgreSQL account integration tests:
+
+    npm run test:e2e:postgresql
+
+Both E2E commands require DATABASE_URL and
+ACCOUNT_TEST_DATABASE to identify the same isolated
+local PostgreSQL database.
+
+The database name must match:
+
+    cricket_account_test_<16 lowercase hexadecimal characters>
+
+Use localhost:5432 and the public schema. Apply the
+existing Prisma migrations before running either suite.
+
+The PostgreSQL account suite requires empty authentication
+tables before execution and creates synthetic records.
+Use a fresh isolated database for subsequent executions.
+
+Never use cricket_auction or another working database
+for these E2E commands. Missing or unsafe database
+configuration must cause the tests to fail.
+
+The two E2E commands discover separate test suites.
+Neither suite is included in the regular unit test command.
+
 
 Coverage:
 

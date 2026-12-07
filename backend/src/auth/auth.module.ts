@@ -32,6 +32,14 @@ import {
   AuthRateLimitGuard,
 } from './rate-limit/auth-rate-limit.guard.js';
 
+import {
+  PasswordHashService,
+} from './password/password-hash.service.js';
+
+import {
+  PasswordOperationQueueService,
+} from './password/password-operation-queue.service.js';
+
 @Module({
   imports: [
     ThrottlerModule.forRoot(createAuthRateLimitOptions()),
@@ -45,12 +53,15 @@ import {
     }),
   ],
   providers: [
+    PasswordOperationQueueService,
+    PasswordHashService,
     AuthRateLimitGuard,
     AccessTokenService,
     RefreshCookieService,
     AuthOriginGuard,
   ],
   exports: [
+    PasswordHashService,
     AuthRateLimitGuard,
     ThrottlerModule,
     AccessTokenService,

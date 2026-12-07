@@ -1,0 +1,446 @@
+import {
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+
+import {
+  PrismaService,
+} from '../../prisma.service.js';
+
+import {
+  RefreshTokenService,
+} from './refresh-token.service.js';
+
+import {
+  isCanonicalRefreshToken,
+  isCanonicalRefreshTokenHash,
+} from './refresh-token.policy.js';
+
+import {
+  isValidUserId,
+} from '../account/account-id.policy.js';
+
+import type {
+  LockedSessionSnapshot,
+} from './session-revalidation.policy.js';
+
+import type {
+  CreatedSessionCredentials,
+} from './session-creation.service.js';
+
+import {
+  configureSessionTransaction,
+  identifyRefreshToken,
+  lockSessionUser,
+  lockAuthSession,
+  SESSION_TRANSACTION_OPTIONS,
+} from './session-transaction.policy.js';
+
+import {
+  revalidateLockedSession,
+} from './session-revalidation.policy.js';
+
+import {
+  replaceLockedRefreshToken,
+} from './session-rotation-mutation.policy.js';
+
+import {
+  revokeLockedReplaySession,
+} from './session-replay-revocation.policy.js';
+
+type RotationOutcome =
+  | Readonly<{ kind: 'INVALID' }>
+  | Readonly<{ kind: 'DUPLICATE' }>
+  | Readonly<{ kind: 'REPLAY_REVOKED' }>
+  | Readonly<{
+      kind: 'ROTATED';
+      credentials: CreatedSessionCredentials;
+    }>;
+
+const INVALID = Object.freeze({
+  kind: 'INVALID',
+} as const);
+
+const DUPLICATE = Object.freeze({
+  kind: 'DUPLICATE',
+} as const);
+
+const REPLAY_REVOKED = Object.freeze({
+  kind: 'REPLAY_REVOKED',
+} as const);
+
+function invalidCredentials(): UnauthorizedException {
+  return new UnauthorizedException(
+    'Invalid authentication credentials.',
+  );
+}
+
+function duplicateRefresh(): ConflictException {
+  return new ConflictException(
+    'Refresh request already processed.',
+  );
+}
+
+function unavailable(): ServiceUnavailableException {
+  return new ServiceUnavailableException(
+    'Authentication temporarily unavailable. Please try again.',
+  );
+}
+
+function exactRecord(
+  value: unknown,
+  keys: readonly string[],
+): Record<string, unknown> {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
+    throw unavailable();
+  }
+
+  const ownKeys = Reflect.ownKeys(value);
+
+  if (
+    ownKeys.length !== keys.length ||
+    !keys.every((key) => ownKeys.includes(key))
+  ) {
+    throw unavailable();
+  }
+
+  const result: Record<string, unknown> =
+    Object.create(null);
+
+  for (const key of keys) {
+    const descriptor =
+      Object.getOwnPropertyDescriptor(value, key);
+
+    if (
+      !descriptor ||
+      !descriptor.enumerable ||
+      !('value' in descriptor)
+    ) {
+      throw unavailable();
+    }
+
+    result[key] = descriptor.value;
+  }
+
+  return result;
+}
+
+function canonicalTimestamp(value: unknown): number {
+  if (typeof value !== 'string') {
+    throw unavailable();
+  }
+
+  const timestamp = Date.parse(value);
+
+  if (
+    !Number.isSafeInteger(timestamp) ||
+    timestamp <= 0 ||
+    new Date(timestamp).toISOString() !== value
+  ) {
+    throw unavailable();
+  }
+
+  return timestamp;
+}
+
+function validateRotationOutcome(
+  value: unknown,
+  presentedToken: unknown,
+  session?: LockedSessionSnapshot,
+): RotationOutcome {
+  if (
+    value === null ||
+    typeof value !== 'object'
+  ) {
+    throw unavailable();
+  }
+
+  const kindDescriptor =
+    Object.getOwnPropertyDescriptor(value, 'kind');
+
+  if (
+    !kindDescriptor ||
+    !('value' in kindDescriptor)
+  ) {
+    throw unavailable();
+  }
+
+  const kind: unknown = kindDescriptor.value;
+
+  if (
+    kind === 'INVALID' ||
+    kind === 'DUPLICATE' ||
+    kind === 'REPLAY_REVOKED'
+  ) {
+    exactRecord(value, ['kind']);
+
+    if (session && kind !== 'INVALID') {
+      throw unavailable();
+    }
+
+    return kind === 'INVALID'
+      ? INVALID
+      : kind === 'DUPLICATE'
+        ? DUPLICATE
+        : REPLAY_REVOKED;
+  }
+
+  if (kind !== 'ROTATED') {
+    throw unavailable();
+  }
+
+  const outcome = exactRecord(
+    value,
+    ['kind', 'credentials'],
+  );
+
+  const credentials = exactRecord(
+    outcome.credentials,
+    [
+      'sessionId',
+      'userId',
+      'refreshToken',
+      'createdAt',
+      'expiresAt',
+    ],
+  );
+
+  const {
+    sessionId,
+    userId,
+    refreshToken,
+    createdAt,
+    expiresAt,
+  } = credentials;
+
+  if (
+    !isValidUserId(sessionId) ||
+    !isValidUserId(userId) ||
+    sessionId !== sessionId.toLowerCase() ||
+    userId !== userId.toLowerCase() ||
+    !isCanonicalRefreshToken(refreshToken) ||
+    refreshToken === presentedToken ||
+    typeof createdAt !== 'string' ||
+    typeof expiresAt !== 'string'
+  ) {
+    throw unavailable();
+  }
+
+  const createdAtMs = canonicalTimestamp(createdAt);
+  const expiresAtMs = canonicalTimestamp(expiresAt);
+
+  if (
+    expiresAtMs <= createdAtMs ||
+    (
+      session &&
+      (
+        sessionId !== session.sessionId ||
+        userId !== session.userId ||
+        createdAtMs !== session.createdAtMs ||
+        expiresAtMs !== session.expiresAtMs
+      )
+    )
+  ) {
+    throw unavailable();
+  }
+
+  return Object.freeze({
+    kind: 'ROTATED',
+    credentials: Object.freeze({
+      sessionId,
+      userId,
+      refreshToken,
+      createdAt,
+      expiresAt,
+    }),
+  });
+}
+
+@Injectable()
+export class SessionRotationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly refreshTokens: RefreshTokenService,
+  ) {}
+
+  /**
+   * Internal refresh-token workflow.
+   *
+   * All database mutations occur inside one transaction.
+   * Credentials are returned only after successful commit.
+   *
+   * Replay revocation must commit before authentication
+   * rejection is returned to the caller.
+   *
+   * This service does not issue access tokens, set cookies,
+   * grant permissions or modify auction participation.
+   *
+   * Never serialize returned credentials directly into
+   * an HTTP response.
+   */
+  async rotate(
+    presentedToken: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    let validToken: boolean;
+
+    try {
+      validToken = isCanonicalRefreshToken(
+        presentedToken,
+      );
+    } catch {
+      throw unavailable();
+    }
+
+    if (!validToken) {
+      throw invalidCredentials();
+    }
+
+    let outcome: RotationOutcome;
+
+    try {
+      const presentedHash =
+        this.refreshTokens.hashPresentedToken(
+          presentedToken,
+        );
+
+      if (
+        !isCanonicalRefreshTokenHash(presentedHash)
+      ) {
+        throw unavailable();
+      }
+
+      outcome = await this.prisma.$transaction(
+        async (tx): Promise<RotationOutcome> => {
+          await configureSessionTransaction(tx);
+
+          const identified =
+            await identifyRefreshToken(
+              tx,
+              presentedHash,
+            );
+
+          if (identified === null) {
+            return INVALID;
+          }
+
+          // Global lock order:
+          // User -> AuthSession -> candidate hash.
+          const userLocked = await lockSessionUser(
+            tx,
+            identified.userId,
+          );
+
+          if (!userLocked) {
+            return INVALID;
+          }
+
+          const sessionLocked =
+            await lockAuthSession(
+              tx,
+              identified.userId,
+              identified.sessionId,
+            );
+
+          if (!sessionLocked) {
+            return INVALID;
+          }
+
+          // Initial identification is provisional.
+          // Re-read token ownership after acquiring locks.
+          const checked =
+            await revalidateLockedSession(
+              tx,
+              identified.userId,
+              identified.sessionId,
+              presentedHash,
+              Date.now(),
+            );
+
+          switch (checked.kind) {
+            case 'INVALID':
+              return INVALID;
+
+            case 'DUPLICATE':
+              return DUPLICATE;
+
+            case 'CURRENT':
+              return validateRotationOutcome(
+                await replaceLockedRefreshToken(
+                  tx,
+                  this.refreshTokens,
+                  checked.session,
+                  presentedHash,
+                ),
+                presentedToken,
+                checked.session,
+              );
+
+            case 'REPLAY': {
+              const revoked =
+                await revokeLockedReplaySession(
+                  tx,
+                  checked.session,
+                  presentedHash,
+                );
+
+              switch (revoked.kind) {
+                case 'INVALID':
+                  return INVALID;
+
+                case 'DUPLICATE':
+                  return DUPLICATE;
+
+                case 'REVOKED':
+                  // Return an outcome rather than throwing.
+                  // Throwing here would roll back revocation.
+                  return REPLAY_REVOKED;
+
+                default:
+                  throw unavailable();
+              }
+            }
+
+            default:
+              throw unavailable();
+          }
+        },
+        SESSION_TRANSACTION_OPTIONS,
+      );
+
+      // Validate the committed result before mapping
+      // authentication outcomes outside this block.
+      outcome = validateRotationOutcome(
+        outcome,
+        presentedToken,
+      );
+    } catch {
+      // Includes cryptographic, database, lock,
+      // integrity, transaction and commit failures.
+      // Never expose underlying error details.
+      throw unavailable();
+    }
+
+    // Transaction successfully committed.
+    // Map authentication outcomes outside the transaction.
+    switch (outcome.kind) {
+      case 'ROTATED':
+        return outcome.credentials;
+
+      case 'INVALID':
+      case 'REPLAY_REVOKED':
+        throw invalidCredentials();
+
+      case 'DUPLICATE':
+        throw duplicateRefresh();
+
+      default:
+        throw unavailable();
+    }
+  }
+}
