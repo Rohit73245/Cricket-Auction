@@ -1,0 +1,109 @@
+import 'reflect-metadata';
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { describe, expect, it } from 'vitest';
+import { AuthModule } from '../auth.module.js';
+import { AccountModule } from '../account/account.module.js';
+import { SessionModule } from '../session/session.module.js';
+import { AuthWorkflowModule } from './auth-workflow.module.js';
+import {
+  RegistrationWorkflowService,
+} from './registration-workflow.service.js';
+
+import {
+  DummyPasswordVerificationService,
+} from './dummy-password-verification.service.js';
+
+import {
+  LoginWorkflowService,
+} from './login-workflow.service.js';
+
+describe('AuthWorkflowModule foundation', () => {
+  it('imports the existing authentication infrastructure', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AuthWorkflowModule,
+    );
+
+    expect(imports).toContain(AuthModule);
+  });
+
+  it('imports the existing account module', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AuthWorkflowModule,
+    );
+
+    expect(imports).toContain(AccountModule);
+  });
+
+  it('imports the existing session module', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AuthWorkflowModule,
+    );
+
+    expect(imports).toContain(SessionModule);
+  });
+
+  it('imports exactly the three approved modules', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AuthWorkflowModule,
+    );
+
+    expect(imports).toEqual([
+      AuthModule,
+      AccountModule,
+      SessionModule,
+    ]);
+  });
+
+  it('does not expose public controllers', () => {
+    const controllers = Reflect.getMetadata(
+      MODULE_METADATA.CONTROLLERS,
+      AuthWorkflowModule,
+    ) ?? [];
+
+    expect(controllers).toEqual([]);
+  });
+
+  it('registers exactly the approved workflow providers', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AuthWorkflowModule,
+    ) ?? [];
+
+    expect(providers).toEqual([
+      RegistrationWorkflowService,
+      DummyPasswordVerificationService,
+      LoginWorkflowService,
+    ]);
+  });
+
+  it('exports exactly the approved workflow providers', () => {
+    const exports = Reflect.getMetadata(
+      MODULE_METADATA.EXPORTS,
+      AuthWorkflowModule,
+    ) ?? [];
+
+    expect(exports).toEqual([
+      RegistrationWorkflowService,
+      LoginWorkflowService,
+    ]);
+  });
+
+  it('does not introduce a direct reverse module dependency', () => {
+    for (const existingModule of [
+      AuthModule,
+      AccountModule,
+      SessionModule,
+    ]) {
+      const imports = Reflect.getMetadata(
+        MODULE_METADATA.IMPORTS,
+        existingModule,
+      ) ?? [];
+
+      expect(imports).not.toContain(AuthWorkflowModule);
+    }
+  });
+});

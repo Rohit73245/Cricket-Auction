@@ -1,0 +1,266 @@
+import 'reflect-metadata';
+
+import { randomBytes } from 'node:crypto';
+
+import { Module } from '@nestjs/common';
+
+import {
+  Test,
+  type TestingModule,
+} from '@nestjs/testing';
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { AUTH_CONFIG } from '../../config/auth-config.module.js';
+import { parseAuthConfig } from '../../config/auth.config.js';
+import { PrismaService } from '../../prisma.service.js';
+
+import { AuthModule } from '../auth.module.js';
+import { AccountModule } from '../account/account.module.js';
+import { SessionModule } from '../session/session.module.js';
+
+import { PasswordHashService } from '../password/password-hash.service.js';
+import { AccessTokenService } from '../jwt/access-token.service.js';
+import { RefreshCookieService } from '../cookies/refresh-cookie.service.js';
+import { AuthOriginGuard } from '../http/auth-origin.guard.js';
+import { AuthRateLimitGuard } from '../rate-limit/auth-rate-limit.guard.js';
+
+import { AccountCreationService } from '../account/account-creation.service.js';
+import { AccountLookupService } from '../account/account-lookup.service.js';
+import { AccountUpdateService } from '../account/account-update.service.js';
+
+import { RefreshTokenService } from '../session/refresh-token.service.js';
+import { SessionCreationService } from '../session/session-creation.service.js';
+import { SessionLookupService } from '../session/session-lookup.service.js';
+import { SessionRotationService } from '../session/session-rotation.service.js';
+import { SessionRevocationService } from '../session/session-revocation.service.js';
+
+import { AuthWorkflowModule } from './auth-workflow.module.js';
+
+const TEST_AUTH_CONFIG = parseAuthConfig({
+  NODE_ENV: 'test',
+  FRONTEND_URL: 'http://localhost:4200',
+  AUTH_JWT_SECRET: randomBytes(64).toString('hex'),
+  AUTH_COOKIE_SECURE: 'false',
+});
+
+const AUTH_PROVIDERS = [
+  PasswordHashService,
+  AccessTokenService,
+  RefreshCookieService,
+  AuthOriginGuard,
+  AuthRateLimitGuard,
+] as const;
+
+const ACCOUNT_PROVIDERS = [
+  AccountCreationService,
+  AccountLookupService,
+  AccountUpdateService,
+] as const;
+
+const SESSION_PROVIDERS = [
+  RefreshTokenService,
+  SessionCreationService,
+  SessionLookupService,
+  SessionRotationService,
+  SessionRevocationService,
+] as const;
+
+const WORKFLOW_PROVIDERS = [
+  ...AUTH_PROVIDERS,
+  ...ACCOUNT_PROVIDERS,
+  ...SESSION_PROVIDERS,
+] as const;
+
+const WORKFLOW_PROBE = Symbol('WORKFLOW_PROBE');
+
+// Test-only replacement for the workflow module.
+// Uses the real module's import metadata, with a probe
+// provider to verify access to exported dependencies.
+
+@Module({
+  imports: Reflect.getMetadata(
+    'imports',
+    AuthWorkflowModule,
+  ),
+  providers: [
+    {
+      provide: WORKFLOW_PROBE,
+      inject: [...WORKFLOW_PROVIDERS],
+      useFactory: (...services: unknown[]) => services,
+    },
+  ],
+})
+class WorkflowProbeModule {}
+
+function createPrismaMock() {
+  const forbidden = () => {
+    throw new Error(
+      'Database operations are forbidden in workflow DI tests',
+    );
+  };
+
+  return {
+    $connect: vi.fn(forbidden),
+    $disconnect: vi.fn(forbidden),
+    $queryRaw: vi.fn(forbidden),
+    $executeRaw: vi.fn(forbidden),
+    $transaction: vi.fn(forbidden),
+  };
+}
+
+describe('AuthWorkflowModule runtime integration', () => {
+  let testingModule: TestingModule | undefined;
+
+  let prisma: ReturnType<typeof createPrismaMock>;
+
+  beforeEach(async () => {
+    prisma = createPrismaMock();
+
+    testingModule = await Test.createTestingModule({
+      imports: [
+        AuthWorkflowModule,
+        WorkflowProbeModule,
+      ],
+    })
+      .overrideProvider(AUTH_CONFIG)
+      .useValue(TEST_AUTH_CONFIG)
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .compile();
+  });
+
+  afterEach(async () => {
+    try {
+      await testingModule?.close();
+
+      for (const operation of Object.values(prisma)) {
+        expect(operation).not.toHaveBeenCalled();
+      }
+    } finally {
+      testingModule = undefined;
+    }
+  });
+
+  function context(): TestingModule {
+    if (!testingModule) {
+      throw new Error('Testing module not initialized');
+    }
+
+    return testingModule;
+  }
+
+  it('compiles the real workflow module', () => {
+    expect(
+      context().select(AuthWorkflowModule),
+    ).toBeDefined();
+  });
+
+  it('initializes and closes without database access', async () => {
+    await context().init();
+
+    expect(prisma.$connect).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('uses the overridden Prisma provider', () => {
+    expect(
+      context().get(PrismaService),
+    ).toBe(prisma);
+  });
+
+  it('uses the synthetic authentication configuration', () => {
+    expect(
+      context().get(AUTH_CONFIG),
+    ).toBe(TEST_AUTH_CONFIG);
+  });
+
+  it.each(AUTH_PROVIDERS)(
+    'resolves authentication provider %s',
+    (provider) => {
+      const instance = context()
+        .select(AuthModule)
+        .get(provider, { strict: true });
+
+      expect(instance).toBeInstanceOf(provider);
+    },
+  );
+
+  it.each(ACCOUNT_PROVIDERS)(
+    'resolves account provider %s',
+    (provider) => {
+      const instance = context()
+        .select(AccountModule)
+        .get(provider, { strict: true });
+
+      expect(instance).toBeInstanceOf(provider);
+    },
+  );
+
+  it.each(SESSION_PROVIDERS)(
+    'resolves session provider %s',
+    (provider) => {
+      const instance = context()
+        .select(SessionModule)
+        .get(provider, { strict: true });
+
+      expect(instance).toBeInstanceOf(provider);
+    },
+  );
+
+  it('injects all thirteen exported providers into a workflow consumer', () => {
+    const services = context()
+      .select(WorkflowProbeModule)
+      .get<unknown[]>(WORKFLOW_PROBE, { strict: true });
+
+    expect(services).toHaveLength(13);
+
+    WORKFLOW_PROVIDERS.forEach((provider, index) => {
+      expect(services[index]).toBeInstanceOf(provider);
+    });
+  });
+
+  it('shares the same provider instances with the workflow consumer', () => {
+    const services = context()
+      .select(WorkflowProbeModule)
+      .get<unknown[]>(WORKFLOW_PROBE, { strict: true });
+
+    const groups = [
+      {
+        module: AuthModule,
+        providers: AUTH_PROVIDERS,
+      },
+      {
+        module: AccountModule,
+        providers: ACCOUNT_PROVIDERS,
+      },
+      {
+        module: SessionModule,
+        providers: SESSION_PROVIDERS,
+      },
+    ];
+
+    let index = 0;
+
+    for (const group of groups) {
+      const moduleContext = context().select(group.module);
+
+      for (const provider of group.providers) {
+        expect(services[index]).toBe(
+          moduleContext.get(provider, { strict: true }),
+        );
+
+        index += 1;
+      }
+    }
+
+    expect(index).toBe(13);
+  });
+});
