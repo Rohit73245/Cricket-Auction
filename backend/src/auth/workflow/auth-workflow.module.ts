@@ -4,6 +4,10 @@ import { AccountModule } from '../account/account.module.js';
 import { SessionModule } from '../session/session.module.js';
 
 import {
+  AccountLoginRateLimitModule,
+} from '../rate-limit/account-login-rate-limit.module.js';
+
+import {
   RegistrationWorkflowService,
 } from './registration-workflow.service.js';
 
@@ -16,7 +20,12 @@ import {
 } from './login-workflow.service.js';
 
 @Module({
-  imports: [AuthModule, AccountModule, SessionModule],
+  imports: [
+    AuthModule,
+    AccountModule,
+    SessionModule,
+    AccountLoginRateLimitModule,
+  ],
   providers: [
     RegistrationWorkflowService,
     DummyPasswordVerificationService,

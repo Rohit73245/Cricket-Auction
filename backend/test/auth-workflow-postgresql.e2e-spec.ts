@@ -28,6 +28,10 @@ import {
   LoginWorkflowService,
 } from '../src/auth/workflow/login-workflow.service.js';
 
+import {
+  createAccountLoginThrottleKey,
+} from '../src/auth/rate-limit/account-login-rate-limit.policy.js';
+
 import { AUTH_CONFIG } from '../src/config/auth-config.module.js';
 import { parseAuthConfig } from '../src/config/auth.config.js';
 import { AccessTokenService } from '../src/auth/jwt/access-token.service.js';
@@ -58,6 +62,8 @@ function validateConnectionConfiguration(): void {
   if (
     typeof expectedOid !== 'string' ||
     !/^[1-9][0-9]*$/.test(expectedOid) ||
+    !Number.isSafeInteger(Number(expectedOid)) ||
+    Number(expectedOid) > 4294967295 ||
     expectedOid === '25368'
   ) {
     throw new Error('A valid isolated database OID is required.');
@@ -138,13 +144,17 @@ async function verifyEmptyAuthenticationTables(
     identities: bigint;
     tokens: bigint;
     history: bigint;
+    throttles: bigint;
+    attempts: bigint;
   }>>`
     SELECT
       (SELECT count(*) FROM public."User") AS users,
       (SELECT count(*) FROM public."AuthSession") AS sessions,
       (SELECT count(*) FROM public."AuthIdentity") AS identities,
       (SELECT count(*) FROM public."AuthToken") AS tokens,
-      (SELECT count(*) FROM public."AuthRefreshTokenHistory") AS history
+      (SELECT count(*) FROM public."AuthRefreshTokenHistory") AS history,
+      (SELECT count(*) FROM public."AuthLoginThrottle") AS throttles,
+      (SELECT count(*) FROM public."AuthLoginAttempt") AS attempts
   `;
 
   if (
@@ -216,6 +226,35 @@ async function sessionsFor(userId: string) {
   });
 }
 
+async function throttleFor(userId: string) {
+  requireVerifiedDatabase();
+
+  return prisma.authLoginThrottle.findUnique({
+    where: {
+      key: createAccountLoginThrottleKey(userId),
+    },
+  });
+}
+
+async function attemptsFor(userId: string) {
+  requireVerifiedDatabase();
+
+  return prisma.authLoginAttempt.findMany({
+    where: {
+      throttleKey: createAccountLoginThrottleKey(userId),
+    },
+    orderBy: { id: 'asc' },
+  });
+}
+
+async function expectNoReservations(userId: string) {
+  const attempts = await attemptsFor(userId);
+
+  expect(
+    attempts.filter(attempt => attempt.status === 'RESERVED'),
+  ).toEqual([]);
+}
+
 describe('Actual PostgreSQL authentication workflow', () => {
   beforeAll(async () => {
     validateConnectionConfiguration();
@@ -250,6 +289,10 @@ describe('Actual PostgreSQL authentication workflow', () => {
     accessTokens = moduleRef.get(AccessTokenService);
 
     databaseVerified = true;
+
+    console.log(
+      `PASS: Actual Prisma identity verified: ${expectedDatabase}|public|${expectedOid}`,
+    );
   }, 30000);
 
   afterEach(() => {
@@ -340,6 +383,9 @@ describe('Actual PostgreSQL authentication workflow', () => {
     const { account } = await createAccount();
 
     expect(await sessionsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toBeNull();
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('rejects duplicate normalized usernames', async () => {
@@ -386,6 +432,11 @@ describe('Actual PostgreSQL authentication workflow', () => {
     expect(result.userId).toBe(account.id);
     expect(result.tokenType).toBe('Bearer');
     expect(await sessionsFor(account.id)).toHaveLength(1);
+
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('authenticates using the registered email', async () => {
@@ -395,6 +446,11 @@ describe('Actual PostgreSQL authentication workflow', () => {
 
     expect(result.userId).toBe(account.id);
     expect(await sessionsFor(account.id)).toHaveLength(1);
+
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('rejects incorrect passwords without creating sessions', async () => {
@@ -408,10 +464,46 @@ describe('Actual PostgreSQL authentication workflow', () => {
     });
 
     expect(await sessionsFor(account.id)).toEqual([]);
+
+    const throttle = await throttleFor(account.id);
+    const attempts = await attemptsFor(account.id);
+
+    expect(throttle).toMatchObject({
+      sequence: 1n,
+    });
+
+    expect(attempts).toHaveLength(1);
+
+    const failure = attempts[0];
+
+    expect(failure).toMatchObject({
+      throttleKey: createAccountLoginThrottleKey(account.id),
+      status: 'FAILED',
+      failureSequence: 1n,
+      failedAt: expect.any(Date),
+    });
+
+    expect(failure.failedAt!.getTime()).toBeGreaterThanOrEqual(
+      failure.createdAt.getTime(),
+    );
+
+    expect(failure.failedAt!.getTime()).toBeLessThan(
+      failure.createdAt.getTime() + 60000,
+    );
+
+    expect(
+      failure.expiresAt.getTime() - failure.failedAt!.getTime(),
+    ).toBe(15 * 60 * 1000);
   });
 
   it('rejects unknown accounts without creating sessions', async () => {
     const countBefore = await prisma.authSession.count();
+
+    const throttleCountBefore =
+      await prisma.authLoginThrottle.count();
+
+    const attemptCountBefore =
+      await prisma.authLoginAttempt.count();
 
     await expect(
       login(registration().email),
@@ -421,6 +513,14 @@ describe('Actual PostgreSQL authentication workflow', () => {
     });
 
     expect(await prisma.authSession.count()).toBe(countBefore);
+
+    expect(await prisma.authLoginThrottle.count()).toBe(
+      throttleCountBefore,
+    );
+
+    expect(await prisma.authLoginAttempt.count()).toBe(
+      attemptCountBefore,
+    );
   });
 
   it('persists the committed session returned by login', async () => {
@@ -436,6 +536,8 @@ describe('Actual PostgreSQL authentication workflow', () => {
     expect(row.revokedAt).toBeNull();
     expect(row.createdAt.toISOString()).toBe(result.sessionCreatedAt);
     expect(row.expiresAt.toISOString()).toBe(result.sessionExpiresAt);
+
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('stores only the refresh token hash in the session', async () => {
@@ -468,6 +570,11 @@ describe('Actual PostgreSQL authentication workflow', () => {
 
     expect(rows).toHaveLength(2);
     expect(rows.every(row => row.revokedAt === null)).toBe(true);
+
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('issues a valid JWT bound to the persisted account and session', async () => {
@@ -504,6 +611,22 @@ describe('Actual PostgreSQL authentication workflow', () => {
 
     expect(await sessionsFor(second.account.id)).toEqual([]);
 
+    const failuresBefore =
+      await attemptsFor(second.account.id);
+
+    expect(failuresBefore).toHaveLength(1);
+    expect(failuresBefore[0]).toMatchObject({
+      status: 'FAILED',
+      failureSequence: 1n,
+    });
+
+    const throttleBefore =
+      await throttleFor(second.account.id);
+
+    expect(throttleBefore).toMatchObject({
+      sequence: 1n,
+    });
+
     const result = await login(
       second.input.username,
       other.password,
@@ -511,6 +634,17 @@ describe('Actual PostgreSQL authentication workflow', () => {
 
     expect(result.userId).toBe(second.account.id);
     expect(await sessionsFor(first.account.id)).toEqual([]);
+
+    expect(await attemptsFor(second.account.id)).toEqual(
+      failuresBefore,
+    );
+
+    expect(await throttleFor(second.account.id)).toEqual(
+      throttleBefore,
+    );
+
+    expect(await throttleFor(first.account.id)).toBeNull();
+    expect(await attemptsFor(first.account.id)).toEqual([]);
   });
 
   it('allows only one concurrent duplicate registration', async () => {
@@ -559,6 +693,11 @@ describe('Actual PostgreSQL authentication workflow', () => {
     ).size).toBe(2);
 
     expect(await sessionsFor(account.id)).toHaveLength(2);
+
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
+    expect(await attemptsFor(account.id)).toEqual([]);
   });
 
   it('compensates JWT issuance failure by revoking only the new session', async () => {
@@ -597,6 +736,12 @@ describe('Actual PostgreSQL authentication workflow', () => {
 
     expect(compensated).toBeDefined();
     expect(compensated!.revokedAt).toBeInstanceOf(Date);
+
+    await expectNoReservations(account.id);
+    expect(await attemptsFor(account.id)).toEqual([]);
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
   });
 
   it('allows successful login after compensated failure', async () => {
@@ -631,5 +776,350 @@ describe('Actual PostgreSQL authentication workflow', () => {
     expect(rows.find(
       row => row.id === failedRows[0].id,
     )?.revokedAt).toBeInstanceOf(Date);
+
+    await expectNoReservations(account.id);
+    expect(await attemptsFor(account.id)).toEqual([]);
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
   });
+
+  const securityInvalidCredentials = {
+    status: 401,
+    message: 'Invalid authentication credentials.',
+  };
+
+  const securityUnavailable = {
+    status: 503,
+    message: 'Authentication temporarily unavailable. Please try again.',
+  };
+
+  const incorrectSecurityPassword =
+    ' IncorrectSyntheticSecurityPassword456! ';
+
+  async function recordWorkflowFailures(
+    identifier: string,
+    count: number,
+  ): Promise<void> {
+    requireVerifiedDatabase();
+
+    for (let index = 0; index < count; index++) {
+      await expect(
+        login(identifier, incorrectSecurityPassword),
+      ).rejects.toMatchObject(securityInvalidCredentials);
+    }
+  }
+
+  async function expectRecordedFailureBudget(
+    userId: string,
+    count: number,
+  ) {
+    requireVerifiedDatabase();
+
+    const throttle = await throttleFor(userId);
+    const attempts = await attemptsFor(userId);
+
+    expect(throttle).toMatchObject({
+      sequence: BigInt(count),
+    });
+
+    expect(attempts).toHaveLength(count);
+
+    expect(
+      attempts.every(attempt =>
+        attempt.status === 'FAILED' &&
+        attempt.failedAt instanceof Date &&
+        attempt.failureSequence !== null,
+      ),
+    ).toBe(true);
+
+    const sequences = attempts
+      .map(attempt => attempt.failureSequence!)
+      .sort((first, second) =>
+        first < second ? -1 : first > second ? 1 : 0,
+      );
+
+    expect(sequences).toEqual(
+      Array.from(
+        { length: count },
+        (_, index) => BigInt(index + 1),
+      ),
+    );
+
+    await expectNoReservations(userId);
+
+    return { throttle, attempts };
+  }
+
+  it('blocks correct credentials after ten recorded workflow failures', async () => {
+    const { input, account } = await createAccount();
+
+    await recordWorkflowFailures(input.username, 10);
+
+    const before = await expectRecordedFailureBudget(
+      account.id,
+      10,
+    );
+
+    const issue = vi.spyOn(accessTokens, 'issue');
+
+    await expect(
+      login(input.username),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    expect(issue).not.toHaveBeenCalled();
+    expect(await sessionsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toEqual(
+      before.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+  }, 30000);
+
+  it('shares the account failure budget between normalized username and email aliases', async () => {
+    const { input, account } = await createAccount();
+
+    await recordWorkflowFailures(
+      ' ' + input.username.toUpperCase() + ' ',
+      5,
+    );
+
+    await recordWorkflowFailures(
+      input.email.toUpperCase(),
+      5,
+    );
+
+    const before = await expectRecordedFailureBudget(
+      account.id,
+      10,
+    );
+
+    await expect(
+      login(input.username),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    await expect(
+      login(input.email),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    expect(await sessionsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toEqual(
+      before.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+  }, 30000);
+
+  it('does not perform real password verification for a blocked account', async () => {
+    const { input, account } = await createAccount();
+
+    await recordWorkflowFailures(input.username, 10);
+
+    const before = await expectRecordedFailureBudget(
+      account.id,
+      10,
+    );
+
+    const verify = vi.spyOn(passwords, 'verifyPassword');
+    const issue = vi.spyOn(accessTokens, 'issue');
+
+    await expect(
+      login(input.username),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    await expect(
+      login(input.email, incorrectSecurityPassword),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    expect(verify).not.toHaveBeenCalled();
+    expect(issue).not.toHaveBeenCalled();
+
+    expect(await sessionsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toEqual(
+      before.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+  }, 30000);
+
+  it('does not block an independent account when another account reaches its limit', async () => {
+    const first = await createAccount();
+    const second = await createAccount();
+
+    await recordWorkflowFailures(first.input.username, 10);
+
+    const blockedBefore = await expectRecordedFailureBudget(
+      first.account.id,
+      10,
+    );
+
+    expect(await throttleFor(second.account.id)).toBeNull();
+
+    await expect(
+      login(first.input.email),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    const result = await login(second.input.username);
+
+    expect(result.userId).toBe(second.account.id);
+
+    expect(await sessionsFor(first.account.id)).toEqual([]);
+
+    expect(await sessionsFor(second.account.id)).toHaveLength(1);
+
+    expect(await attemptsFor(second.account.id)).toEqual([]);
+
+    expect(await throttleFor(second.account.id)).toMatchObject({
+      sequence: 0n,
+    });
+
+    expect(await throttleFor(first.account.id)).toEqual(
+      blockedBefore.throttle,
+    );
+
+    expect(await attemptsFor(first.account.id)).toEqual(
+      blockedBefore.attempts,
+    );
+  }, 30000);
+
+  it('releases the reservation after password verification infrastructure failure', async () => {
+    const { input, account } = await createAccount();
+
+    const verify = vi.spyOn(passwords, 'verifyPassword')
+      .mockRejectedValueOnce(
+        new Error('Synthetic password verification failure'),
+      );
+
+    const issue = vi.spyOn(accessTokens, 'issue');
+
+    await expect(
+      login(input.username),
+    ).rejects.toMatchObject(securityUnavailable);
+
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(issue).not.toHaveBeenCalled();
+
+    expect(await sessionsFor(account.id)).toEqual([]);
+    expect(await attemptsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toMatchObject({
+      sequence: 0n,
+    });
+
+    verify.mockRestore();
+
+    const result = await login(input.email);
+
+    expect(result.userId).toBe(account.id);
+    expect(await sessionsFor(account.id)).toHaveLength(1);
+    expect(await attemptsFor(account.id)).toEqual([]);
+  }, 30000);
+
+  it('preserves recorded failures when password verification infrastructure fails', async () => {
+    const { input, account } = await createAccount();
+
+    await recordWorkflowFailures(input.username, 2);
+
+    const before = await expectRecordedFailureBudget(
+      account.id,
+      2,
+    );
+
+    const verify = vi.spyOn(passwords, 'verifyPassword')
+      .mockRejectedValueOnce(
+        new Error('Synthetic password verification failure'),
+      );
+
+    const issue = vi.spyOn(accessTokens, 'issue');
+
+    await expect(
+      login(input.email),
+    ).rejects.toMatchObject(securityUnavailable);
+
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(issue).not.toHaveBeenCalled();
+
+    expect(await sessionsFor(account.id)).toEqual([]);
+
+    expect(await throttleFor(account.id)).toEqual(
+      before.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+
+    await expectNoReservations(account.id);
+
+    verify.mockRestore();
+
+    const result = await login(input.username);
+
+    expect(result.userId).toBe(account.id);
+
+    expect(await sessionsFor(account.id)).toHaveLength(1);
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+  }, 30000);
+
+  it('retains the failure budget across successful authentication and blocks at the remaining limit', async () => {
+    const { input, account } = await createAccount();
+
+    await recordWorkflowFailures(input.username, 9);
+
+    const before = await expectRecordedFailureBudget(
+      account.id,
+      9,
+    );
+
+    const successful = await login(input.email);
+
+    expect(successful.userId).toBe(account.id);
+
+    expect(await sessionsFor(account.id)).toHaveLength(1);
+
+    expect(await throttleFor(account.id)).toEqual(
+      before.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      before.attempts,
+    );
+
+    await recordWorkflowFailures(input.email, 1);
+
+    const fullBudget = await expectRecordedFailureBudget(
+      account.id,
+      10,
+    );
+
+    await expect(
+      login(input.username),
+    ).rejects.toMatchObject(securityInvalidCredentials);
+
+    const sessions = await sessionsFor(account.id);
+
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].id).toBe(successful.sessionId);
+    expect(sessions[0].revokedAt).toBeNull();
+
+    expect(await throttleFor(account.id)).toEqual(
+      fullBudget.throttle,
+    );
+
+    expect(await attemptsFor(account.id)).toEqual(
+      fullBudget.attempts,
+    );
+  }, 30000);
 });

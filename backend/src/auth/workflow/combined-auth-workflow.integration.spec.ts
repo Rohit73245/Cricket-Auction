@@ -242,16 +242,123 @@ function createDatabaseMock() {
     };
   });
 
-  const tx = {
-    $executeRaw: vi.fn(async () => 0),
+  type Attempt = {
+    id: string;
+    throttleKey: string;
+    status: 'RESERVED' | 'FAILED';
+    createdAt: Date;
+    expiresAt: Date;
+    failedAt: Date | null;
+    failureSequence: bigint | null;
+  };
 
+  const attempts = new Map<string, Attempt>();
+  const parents = new Map<string, bigint>();
+
+  function matches(
+    attempt: Attempt,
+    where: Prisma.AuthLoginAttemptWhereInput,
+  ): boolean {
+    for (const [key, expected] of Object.entries(where)) {
+      const actual = attempt[key as keyof Attempt];
+
+      if (!(key in attempt)) {
+        throw new Error('Unexpected synthetic attempt filter');
+      }
+
+      if (expected instanceof Date) {
+        if (
+          !(actual instanceof Date) ||
+          actual.getTime() !== expected.getTime()
+        ) {
+          return false;
+        }
+      } else if (
+        expected !== null &&
+        typeof expected === 'object'
+      ) {
+        if (!(actual instanceof Date)) {
+          throw new Error('Unexpected synthetic filter type');
+        }
+
+        for (const [operator, value] of Object.entries(expected)) {
+          if (!(value instanceof Date)) {
+            throw new Error('Unexpected synthetic filter value');
+          }
+
+          if (operator === 'lte') {
+            if (actual.getTime() > value.getTime()) return false;
+          } else if (operator === 'gt') {
+            if (actual.getTime() <= value.getTime()) return false;
+          } else {
+            throw new Error('Unexpected synthetic filter operator');
+          }
+        }
+      } else if (actual !== expected) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  const tx = {
+    $executeRaw: vi.fn(async (
+      sql: TemplateStringsArray,
+      ...parameters: unknown[]
+    ) => {
+      const text = Array.from(sql).join('?');
+
+      if (text.includes('SET LOCAL lock_timeout')) {
+        return 0;
+      }
+
+      if (text.includes('INSERT INTO "AuthLoginThrottle"')) {
+        const key = parameters[0];
+
+        if (typeof key !== 'string') {
+          throw new Error('Invalid synthetic throttle key');
+        }
+
+        if (parents.has(key)) return 0;
+
+        parents.set(key, 0n);
+        return 1;
+      }
+
+      throw new Error('Unexpected synthetic SQL execution');
+    }),
     $queryRaw: vi.fn(async (
       sql: TemplateStringsArray,
       ...parameters: unknown[]
     ) => {
       const text = Array.from(sql).join('?');
 
-      if (text.includes('FOR UPDATE')) {
+      if (
+        text.includes('FROM "AuthLoginThrottle"') &&
+        text.includes('FOR UPDATE')
+      ) {
+        const key = parameters[0];
+
+        if (typeof key !== 'string') {
+          throw new Error('Invalid synthetic throttle lock');
+        }
+
+        const sequence = parents.get(key);
+
+        return sequence === undefined
+          ? []
+          : [{ key, sequence }];
+      }
+
+      if (text.includes('clock_timestamp()')) {
+        return [{ epochMs: BigInt(Date.now()) }];
+      }
+
+      if (
+        text.includes('FROM "User"') &&
+        text.includes('FOR UPDATE')
+      ) {
         const id = parameters[0];
 
         return typeof id === 'string' && accounts.has(id)
@@ -265,7 +372,6 @@ function createDatabaseMock() {
 
       throw new Error('Unexpected synthetic SQL');
     }),
-
     user: {
       findUnique: vi.fn(async (input: {
         where: { id: string };
@@ -299,6 +405,97 @@ function createDatabaseMock() {
     authRefreshTokenHistory: {
       findUnique: vi.fn(async () => null),
     },
+
+    authLoginAttempt: {
+      create: vi.fn(async (input: {
+        data: Omit<Attempt, 'id'>;
+      }) => {
+        const attempt: Attempt = {
+          id: randomUUID(),
+          ...input.data,
+        };
+
+        if (!parents.has(attempt.throttleKey)) {
+          throw new Error('Missing synthetic throttle parent');
+        }
+
+        attempts.set(attempt.id, attempt);
+        return { ...attempt };
+      }),
+
+      findFirst: vi.fn(async (input: {
+        where: Prisma.AuthLoginAttemptWhereInput;
+      }) => {
+        const attempt = [...attempts.values()].find(
+          row => matches(row, input.where),
+        );
+
+        return attempt ? { ...attempt } : null;
+      }),
+
+      count: vi.fn(async (input: {
+        where: Prisma.AuthLoginAttemptWhereInput;
+      }) => [...attempts.values()].filter(
+        row => matches(row, input.where),
+      ).length),
+
+      deleteMany: vi.fn(async (input: {
+        where: Prisma.AuthLoginAttemptWhereInput;
+      }) => {
+        let count = 0;
+
+        for (const [id, attempt] of attempts) {
+          if (matches(attempt, input.where)) {
+            attempts.delete(id);
+            count += 1;
+          }
+        }
+
+        return { count };
+      }),
+
+      updateMany: vi.fn(async (input: {
+        where: Prisma.AuthLoginAttemptWhereInput;
+        data: Partial<Attempt>;
+      }) => {
+        let count = 0;
+
+        for (const [id, attempt] of attempts) {
+          if (matches(attempt, input.where)) {
+            attempts.set(id, {
+              ...attempt,
+              ...input.data,
+            });
+
+            count += 1;
+          }
+        }
+
+        return { count };
+      }),
+    },
+
+    authLoginThrottle: {
+      updateMany: vi.fn(async (input: {
+        where: { key: string; sequence?: bigint };
+        data: { sequence: bigint; updatedAt?: Date };
+      }) => {
+        const current = parents.get(input.where.key);
+
+        if (
+          current === undefined ||
+          (
+            input.where.sequence !== undefined &&
+            current !== input.where.sequence
+          )
+        ) {
+          return { count: 0 };
+        }
+
+        parents.set(input.where.key, input.data.sequence);
+        return { count: 1 };
+      }),
+    },
   };
 
   const prisma = {
@@ -321,11 +518,23 @@ function createDatabaseMock() {
       // In-memory rollback simulation for sequential tests.
       // This does not model PostgreSQL locking or concurrency.
       const previousSessions = new Map(sessions);
+      const previousAttempts = structuredClone(attempts);
+      const previousParents = structuredClone(parents);
 
       try {
         return await callback(tx);
       } catch (error) {
         sessions.clear();
+        attempts.clear();
+        parents.clear();
+
+        for (const [id, attempt] of previousAttempts) {
+          attempts.set(id, attempt);
+        }
+
+        for (const [key, sequence] of previousParents) {
+          parents.set(key, sequence);
+        }
 
         for (const [id, session] of previousSessions) {
           sessions.set(id, session);
@@ -341,6 +550,8 @@ function createDatabaseMock() {
     tx,
     accounts,
     sessions,
+    attempts,
+    parents,
     forbidden,
     createAccount,
     lookupAccount,
@@ -457,6 +668,9 @@ describe('Combined internal authentication workflow integration', () => {
 
     expect(result.userId).toBe(account.id);
     expect(database.sessions.size).toBe(1);
+    expect(database.attempts.size).toBe(0);
+    expect([...database.parents.values()]).toEqual([0n]);
+    expect(database.prisma.$transaction).toHaveBeenCalledTimes(2);
   }, 15000);
 
   it('authenticates the same registered account through both aliases', async () => {
@@ -488,6 +702,8 @@ describe('Combined internal authentication workflow integration', () => {
     expect(database.accounts.size).toBe(1);
     expect(database.sessions.size).toBe(0);
     expect(database.prisma.$transaction).not.toHaveBeenCalled();
+    expect(database.attempts.size).toBe(0);
+    expect(database.parents.size).toBe(0);
     expect(issue).not.toHaveBeenCalled();
     expect(account).not.toHaveProperty('accessToken');
     expect(account).not.toHaveProperty('refreshToken');
@@ -504,7 +720,10 @@ describe('Combined internal authentication workflow integration', () => {
     });
 
     expect(database.sessions.size).toBe(0);
-    expect(database.prisma.$transaction).not.toHaveBeenCalled();
+    expect(database.prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(database.attempts.size).toBe(1);
+    expect([...database.attempts.values()][0].status).toBe('FAILED');
+    expect([...database.parents.values()]).toEqual([1n]);
   }, 15000);
 
   it('preserves the exact password across registration and login', async () => {
@@ -702,26 +921,58 @@ describe('Combined internal authentication workflow integration', () => {
 
   it('preserves an account when login persistence fails and permits a later login', async () => {
     const account = await register();
-
-    database.prisma.$transaction.mockRejectedValueOnce(
-      new Error('Confidential synthetic transaction failure'),
+    const originalAccount = structuredClone(
+      database.accounts.get(account.id)!,
     );
 
+    const verify = vi.spyOn(passwords(), 'verifyPassword');
     const issue = vi.spyOn(tokens(), 'issue');
+
+    let sessionPersistenceReached = false;
+    let attemptsAtPersistence: number | undefined;
+    let parentSequencesAtPersistence: bigint[] | undefined;
+
+    database.createSession.mockImplementationOnce(async () => {
+      sessionPersistenceReached = true;
+
+      // The successful reservation has already been consumed
+      // inside the session transaction, but not yet committed.
+      attemptsAtPersistence = database.attempts.size;
+      parentSequencesAtPersistence = [...database.parents.values()];
+
+      throw new Error('Confidential synthetic session persistence failure');
+    });
 
     await expect(login()).rejects.toMatchObject({
       status: 503,
       message: UNAVAILABLE,
     });
 
+    expect(sessionPersistenceReached).toBe(true);
+    expect(attemptsAtPersistence).toBe(0);
+    expect(parentSequencesAtPersistence).toEqual([0n]);
+    expect(verify).toHaveBeenCalledOnce();
+    expect(database.createSession).toHaveBeenCalledOnce();
+    expect(database.prisma.$transaction).toHaveBeenCalledTimes(3);
+
     expect(issue).not.toHaveBeenCalled();
     expect(database.accounts.size).toBe(1);
+    expect(database.accounts.get(account.id)).toEqual(originalAccount);
     expect(database.sessions.size).toBe(0);
+    expect(database.attempts.size).toBe(0);
+    expect(database.parents.size).toBe(1);
+    expect([...database.parents.values()]).toEqual([0n]);
 
     const result = await login();
 
     expect(result.userId).toBe(account.id);
     expect(database.sessions.size).toBe(1);
+    expect(database.accounts.get(account.id)).toEqual(originalAccount);
+    expect(database.createSession).toHaveBeenCalledTimes(2);
+    expect(database.prisma.$transaction).toHaveBeenCalledTimes(5);
+    expect(database.attempts.size).toBe(0);
+    expect([...database.parents.values()]).toEqual([0n]);
+    expect(issue).toHaveBeenCalledOnce();
   }, 15000);
 
   it('does not change email verification state during internal login', async () => {

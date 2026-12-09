@@ -1,5 +1,22 @@
 import 'reflect-metadata';
 
+import {
+  AccountLoginRateLimitModule,
+} from '../rate-limit/account-login-rate-limit.module.js';
+
+import {
+  AccountLoginReservationService,
+} from '../rate-limit/account-login-reservation.service.js';
+
+import {
+  AccountLoginFailureService,
+} from '../rate-limit/account-login-failure.service.js';
+
+import {
+  AccountLoginReleaseService,
+} from '../rate-limit/account-login-release.service.js';
+
+
 import { randomBytes } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -222,6 +239,31 @@ describe('Registration workflow runtime integration', () => {
     expect(context().select(AuthWorkflowModule)).toBeDefined();
     expect(context().get(PrismaService)).toBe(prisma);
     expect(context().get(AUTH_CONFIG)).toBe(TEST_CONFIG);
+
+    const limiterModule = context().select(
+      AccountLoginRateLimitModule,
+    );
+
+    expect(
+      limiterModule.get(
+        AccountLoginReservationService,
+        { strict: true },
+      ),
+    ).toBeInstanceOf(AccountLoginReservationService);
+
+    expect(
+      limiterModule.get(
+        AccountLoginFailureService,
+        { strict: true },
+      ),
+    ).toBeInstanceOf(AccountLoginFailureService);
+
+    expect(
+      limiterModule.get(
+        AccountLoginReleaseService,
+        { strict: true },
+      ),
+    ).toBeInstanceOf(AccountLoginReleaseService);
   });
 
   it('resolves the real registration workflow provider', () => {
@@ -437,6 +479,39 @@ describe('Registration workflow runtime integration', () => {
       'createForVerifiedPassword',
     );
 
+    const reservationSessionSpy = vi.spyOn(
+      sessions,
+      'createForVerifiedPasswordWithReservation',
+    );
+
+    const limiterModule = context().select(
+      AccountLoginRateLimitModule,
+    );
+
+    const reserveSpy = vi.spyOn(
+      limiterModule.get(
+        AccountLoginReservationService,
+        { strict: true },
+      ),
+      'reserve',
+    );
+
+    const failureSpy = vi.spyOn(
+      limiterModule.get(
+        AccountLoginFailureService,
+        { strict: true },
+      ),
+      'recordFailure',
+    );
+
+    const releaseSpy = vi.spyOn(
+      limiterModule.get(
+        AccountLoginReleaseService,
+        { strict: true },
+      ),
+      'releaseReservation',
+    );
+
     const accessSpy = vi.spyOn(accessTokens, 'issue');
 
     expect(
@@ -448,6 +523,10 @@ describe('Registration workflow runtime integration', () => {
     const result = await workflow().register(INPUT);
 
     expect(sessionSpy).not.toHaveBeenCalled();
+    expect(reservationSessionSpy).not.toHaveBeenCalled();
+    expect(reserveSpy).not.toHaveBeenCalled();
+    expect(failureSpy).not.toHaveBeenCalled();
+    expect(releaseSpy).not.toHaveBeenCalled();
     expect(accessSpy).not.toHaveBeenCalled();
     expect(prisma.authSession.create).not.toHaveBeenCalled();
     expect(prisma.authToken.create).not.toHaveBeenCalled();

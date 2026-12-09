@@ -1,4 +1,16 @@
 import {
+  AccountLoginReservationService,
+} from '../rate-limit/account-login-reservation.service.js';
+
+import {
+  AccountLoginFailureService,
+} from '../rate-limit/account-login-failure.service.js';
+
+import {
+  AccountLoginReleaseService,
+} from '../rate-limit/account-login-release.service.js';
+
+import {
   BadRequestException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -121,7 +133,7 @@ describe('LoginWorkflowService', () => {
     vi.fn<DummyPasswordVerificationService['verify']>();
 
   const create =
-    vi.fn<SessionCreationService['createForVerifiedPassword']>();
+    vi.fn<SessionCreationService['createForVerifiedPasswordWithReservation']>();
 
   const revoke =
     vi.fn<SessionRevocationService['revokeSession']>();
@@ -148,6 +160,24 @@ describe('LoginWorkflowService', () => {
     expectNoSession();
   }
 
+  const RESERVATION_ID =
+    '12345678-1234-4123-8123-123456789abc';
+
+  const OTHER_RESERVATION_ID =
+    '87654321-4321-4321-8321-cba987654321';
+
+  const reserve = vi.fn<
+    AccountLoginReservationService['reserve']
+  >();
+
+  const recordFailure = vi.fn<
+    AccountLoginFailureService['recordFailure']
+  >();
+
+  const releaseReservation = vi.fn<
+    AccountLoginReleaseService['releaseReservation']
+  >();
+
   beforeEach(() => {
     vi.resetAllMocks();
 
@@ -157,6 +187,40 @@ describe('LoginWorkflowService', () => {
     create.mockResolvedValue(SESSION);
     revoke.mockResolvedValue({ kind: 'REVOKED' });
     issue.mockResolvedValue(ISSUED);
+
+    let reservationCount = 0;
+
+    reserve.mockImplementation(async userId => {
+      reservationCount += 1;
+
+      if (typeof userId !== 'string') {
+        throw new Error('Invalid synthetic account identity');
+      }
+
+      const reservationId =
+        reservationCount === 1
+          ? RESERVATION_ID
+          : reservationCount === 2
+            ? OTHER_RESERVATION_ID
+            : `12345678-1234-4123-8123-${reservationCount
+                .toString(16).padStart(12, '0')}`;
+
+      return {
+        status: 'RESERVED',
+        reservationId,
+        userId: userId.toLowerCase(),
+        createdAt: '2026-01-01T00:00:00.000Z',
+        expiresAt: '2026-01-01T00:01:00.000Z',
+      };
+    });
+
+    recordFailure.mockResolvedValue({
+      status: 'RECORDED',
+    });
+
+    releaseReservation.mockResolvedValue({
+      status: 'RELEASED',
+    });
 
     service = new LoginWorkflowService(
       {
@@ -171,7 +235,7 @@ describe('LoginWorkflowService', () => {
         verify: dummy,
       } as unknown as DummyPasswordVerificationService,
       {
-        createForVerifiedPassword: create,
+        createForVerifiedPasswordWithReservation: create,
       } as unknown as SessionCreationService,
       {
         revokeSession: revoke,
@@ -180,6 +244,15 @@ describe('LoginWorkflowService', () => {
       {
         issue,
       } as unknown as AccessTokenService,
+      {
+        reserve,
+      } as unknown as AccountLoginReservationService,
+      {
+        recordFailure,
+      } as unknown as AccountLoginFailureService,
+      {
+        releaseReservation,
+      } as unknown as AccountLoginReleaseService,
     );
   });
 
@@ -224,7 +297,7 @@ describe('LoginWorkflowService', () => {
     it('passes the exact verified hash into session creation', async () => {
       await service.login(INPUT);
 
-      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH);
+      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH, RESERVATION_ID);
     });
 
     it('issues the access token for the committed session identity', async () => {
@@ -503,7 +576,7 @@ describe('LoginWorkflowService', () => {
       expect(error).toBeInstanceOf(UnauthorizedException);
       expect((error as Error).message).toBe(INVALID_CREDENTIALS);
 
-      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH);
+      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH, RESERVATION_ID);
       expect(issue).not.toHaveBeenCalled();
       expect(revoke).not.toHaveBeenCalled();
     });
@@ -651,9 +724,9 @@ describe('LoginWorkflowService', () => {
 
       const pending = service.login(INPUT);
 
-      await Promise.resolve();
-
-      expect(verify).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(verify).toHaveBeenCalledTimes(1);
+      }, { timeout: 1000, interval: 5 });
       expectNoSession();
 
       gate.resolve(true);
@@ -699,10 +772,9 @@ describe('LoginWorkflowService', () => {
 
       const pending = service.login(INPUT);
 
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(create).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(create).toHaveBeenCalledTimes(1);
+      }, { timeout: 1000, interval: 5 });
       expect(issue).not.toHaveBeenCalled();
 
       gate.resolve(SESSION);
@@ -722,11 +794,9 @@ describe('LoginWorkflowService', () => {
         return result;
       });
 
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(issue).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(issue).toHaveBeenCalledTimes(1);
+      }, { timeout: 1000, interval: 5 });
       expect(settled).toBe(false);
 
       gate.resolve(ISSUED);
@@ -795,9 +865,9 @@ describe('LoginWorkflowService', () => {
 
       const pending = service.login(INPUT);
 
-      await Promise.resolve();
-
-      expect(verify).toHaveBeenCalledExactlyOnceWith(INPUT.password, HASH);
+      await vi.waitFor(() => {
+        expect(verify).toHaveBeenCalledExactlyOnceWith(INPUT.password, HASH);
+      }, { timeout: 1000, interval: 5 });
 
       account.id = OTHER_USER_ID;
       account.passwordHash = OTHER_HASH;
@@ -806,7 +876,7 @@ describe('LoginWorkflowService', () => {
 
       await expect(pending).resolves.toEqual(EXPECTED);
 
-      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH);
+      expect(create).toHaveBeenCalledExactlyOnceWith(USER_ID, HASH, RESERVATION_ID);
     });
 
     it('keeps concurrent successful and rejected requests independent', async () => {
@@ -881,11 +951,381 @@ describe('LoginWorkflowService', () => {
         },
       });
 
-      expect(create).toHaveBeenCalledWith(USER_ID, HASH);
-      expect(create).toHaveBeenCalledWith(OTHER_USER_ID, OTHER_HASH);
+      expect(create).toHaveBeenCalledWith(USER_ID, HASH, RESERVATION_ID);
+      expect(create).toHaveBeenCalledWith(OTHER_USER_ID, OTHER_HASH, OTHER_RESERVATION_ID);
 
       expect(revoke).toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
       expect(revokeAll).not.toHaveBeenCalled();
     });
   });
+
+  describe('Reservation response boundary security', () => {
+    const validReservation = Object.freeze({
+      status: 'RESERVED' as const,
+      reservationId: RESERVATION_ID,
+      userId: USER_ID,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: '2026-01-01T00:01:00.000Z',
+    });
+
+    type ReservationResult = Awaited<
+      ReturnType<AccountLoginReservationService['reserve']>
+    >;
+
+    function mockReservation(value: unknown) {
+      reserve.mockResolvedValueOnce(
+        value as ReservationResult,
+      );
+    }
+
+    function expectNoReservationSideEffects() {
+      expect(verify).not.toHaveBeenCalled();
+      expect(dummy).not.toHaveBeenCalled();
+      expect(recordFailure).not.toHaveBeenCalled();
+      expect(releaseReservation).not.toHaveBeenCalled();
+      expectNoSession();
+    }
+
+    async function expectUnavailableResponse() {
+      const error = await rejection(service.login(INPUT));
+
+      expect(error).toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+
+      expect(
+        (error as ServiceUnavailableException).getStatus(),
+      ).toBe(503);
+
+      expect((error as Error).message).toBe(UNAVAILABLE);
+
+      expect(reserve).toHaveBeenCalledExactlyOnceWith(
+        USER_ID,
+      );
+
+      expectNoReservationSideEffects();
+    }
+
+    const malformedCases: Array<[string, unknown]> = [
+      ['null', null],
+      ['undefined', undefined],
+      ['string', 'RESERVED'],
+      ['number', 123],
+      ['boolean', true],
+      ['bigint', 1n],
+      ['symbol', Symbol('RESERVED')],
+      ['function', () => validReservation],
+      ['empty array', []],
+      ['decorated array', Object.assign([], validReservation)],
+      ['empty object', {}],
+      ['missing status', {
+        reservationId: RESERVATION_ID,
+      }],
+      ['unknown status', {
+        ...validReservation,
+        status: 'UNKNOWN',
+      }],
+      ['incorrect status type', {
+        ...validReservation,
+        status: 1,
+      }],
+      ['inherited response', Object.create(validReservation)],
+      ['unexpected prototype', Object.assign(
+        Object.create({ custom: true }),
+        validReservation,
+      )],
+      ['missing reservation ID', {
+        ...validReservation,
+        reservationId: undefined,
+      }],
+      ['invalid reservation ID', {
+        ...validReservation,
+        reservationId: 'invalid-id',
+      }],
+      ['uppercase reservation ID', {
+        ...validReservation,
+        reservationId: RESERVATION_ID.toUpperCase(),
+      }],
+      ['missing account ID', {
+        ...validReservation,
+        userId: undefined,
+      }],
+      ['different account ID', {
+        ...validReservation,
+        userId: OTHER_USER_ID,
+      }],
+      ['invalid account ID', {
+        ...validReservation,
+        userId: 'invalid-id',
+      }],
+      ['missing creation timestamp', {
+        ...validReservation,
+        createdAt: undefined,
+      }],
+      ['missing expiry timestamp', {
+        ...validReservation,
+        expiresAt: undefined,
+      }],
+      ['invalid creation timestamp', {
+        ...validReservation,
+        createdAt: 'invalid-date',
+      }],
+      ['invalid expiry timestamp', {
+        ...validReservation,
+        expiresAt: 'invalid-date',
+      }],
+      ['Date object instead of timestamp string', {
+        ...validReservation,
+        createdAt: new Date(validReservation.createdAt),
+      }],
+      ['numeric timestamp', {
+        ...validReservation,
+        expiresAt: 1767225660000,
+      }],
+      ['noncanonical creation timestamp', {
+        ...validReservation,
+        createdAt: '2026-01-01T00:00:00Z',
+      }],
+      ['noncanonical expiry timestamp', {
+        ...validReservation,
+        expiresAt: '2026-01-01T00:01:00Z',
+      }],
+      ['invalid calendar date', {
+        ...validReservation,
+        createdAt: '2026-02-30T00:00:00.000Z',
+      }],
+      ['zero reservation duration', {
+        ...validReservation,
+        expiresAt: validReservation.createdAt,
+      }],
+      ['negative reservation duration', {
+        ...validReservation,
+        expiresAt: '2025-12-31T23:59:00.000Z',
+      }],
+      ['short reservation duration', {
+        ...validReservation,
+        expiresAt: '2026-01-01T00:00:59.999Z',
+      }],
+      ['long reservation duration', {
+        ...validReservation,
+        expiresAt: '2026-01-01T00:01:00.001Z',
+      }],
+    ];
+
+    it.each(malformedCases)(
+      'rejects malformed reservation response: %s',
+      async (_name, value) => {
+        mockReservation(value);
+        await expectUnavailableResponse();
+      },
+    );
+
+    const accessorFields = [
+      'status',
+      'reservationId',
+      'userId',
+      'createdAt',
+      'expiresAt',
+    ] as const;
+
+    it.each(accessorFields)(
+      'rejects accessor property without invoking it: %s',
+      async field => {
+        const getter = vi.fn(() => {
+          throw new Error('Private accessor diagnostic');
+        });
+
+        const value = { ...validReservation };
+
+        Object.defineProperty(value, field, {
+          configurable: true,
+          enumerable: true,
+          get: getter,
+        });
+
+        mockReservation(value);
+
+        await expectUnavailableResponse();
+
+        expect(getter).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sanitizes prototype inspection failures', async () => {
+      mockReservation(new Proxy(validReservation, {
+        getPrototypeOf() {
+          throw new Error('Private prototype diagnostic');
+        },
+      }));
+
+      await expectUnavailableResponse();
+    });
+
+    it('sanitizes property descriptor inspection failures', async () => {
+      mockReservation(new Proxy(validReservation, {
+        getOwnPropertyDescriptor() {
+          throw new Error('Private descriptor diagnostic');
+        },
+      }));
+
+      await expectUnavailableResponse();
+    });
+
+    it('sanitizes reservation dependency rejection', async () => {
+      reserve.mockRejectedValueOnce(
+        new Error('Private reservation diagnostic'),
+      );
+
+      await expectUnavailableResponse();
+    });
+
+    it('sanitizes synchronous reservation dependency failure', async () => {
+      reserve.mockImplementationOnce(() => {
+        throw new Error('Private synchronous diagnostic');
+      });
+
+      await expectUnavailableResponse();
+    });
+
+    it('rejects a blocked account without password verification', async () => {
+      mockReservation({ status: 'BLOCKED' });
+
+      const error = await rejection(service.login(INPUT));
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+
+      expect(
+        (error as UnauthorizedException).getStatus(),
+      ).toBe(401);
+
+      expect((error as Error).message).toBe(
+        INVALID_CREDENTIALS,
+      );
+
+      expectNoReservationSideEffects();
+    });
+
+    it('uses dummy verification when the reserved account no longer exists', async () => {
+      mockReservation({ status: 'ACCOUNT_NOT_FOUND' });
+
+      const error = await rejection(service.login(INPUT));
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect((error as Error).message).toBe(
+        INVALID_CREDENTIALS,
+      );
+
+      expect(dummy).toHaveBeenCalledExactlyOnceWith(
+        INPUT.password,
+      );
+
+      expect(verify).not.toHaveBeenCalled();
+      expect(recordFailure).not.toHaveBeenCalled();
+      expect(releaseReservation).not.toHaveBeenCalled();
+      expectNoSession();
+    });
+
+    it('sanitizes dummy verification failure after account disappearance', async () => {
+      mockReservation({ status: 'ACCOUNT_NOT_FOUND' });
+
+      dummy.mockRejectedValueOnce(
+        new Error('Private dummy diagnostic'),
+      );
+
+      const error = await rejection(service.login(INPUT));
+
+      expect(error).toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+
+      expect((error as Error).message).toBe(UNAVAILABLE);
+      expect(dummy).toHaveBeenCalledTimes(1);
+      expect(verify).not.toHaveBeenCalled();
+      expect(recordFailure).not.toHaveBeenCalled();
+      expect(releaseReservation).not.toHaveBeenCalled();
+      expectNoSession();
+    });
+
+    it('accepts a valid canonical reservation response', async () => {
+      mockReservation(validReservation);
+
+      await expect(service.login(INPUT)).resolves.toEqual(
+        EXPECTED,
+      );
+
+      expect(create).toHaveBeenCalledExactlyOnceWith(
+        USER_ID,
+        HASH,
+        RESERVATION_ID,
+      );
+
+      expect(recordFailure).not.toHaveBeenCalled();
+      expect(releaseReservation).not.toHaveBeenCalled();
+    });
+
+    it('accepts a valid null-prototype reservation response', async () => {
+      mockReservation(Object.assign(
+        Object.create(null),
+        validReservation,
+      ));
+
+      await expect(service.login(INPUT)).resolves.toEqual(
+        EXPECTED,
+      );
+    });
+
+    it('ignores unrelated reservation properties', async () => {
+      const getter = vi.fn(() => {
+        throw new Error('Unrelated private diagnostic');
+      });
+
+      const value = { ...validReservation };
+
+      Object.defineProperty(value, 'privateDiagnostic', {
+        get: getter,
+      });
+
+      mockReservation(value);
+
+      await expect(service.login(INPUT)).resolves.toEqual(
+        EXPECTED,
+      );
+
+      expect(getter).not.toHaveBeenCalled();
+    });
+
+    it('snapshots reservation identity before asynchronous verification', async () => {
+      const value: {
+        status: 'RESERVED';
+        reservationId: string;
+        userId: string;
+        createdAt: string;
+        expiresAt: string;
+      } = { ...validReservation };
+      const gate = deferred<boolean>();
+
+      mockReservation(value);
+      verify.mockReturnValueOnce(gate.promise);
+
+      const pending = service.login(INPUT);
+
+      await vi.waitFor(() => {
+        expect(verify).toHaveBeenCalledTimes(1);
+      }, { timeout: 1000, interval: 5 });
+
+      value.reservationId = OTHER_RESERVATION_ID;
+      value.userId = OTHER_USER_ID;
+
+      gate.resolve(true);
+
+      await expect(pending).resolves.toEqual(EXPECTED);
+
+      expect(create).toHaveBeenCalledExactlyOnceWith(
+        USER_ID,
+        HASH,
+        RESERVATION_ID,
+      );
+    });
+  });
+
 });

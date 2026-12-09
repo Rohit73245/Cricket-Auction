@@ -46,6 +46,10 @@ import {
   SESSION_TRANSACTION_OPTIONS,
 } from './session-transaction.policy.js';
 
+import {
+  consumeSuccessfulLoginReservation,
+} from '../rate-limit/account-login-success.policy.js';
+
 export type CreatedSessionCredentials = Readonly<{
   sessionId: string;
   userId: string;
@@ -91,6 +95,43 @@ export class SessionCreationService {
   async createForVerifiedPassword(
     userId: unknown,
     verifiedPasswordHash: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    return this.createInternal(
+      userId,
+      verifiedPasswordHash,
+      null,
+    );
+  }
+
+  /**
+   * Internal rate-limited password authentication only.
+   *
+   * The caller must have verified the password and obtained
+   * the matching account login reservation.
+   *
+   * Reservation consumption and session creation commit
+   * atomically. Credentials are returned only after commit.
+   */
+  async createForVerifiedPasswordWithReservation(
+    userId: unknown,
+    verifiedPasswordHash: unknown,
+    reservationId: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    if (!isValidUserId(reservationId)) {
+      throw invalidCredentials();
+    }
+
+    return this.createInternal(
+      userId,
+      verifiedPasswordHash,
+      reservationId.toLowerCase(),
+    );
+  }
+
+  private async createInternal(
+    userId: unknown,
+    verifiedPasswordHash: unknown,
+    reservationId: string | null,
   ): Promise<CreatedSessionCredentials> {
     if (
       !isValidUserId(userId)
@@ -160,6 +201,19 @@ export class SessionCreationService {
 
           if (!available) {
             throw unavailable();
+          }
+
+          if (reservationId !== null) {
+            const consumed =
+              await consumeSuccessfulLoginReservation(
+                tx,
+                normalizedUserId,
+                reservationId,
+              );
+
+            if (!consumed) {
+              return null;
+            }
           }
 
           const createdAtMs = Date.now();

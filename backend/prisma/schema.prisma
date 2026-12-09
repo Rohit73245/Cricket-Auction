@@ -381,3 +381,38 @@ model AuthRefreshTokenHistory {
 
   @@index([sessionId])
 }
+
+
+// Account-level password login rate limiting
+
+enum AuthLoginAttemptStatus {
+  RESERVED
+  FAILED
+}
+
+model AuthLoginThrottle {
+  key       String   @id @db.VarChar(72)
+  sequence  BigInt   @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  attempts AuthLoginAttempt[]
+
+  @@index([updatedAt])
+}
+
+model AuthLoginAttempt {
+  id              String                 @id @default(uuid()) @db.Uuid
+  throttleKey     String                 @db.VarChar(72)
+  status          AuthLoginAttemptStatus @default(RESERVED)
+  createdAt       DateTime
+  expiresAt       DateTime
+  failedAt        DateTime?
+  failureSequence BigInt?
+
+  throttle AuthLoginThrottle @relation(fields: [throttleKey], references: [key], onDelete: Cascade)
+
+  @@index([throttleKey, status, expiresAt])
+  @@index([expiresAt])
+  @@unique([throttleKey, failureSequence])
+}

@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { AuthModule } from '../auth.module.js';
 import { AccountModule } from '../account/account.module.js';
 import { SessionModule } from '../session/session.module.js';
+import {
+  AccountLoginRateLimitModule,
+} from '../rate-limit/account-login-rate-limit.module.js';
 import { AuthWorkflowModule } from './auth-workflow.module.js';
 import {
   RegistrationWorkflowService,
@@ -45,7 +48,7 @@ describe('AuthWorkflowModule foundation', () => {
     expect(imports).toContain(SessionModule);
   });
 
-  it('imports exactly the three approved modules', () => {
+  it('imports exactly the four approved modules', () => {
     const imports = Reflect.getMetadata(
       MODULE_METADATA.IMPORTS,
       AuthWorkflowModule,
@@ -55,6 +58,7 @@ describe('AuthWorkflowModule foundation', () => {
       AuthModule,
       AccountModule,
       SessionModule,
+      AccountLoginRateLimitModule,
     ]);
   });
 
@@ -97,6 +101,7 @@ describe('AuthWorkflowModule foundation', () => {
       AuthModule,
       AccountModule,
       SessionModule,
+      AccountLoginRateLimitModule,
     ]) {
       const imports = Reflect.getMetadata(
         MODULE_METADATA.IMPORTS,
