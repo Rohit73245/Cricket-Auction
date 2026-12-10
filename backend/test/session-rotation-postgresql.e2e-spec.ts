@@ -1,3 +1,7 @@
+import {
+  SessionRefreshRateLimitService,
+} from '../src/auth/rate-limit/session-refresh-rate-limit.service.js';
+
 import 'reflect-metadata';
 
 import { setTimeout as delay } from 'node:timers/promises';
@@ -894,6 +898,7 @@ describe('Session rotation PostgreSQL integration', () => {
       const service = new SessionRotationService(
         prisma,
         new ControlledRefreshTokenService(),
+        module!.get(SessionRefreshRateLimitService),
       );
 
       let pending:
@@ -1244,6 +1249,7 @@ describe('Session rotation PostgreSQL integration', () => {
     const service = new SessionRotationService(
       prisma,
       controlledRotationToken(generated),
+      module!.get(SessionRefreshRateLimitService),
     );
 
     const pending: Array<
@@ -1405,6 +1411,7 @@ describe('Session rotation PostgreSQL integration', () => {
       const rotationService = new SessionRotationService(
         prisma,
         controlledTokens,
+        module!.get(SessionRefreshRateLimitService),
       );
 
       const creationService = new SessionCreationService(
@@ -1671,6 +1678,7 @@ describe('Session rotation PostgreSQL integration', () => {
       const service = new SessionRotationService(
         prisma,
         controlledRotationToken(generated),
+        module!.get(SessionRefreshRateLimitService),
       );
 
       const sessionId = credentials.sessionId;
@@ -1968,6 +1976,7 @@ describe('Session rotation PostgreSQL integration', () => {
       const service = new SessionRotationService(
         prisma,
         controlledRotationToken(generated),
+        module!.get(SessionRefreshRateLimitService),
       );
 
       // Shorten only this newly created synthetic session.
@@ -2313,6 +2322,7 @@ describe('Session rotation PostgreSQL integration', () => {
       const service = new SessionRotationService(
         prisma,
         controlledRotationToken(generated),
+        module!.get(SessionRefreshRateLimitService),
       );
 
       const historyCount =
@@ -2695,6 +2705,278 @@ describe('Session rotation PostgreSQL integration', () => {
         );
       } finally {
         await Promise.all([rotating, resetting]);
+      }
+    },
+    20000,
+  );
+
+
+  it.each([
+    'LOGOUT_FIRST',
+    'ROTATION_FIRST',
+  ] as const)(
+    'serializes actual single-session logout and rotation %s',
+    async scenario => {
+      requireVerifiedDatabase();
+
+      const {
+        SessionRevocationService,
+      } = await import(
+        '../src/auth/session/session-revocation.service.js'
+      );
+
+      const {
+        configureSessionTransaction,
+        lockSessionUser,
+        lockRefreshTokenHash,
+        SESSION_TRANSACTION_OPTIONS,
+      } = await import(
+        '../src/auth/session/session-transaction.policy.js'
+      );
+
+      const revocations = module!.get(SessionRevocationService);
+
+      const { account, credentials } = await createSession();
+
+      const sibling = await sessions.createForVerifiedPassword(
+        account.userId,
+        account.passwordHash,
+      );
+
+      const targetBefore = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      const generated = refreshTokens.generate();
+
+      const service = new SessionRotationService(
+        prisma,
+        controlledRotationToken(generated),
+        module!.get(SessionRefreshRateLimitService),
+      );
+
+      let rotating:
+        | Promise<PromiseSettledResult<CreatedSessionCredentials>>
+        | undefined;
+
+      let loggingOut:
+        | Promise<PromiseSettledResult<
+            Awaited<ReturnType<
+              InstanceType<typeof SessionRevocationService>['revokeSession']
+            >>
+          >>
+        | undefined;
+
+      function startLogout() {
+        return revocations.revokeSession(
+          credentials.userId,
+          credentials.sessionId,
+        ).then(
+          value => ({ status: 'fulfilled', value } as const),
+          reason => ({ status: 'rejected', reason } as const),
+        );
+      }
+
+      try {
+        await prisma.$transaction(async tx => {
+          await configureSessionTransaction(tx);
+
+          const [coordinator] = await tx.$queryRaw<
+            Array<{ pid: number }>
+          >`SELECT pg_backend_pid() AS pid`;
+
+          if (scenario === 'LOGOUT_FIRST') {
+            expect(await lockSessionUser(
+              tx,
+              credentials.userId,
+            )).toBe(true);
+
+            loggingOut = startLogout();
+
+            const logoutPid = await observeRaceWaiter(
+              coordinator.pid,
+              '"User"',
+            );
+
+            rotating = settleRace(
+              service.rotate(credentials.refreshToken),
+            );
+
+            // PostgreSQL can report either the lock holder
+            // or the earlier queued waiter as the blocker.
+            const deadline = performance.now() + 1000;
+            let rotationPid: number | undefined;
+
+            while (performance.now() < deadline) {
+              const waiters = await prisma.$queryRaw<
+                Array<{ pid: number; query: string }>
+              >`
+                SELECT activity.pid, activity.query
+                FROM pg_stat_activity AS activity
+                WHERE activity.datname = current_database()
+                  AND activity.wait_event_type = 'Lock'
+                  AND activity.pid <> ${logoutPid}::integer
+                  AND (
+                    ${coordinator.pid}::integer =
+                      ANY(pg_blocking_pids(activity.pid))
+                    OR ${logoutPid}::integer =
+                      ANY(pg_blocking_pids(activity.pid))
+                  )
+              `;
+
+              const matching = waiters.filter(
+                row => row.query.includes('"User"'),
+              );
+
+              if (matching.length === 1) {
+                rotationPid = matching[0].pid;
+                break;
+              }
+
+              await delay(20);
+            }
+
+            if (rotationPid === undefined) {
+              throw new Error(
+                'Expected rotation waiter behind logout not observed.',
+              );
+            }
+
+            expect(rotationPid).not.toBe(coordinator.pid);
+
+            expect(rotationPid).not.toBe(logoutPid);
+
+            console.log(
+              'PASS: Logout queued before rotation.',
+            );
+          } else {
+            await lockRefreshTokenHash(
+              tx,
+              generated.tokenHash,
+            );
+
+            rotating = settleRace(
+              service.rotate(credentials.refreshToken),
+            );
+
+            const rotationPid = await observeRaceWaiter(
+              coordinator.pid,
+              'pg_advisory_xact_lock',
+            );
+
+            loggingOut = startLogout();
+
+            const logoutPid = await observeRaceWaiter(
+              rotationPid,
+              '"User"',
+            );
+
+            expect(logoutPid).not.toBe(rotationPid);
+
+            console.log(
+              'PASS: Rotation holds User lock while logout waits.',
+            );
+          }
+
+          expect(await snapshotSession(credentials))
+            .toEqual(targetBefore);
+
+          expect(await snapshotSession(sibling))
+            .toEqual(siblingBefore);
+
+        }, SESSION_TRANSACTION_OPTIONS);
+
+        if (!rotating || !loggingOut) {
+          throw new Error('Concurrent operations not started.');
+        }
+
+        const [rotationResult, logoutResult] =
+          await Promise.all([rotating, loggingOut]);
+
+        expect(logoutResult.status).toBe('fulfilled');
+
+        if (logoutResult.status !== 'fulfilled') {
+          throw new Error('Logout failed.');
+        }
+
+        expect(logoutResult.value).toEqual({
+          kind: 'REVOKED',
+        });
+
+        const after = await snapshotSession(credentials);
+
+        expect(after.session.revokedAt)
+          .toBeInstanceOf(Date);
+
+        expect(after.session.expiresAt)
+          .toEqual(targetBefore.session.expiresAt);
+
+        expect(after.account)
+          .toEqual(targetBefore.account);
+
+        if (scenario === 'LOGOUT_FIRST') {
+          expectRaceFailure(
+            rotationResult,
+            401,
+            'Invalid authentication credentials.',
+            [credentials.refreshToken, generated.token],
+          );
+
+          expect(after.history)
+            .toEqual(targetBefore.history);
+
+          expect(after.session.refreshTokenHash)
+            .toBe(targetBefore.session.refreshTokenHash);
+
+        } else {
+          expect(rotationResult.status).toBe('fulfilled');
+
+          if (rotationResult.status !== 'fulfilled') {
+            throw new Error('Rotation failed.');
+          }
+
+          expect(rotationResult.value.refreshToken)
+            .toBe(generated.token);
+
+          expect(after.session.refreshTokenHash)
+            .toBe(generated.tokenHash);
+
+          expect(after.history).toHaveLength(1);
+
+          expect(after.history[0].tokenHash)
+            .toBe(targetBefore.session.refreshTokenHash);
+
+          await expectRotationRejection(
+            generated.token,
+            401,
+            'Invalid authentication credentials.',
+          );
+        }
+
+        await expectRotationRejection(
+          credentials.refreshToken,
+          401,
+          'Invalid authentication credentials.',
+        );
+
+        expect(await revocations.revokeSession(
+          credentials.userId,
+          credentials.sessionId,
+        )).toEqual({
+          kind: 'ALREADY_REVOKED',
+        });
+
+        expect(await snapshotSession(credentials))
+          .toEqual(after);
+
+        expect(await snapshotSession(sibling))
+          .toEqual(siblingBefore);
+
+        console.log(
+          `PASS: ${scenario} preserved permanent targeted revocation.`,
+        );
+
+      } finally {
+        await Promise.all([rotating, loggingOut]);
       }
     },
     20000,

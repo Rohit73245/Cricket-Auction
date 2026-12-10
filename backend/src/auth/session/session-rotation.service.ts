@@ -1,5 +1,7 @@
 import {
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -50,9 +52,14 @@ import {
   revokeLockedReplaySession,
 } from './session-replay-revocation.policy.js';
 
+import {
+  SessionRefreshRateLimitService,
+} from '../rate-limit/session-refresh-rate-limit.service.js';
+
 type RotationOutcome =
   | Readonly<{ kind: 'INVALID' }>
   | Readonly<{ kind: 'DUPLICATE' }>
+  | Readonly<{ kind: 'RATE_LIMITED' }>
   | Readonly<{ kind: 'REPLAY_REVOKED' }>
   | Readonly<{
       kind: 'ROTATED';
@@ -65,6 +72,10 @@ const INVALID = Object.freeze({
 
 const DUPLICATE = Object.freeze({
   kind: 'DUPLICATE',
+} as const);
+
+const RATE_LIMITED = Object.freeze({
+  kind: 'RATE_LIMITED',
 } as const);
 
 const REPLAY_REVOKED = Object.freeze({
@@ -80,6 +91,13 @@ function invalidCredentials(): UnauthorizedException {
 function duplicateRefresh(): ConflictException {
   return new ConflictException(
     'Refresh request already processed.',
+  );
+}
+
+function rateLimited(): HttpException {
+  return new HttpException(
+    'Too many authentication requests. Please try again later.',
+    HttpStatus.TOO_MANY_REQUESTS,
   );
 }
 
@@ -191,6 +209,16 @@ function validateRotationOutcome(
         : REPLAY_REVOKED;
   }
 
+  if (kind === 'RATE_LIMITED') {
+    exactRecord(value, ['kind']);
+
+    if (session) {
+      throw unavailable();
+    }
+
+    return RATE_LIMITED;
+  }
+
   if (kind !== 'ROTATED') {
     throw unavailable();
   }
@@ -267,6 +295,7 @@ export class SessionRotationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly refreshTokens: RefreshTokenService,
+    private readonly refreshLimiter: SessionRefreshRateLimitService,
   ) {}
 
   /**
@@ -362,6 +391,29 @@ export class SessionRotationService {
               Date.now(),
             );
 
+          // Count only revalidated current or duplicate
+          // credentials. Known replay revocation must proceed
+          // independently of the session request allowance.
+          if (
+            checked.kind === 'CURRENT' ||
+            checked.kind === 'DUPLICATE'
+          ) {
+            try {
+              await this.refreshLimiter.assertAllowed(
+                checked.session.sessionId,
+              );
+            } catch (error) {
+              if (
+                error instanceof HttpException &&
+                error.getStatus() === HttpStatus.TOO_MANY_REQUESTS
+              ) {
+                return RATE_LIMITED;
+              }
+
+              throw unavailable();
+            }
+          }
+
           switch (checked.kind) {
             case 'INVALID':
               return INVALID;
@@ -438,6 +490,9 @@ export class SessionRotationService {
 
       case 'DUPLICATE':
         throw duplicateRefresh();
+
+      case 'RATE_LIMITED':
+        throw rateLimited();
 
       default:
         throw unavailable();

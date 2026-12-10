@@ -1,4 +1,8 @@
 import {
+  SessionRefreshRateLimitService,
+} from '../rate-limit/session-refresh-rate-limit.service.js';
+
+import {
   describe,
   expect,
   it,
@@ -214,9 +218,21 @@ function fixture() {
     };
   });
 
+  const increment = vi.fn().mockResolvedValue({
+    totalHits: 1,
+    isBlocked: false,
+    timeToExpire: 60,
+    timeToBlockExpire: 0,
+  });
+
+  const refreshLimiter = new SessionRefreshRateLimitService({
+    increment,
+  });
+
   const service = new SessionRotationService(
     prisma,
     refreshTokens,
+    refreshLimiter,
   );
 
   return {
@@ -226,6 +242,7 @@ function fixture() {
     tx,
     events,
     refreshTokens,
+    increment,
   };
 }
 
@@ -916,6 +933,292 @@ describe('SessionRotationService', () => {
     expectNoMutation();
   });
 
+
+
+  describe('transactional session refresh rate limiting', () => {
+    const RATE_LIMIT_MESSAGE =
+      'Too many authentication requests. Please try again later.';
+
+    function blockedResult() {
+      return {
+        totalHits: 31,
+        isBlocked: true,
+        timeToExpire: 60,
+        timeToBlockExpire: 0,
+      };
+    }
+
+    it('counts a current token using the trusted session identifier', async () => {
+      const f = fixture();
+
+      await expect(f.service.rotate(TOKEN))
+        .resolves.toEqual(CREDENTIALS);
+
+      expect(f.increment).toHaveBeenCalledExactlyOnceWith(
+        `auth-refresh-session:${SESSION_ID}`,
+        60000,
+        30,
+        0,
+        'auth-refresh-session',
+      );
+    });
+
+    it('checks the allowance after locked revalidation and before mutation', async () => {
+      const f = fixture();
+
+      f.increment.mockImplementationOnce(async () => {
+        f.events.push('rate-limit');
+
+        return {
+          totalHits: 1,
+          isBlocked: false,
+          timeToExpire: 60,
+          timeToBlockExpire: 0,
+        };
+      });
+
+      await f.service.rotate(TOKEN);
+
+      expect(f.events).toEqual([
+        'hash',
+        'begin',
+        'configure',
+        'identify',
+        'user-lock',
+        'session-lock',
+        'revalidate',
+        'rate-limit',
+        'replace',
+        'commit',
+      ]);
+    });
+
+    it('allows the thirtieth request', async () => {
+      const f = fixture();
+
+      f.increment.mockResolvedValueOnce({
+        totalHits: 30,
+        isBlocked: false,
+        timeToExpire: 60,
+        timeToBlockExpire: 0,
+      });
+
+      await expect(f.service.rotate(TOKEN))
+        .resolves.toEqual(CREDENTIALS);
+
+      expect(mocks.replace).toHaveBeenCalledOnce();
+    });
+
+    it.each(['CURRENT', 'DUPLICATE'] as const)(
+      'rejects an exhausted %s request without mutation',
+      async (kind) => {
+        const f = fixture();
+
+        mocks.revalidate.mockResolvedValueOnce({
+          kind,
+          session: SESSION,
+        });
+
+        f.increment.mockResolvedValueOnce(blockedResult());
+
+        await expectError(
+          f.service.rotate(TOKEN),
+          429,
+          RATE_LIMIT_MESSAGE,
+        );
+
+        expect(f.increment).toHaveBeenCalledOnce();
+        expectNoMutation();
+        expect(f.events.at(-1)).toBe('commit');
+      },
+    );
+
+    it('counts duplicate requests while preserving conflict behavior', async () => {
+      const f = fixture();
+
+      mocks.revalidate.mockResolvedValueOnce({
+        kind: 'DUPLICATE',
+        session: SESSION,
+      });
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        409,
+        DUPLICATE_MESSAGE,
+      );
+
+      expect(f.increment).toHaveBeenCalledOnce();
+      expectNoMutation();
+    });
+
+    it.each(['CURRENT', 'DUPLICATE'] as const)(
+      'fails closed when limiter storage fails for %s',
+      async (kind) => {
+        const f = fixture();
+
+        mocks.revalidate.mockResolvedValueOnce({
+          kind,
+          session: SESSION,
+        });
+
+        f.increment.mockRejectedValueOnce(
+          new Error('Synthetic confidential storage failure'),
+        );
+
+        await expectError(
+          f.service.rotate(TOKEN),
+          503,
+          UNAVAILABLE_MESSAGE,
+        );
+
+        expectNoMutation();
+        expect(f.events).not.toContain('commit');
+      },
+    );
+
+    it('revokes known replay even when session allowance is exhausted', async () => {
+      const f = fixture();
+
+      mocks.revalidate.mockResolvedValueOnce({
+        kind: 'REPLAY',
+        session: SESSION,
+      });
+
+      f.increment.mockResolvedValueOnce(blockedResult());
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        401,
+        INVALID_MESSAGE,
+      );
+
+      expect(f.increment).not.toHaveBeenCalled();
+      expect(mocks.revoke).toHaveBeenCalledOnce();
+      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(f.events.at(-1)).toBe('commit');
+    });
+
+    it('revokes known replay independently of storage availability', async () => {
+      const f = fixture();
+
+      mocks.revalidate.mockResolvedValueOnce({
+        kind: 'REPLAY',
+        session: SESSION,
+      });
+
+      f.increment.mockRejectedValueOnce(
+        new Error('Synthetic storage outage'),
+      );
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        401,
+        INVALID_MESSAGE,
+      );
+
+      expect(f.increment).not.toHaveBeenCalled();
+      expect(mocks.revoke).toHaveBeenCalledOnce();
+      expect(f.events.at(-1)).toBe('commit');
+    });
+
+    it('does not count unknown tokens', async () => {
+      const f = fixture();
+
+      mocks.identify.mockResolvedValueOnce(null);
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        401,
+        INVALID_MESSAGE,
+      );
+
+      expect(f.increment).not.toHaveBeenCalled();
+      expectNoMutation();
+    });
+
+    it('does not count invalid locked sessions', async () => {
+      const f = fixture();
+
+      mocks.revalidate.mockResolvedValueOnce({
+        kind: 'INVALID',
+      });
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        401,
+        INVALID_MESSAGE,
+      );
+
+      expect(f.increment).not.toHaveBeenCalled();
+      expectNoMutation();
+    });
+
+    it('does not count malformed tokens', async () => {
+      const f = fixture();
+
+      await expectError(
+        f.service.rotate('invalid'),
+        401,
+        INVALID_MESSAGE,
+      );
+
+      expect(f.increment).not.toHaveBeenCalled();
+      expect(f.transaction).not.toHaveBeenCalled();
+      expectNoMutation();
+    });
+
+    it('rejects malformed rate-limited transaction outcomes', async () => {
+      const f = fixture();
+
+      f.transaction.mockResolvedValueOnce({
+        kind: 'RATE_LIMITED',
+        credentials: CREDENTIALS,
+      });
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        503,
+        UNAVAILABLE_MESSAGE,
+      );
+
+      expectNoMutation();
+    });
+
+    it('rejects rate-limited outcomes from the mutation helper', async () => {
+      const f = fixture();
+
+      mocks.replace.mockResolvedValueOnce({
+        kind: 'RATE_LIMITED',
+      });
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        503,
+        UNAVAILABLE_MESSAGE,
+      );
+
+      expect(f.events).not.toContain('commit');
+    });
+
+    it('returns unavailable if a rate-limited transaction fails to commit', async () => {
+      const f = fixture();
+
+      f.increment.mockResolvedValueOnce(blockedResult());
+
+      f.transaction.mockImplementationOnce(async (callback) => {
+        await callback(f.tx);
+        throw new Error('Synthetic commit failure');
+      });
+
+      await expectError(
+        f.service.rotate(TOKEN),
+        503,
+        UNAVAILABLE_MESSAGE,
+      );
+
+      expectNoMutation();
+    });
+  });
 
   describe('rotation outcome security boundaries', () => {
     const malformedOutcomes: unknown[] = [

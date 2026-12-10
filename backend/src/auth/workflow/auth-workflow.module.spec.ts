@@ -1,3 +1,7 @@
+import {
+  RefreshWorkflowService,
+} from './refresh-workflow.service.js';
+
 import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it } from 'vitest';
@@ -81,6 +85,7 @@ describe('AuthWorkflowModule foundation', () => {
       RegistrationWorkflowService,
       DummyPasswordVerificationService,
       LoginWorkflowService,
+      RefreshWorkflowService,
     ]);
   });
 
@@ -93,6 +98,7 @@ describe('AuthWorkflowModule foundation', () => {
     expect(exports).toEqual([
       RegistrationWorkflowService,
       LoginWorkflowService,
+      RefreshWorkflowService,
     ]);
   });
 

@@ -15,13 +15,39 @@ import { AuthController } from './auth.controller.js';
 
 // Deliberately not imported by the production AppModule.
 // Production activation requires separate verification.
+import {
+  AuthRefreshController,
+} from './auth-refresh.controller.js';
+
+import {
+  AuthLogoutController,
+} from './auth-logout.controller.js';
+
+import {
+  AuthenticatedSessionService,
+} from './authenticated-session.service.js';
+
+import { AccountModule } from '../account/account.module.js';
+
+import {
+  AuthAccountController,
+} from './auth-account.controller.js';
+
 @Module({
   imports: [
     AuthConfigModule,
     AuthModule,
     AuthWorkflowModule,
     SessionModule,
+    AccountModule,
   ],
-  controllers: [AuthController],
+  controllers: [
+    AuthController,
+    AuthRefreshController,
+    AuthLogoutController,
+    AuthAccountController,
+  ],
+  providers: [AuthenticatedSessionService],
+  exports: [AuthenticatedSessionService],
 })
 export class AuthHttpModule {}

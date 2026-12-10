@@ -22,11 +22,9 @@ import {
   AuthOriginGuard,
 } from './http/auth-origin.guard.js';
 
-import { ThrottlerModule } from '@nestjs/throttler';
-
 import {
-  createAuthRateLimitOptions,
-} from './rate-limit/auth-rate-limit.config.js';
+  AuthRateLimitModule,
+} from './rate-limit/auth-rate-limit.module.js';
 
 import {
   AuthRateLimitGuard,
@@ -42,7 +40,7 @@ import {
 
 @Module({
   imports: [
-    ThrottlerModule.forRoot(createAuthRateLimitOptions()),
+    AuthRateLimitModule,
     AuthConfigModule,
 
     JwtModule.registerAsync({
@@ -61,9 +59,9 @@ import {
     AuthOriginGuard,
   ],
   exports: [
+    AuthRateLimitModule,
     PasswordHashService,
     AuthRateLimitGuard,
-    ThrottlerModule,
     AccessTokenService,
     RefreshCookieService,
     AuthOriginGuard,

@@ -1,6 +1,19 @@
 import 'reflect-metadata';
 
 import {
+  AccountLookupService,
+} from '../account/account-lookup.service.js';
+
+import {
+  SessionLookupService,
+} from '../session/session-lookup.service.js';
+import { HttpException } from '@nestjs/common';
+import {
+  RefreshWorkflowService,
+} from '../workflow/refresh-workflow.service.js';
+
+
+import {
   ConflictException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -60,10 +73,6 @@ import {
 } from '../session/session-revocation.service.js';
 
 import {
-  AuthRateLimitGuard,
-} from '../rate-limit/auth-rate-limit.guard.js';
-
-import {
   RefreshCookieService,
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_PATH,
@@ -76,6 +85,14 @@ import {
 import {
   createHttpCorsOptions,
 } from './http-cors.config.js';
+
+import {
+  AccessTokenService,
+} from '../jwt/access-token.service.js';
+
+import {
+  SessionCookieOwnershipService,
+} from '../session/session-cookie-ownership.service.js';
 
 const BASE = '/api/v1/auth';
 const ORIGIN = 'http://localhost:4200';
@@ -114,6 +131,9 @@ const ACCOUNT = {
 const REFRESH_TOKEN = randomBytes(32)
   .toString('base64url');
 
+const ROTATED_TOKEN = randomBytes(32).toString('base64url');
+const REFRESH_COOKIE = `${REFRESH_COOKIE_NAME}=${REFRESH_TOKEN}`;
+
 const PUBLIC_LOGIN = {
   userId: USER_ID,
   accessToken: 'synthetic-access-token',
@@ -123,6 +143,19 @@ const PUBLIC_LOGIN = {
 
 describe('Authentication controller HTTP integration', () => {
   let app: INestApplication | undefined;
+  let logoutAccessToken: string;
+
+  const accounts = {
+    findOwnAccountById: vi.fn(),
+  };
+
+  const activeSessions = {
+    findActiveSession: vi.fn(),
+  };
+
+  const ownership = {
+    belongsToSession: vi.fn(),
+  };
 
   const registration = {
     register: vi.fn(),
@@ -130,6 +163,10 @@ describe('Authentication controller HTTP integration', () => {
 
   const loginWorkflow = {
     login: vi.fn(),
+  };
+
+  const refreshWorkflow = {
+    refresh: vi.fn(),
   };
 
   const revocations = {
@@ -193,6 +230,24 @@ describe('Authentication controller HTTP integration', () => {
       context.task.name.startsWith('production-mode:');
     vi.resetAllMocks();
 
+    accounts.findOwnAccountById.mockResolvedValue({
+      ...ACCOUNT,
+      passwordHash: 'private-account-password-hash',
+      refreshTokenHash: 'private-refresh-hash',
+      sessionId: SESSION_ID,
+      role: 'HOST',
+    });
+
+    activeSessions.findActiveSession.mockResolvedValue({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(
+        Date.now() + 86400000,
+      ).toISOString(),
+      lastUsedAt: new Date().toISOString(),
+    });
+
     registration.register.mockResolvedValue({
       ...ACCOUNT,
       passwordHash: 'synthetic-private-hash',
@@ -209,7 +264,25 @@ describe('Authentication controller HTTP integration', () => {
       passwordHash: 'synthetic-private-hash',
     });
 
-    revocations.revokeSession.mockResolvedValue(undefined);
+    refreshWorkflow.refresh.mockResolvedValue({
+      ...PUBLIC_LOGIN,
+      sessionId: SESSION_ID,
+      refreshToken: ROTATED_TOKEN,
+      sessionCreatedAt: new Date(
+        Date.now() - 23 * 86400000,
+      ).toISOString(),
+      sessionExpiresAt: new Date(
+        Date.now() + 7 * 86400000,
+      ).toISOString(),
+    });
+
+    revocations.revokeSession.mockResolvedValue({
+      kind: 'REVOKED',
+    });
+
+    ownership.belongsToSession.mockImplementation(
+      async (token: unknown) => token === REFRESH_TOKEN,
+    );
 
     const config = parseAuthConfig({
       NODE_ENV: productionMode ? 'production' : 'test',
@@ -231,8 +304,16 @@ describe('Authentication controller HTTP integration', () => {
       .useValue(registration)
       .overrideProvider(LoginWorkflowService)
       .useValue(loginWorkflow)
+      .overrideProvider(RefreshWorkflowService)
+      .useValue(refreshWorkflow)
       .overrideProvider(SessionRevocationService)
       .useValue(revocations)
+      .overrideProvider(AccountLookupService)
+      .useValue(accounts)
+      .overrideProvider(SessionLookupService)
+      .useValue(activeSessions)
+      .overrideProvider(SessionCookieOwnershipService)
+      .useValue(ownership)
       .compile();
 
     app = moduleRef.createNestApplication({
@@ -300,11 +381,16 @@ describe('Authentication controller HTTP integration', () => {
       transform: true,
     }));
 
-    app.useGlobalGuards(
-      app.get(AuthRateLimitGuard),
-    );
-
     await app.init();
+
+    const credentials = await app.get(
+      AccessTokenService,
+    ).issue({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+    });
+
+    logoutAccessToken = credentials.accessToken;
   });
 
   afterEach(async () => {
@@ -985,4 +1071,858 @@ describe('Authentication controller HTTP integration', () => {
         SESSION_ID,
       );
   });
+
+
+  function refreshRequest(origin = ORIGIN) {
+    return post('refresh', origin)
+      .set('Cookie', REFRESH_COOKIE);
+  }
+
+  it('refreshes through the actual HTTP module', async () => {
+    const response = await refreshRequest().expect(200);
+
+    expect(response.body).toEqual(PUBLIC_LOGIN);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.text).not.toContain(ROTATED_TOKEN);
+    expect(response.text).not.toContain(REFRESH_TOKEN);
+    expect(response.text).not.toContain(SESSION_ID);
+
+    expect(refreshWorkflow.refresh)
+      .toHaveBeenCalledExactlyOnceWith(REFRESH_TOKEN);
+
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+    expect(loginWorkflow.login).not.toHaveBeenCalled();
+    expect(registration.register).not.toHaveBeenCalled();
+  });
+
+  it('issues only the rotated refresh cookie', async () => {
+    const response = await refreshRequest().expect(200);
+    const values = response.headers['set-cookie'];
+
+    expect(values).toHaveLength(1);
+
+    const cookie = String(values[0]);
+
+    expect(cookie).toContain(
+      `${REFRESH_COOKIE_NAME}=${ROTATED_TOKEN}`,
+    );
+    expect(cookie).not.toContain(REFRESH_TOKEN);
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain(`Path=${REFRESH_COOKIE_PATH}`);
+    expect(cookie).not.toMatch(/;\s*Domain=/i);
+  });
+
+  it('preserves the original absolute expiry on refresh', async () => {
+    const expiry = new Date(
+      Math.floor(Date.now() / 1000) * 1000 + 86400000,
+    );
+
+    refreshWorkflow.refresh.mockResolvedValueOnce({
+      ...PUBLIC_LOGIN,
+      sessionId: SESSION_ID,
+      refreshToken: ROTATED_TOKEN,
+      sessionCreatedAt: new Date(
+        expiry.getTime() - 30 * 86400000,
+      ).toISOString(),
+      sessionExpiresAt: expiry.toISOString(),
+    });
+
+    const response = await refreshRequest().expect(200);
+    const cookie = String(response.headers['set-cookie'][0]);
+    const match = /(?:^|;\s*)Expires=([^;]+)/i.exec(cookie);
+
+    expect(match).not.toBeNull();
+
+    const actual = new Date(match![1]).getTime();
+
+    expect(actual).toBeLessThanOrEqual(expiry.getTime());
+    expect(actual).toBeGreaterThanOrEqual(
+      expiry.getTime() - 1000,
+    );
+  });
+
+  it('rejects refresh without a cookie', async () => {
+    const response = await post('refresh').expect(401);
+
+    expect(response.body.message)
+      .toBe('Invalid authentication credentials.');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    `${REFRESH_COOKIE}; ${REFRESH_COOKIE}`,
+    `${REFRESH_COOKIE_NAME}=`,
+    `${REFRESH_COOKIE_NAME}="${REFRESH_TOKEN}"`,
+    `${REFRESH_COOKIE_NAME}=token%ZZ`,
+  ])('rejects malformed refresh cookie %#', async cookie => {
+    const response = await post('refresh')
+      .set('Cookie', cookie)
+      .expect(401);
+
+    expect(response.body.message)
+      .toBe('Invalid authentication credentials.');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {},
+    { refreshToken: REFRESH_TOKEN },
+    { accessToken: 'unexpected' },
+    { unexpected: true },
+    [],
+  ])('rejects refresh request body %#', async body => {
+    const response = await refreshRequest()
+      .send(body)
+      .expect(400);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-JSON refresh payloads', async () => {
+    await refreshRequest()
+      .set('Content-Type', 'text/plain')
+      .send('unexpected')
+      .expect(400);
+
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed JSON refresh payloads', async () => {
+    const response = await refreshRequest()
+      .set('Content-Type', 'application/json')
+      .send('{"unexpected":')
+      .expect(400);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects query parameters on refresh', async () => {
+    await refreshRequest()
+      .query({ unexpected: 'value' })
+      .expect(400);
+
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects authorization headers on refresh', async () => {
+    await refreshRequest()
+      .set('Authorization', 'Bearer unexpected')
+      .expect(400);
+
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects an untrusted refresh origin', async () => {
+    const response = await refreshRequest(
+      'https://untrusted.example',
+    ).expect(403);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it('rejects refresh without Origin', async () => {
+    const response = await request(app!.getHttpServer())
+      .post(`${BASE}/refresh`)
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(403);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, new UnauthorizedException(
+      'Invalid authentication credentials.',
+    )],
+    [409, new ConflictException(
+      'Refresh request already processed.',
+    )],
+    [429, new HttpException(
+      'Too many authentication requests. Please try again later.',
+      429,
+    )],
+    [503, new ServiceUnavailableException(
+      'Authentication temporarily unavailable. Please try again.',
+    )],
+  ] as const)(
+    'preserves refresh failure %i without changing cookies',
+    async (code, error) => {
+      refreshWorkflow.refresh.mockRejectedValueOnce(error);
+
+      const response = await refreshRequest().expect(code);
+
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.text).not.toContain(REFRESH_TOKEN);
+      expect(response.text).not.toContain(ROTATED_TOKEN);
+      expect(response.text).not.toContain(SESSION_ID);
+      expect(revocations.revokeSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves unrelated cookies on partial refresh issuance failure', async () => {
+    const service = app!.get(RefreshCookieService);
+    const actualSet = service.set.bind(service);
+
+    vi.spyOn(service, 'set').mockImplementationOnce((...args) => {
+      actualSet(...args);
+      throw new Error('private-refresh-cookie-failure');
+    });
+
+    const response = await refreshRequest()
+      .set('x-synthetic-cookie-fixture', 'multiple')
+      .expect(503);
+
+    expect(response.headers['set-cookie']).toEqual([
+      'synthetic_preference=one; Path=/',
+      'synthetic_display=two; Path=/',
+    ]);
+
+    expect(response.text).not.toContain(ROTATED_TOKEN);
+    expect(response.text).not.toContain('private-refresh-cookie-failure');
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+  });
+
+  it('sanitizes failed refresh compensation', async () => {
+    vi.spyOn(app!.get(RefreshCookieService), 'set')
+      .mockImplementationOnce(() => {
+        throw new Error('private-cookie-error');
+      });
+
+    revocations.revokeSession.mockRejectedValueOnce(
+      new Error('private-database-error'),
+    );
+
+    const response = await refreshRequest().expect(503);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.text).not.toContain('private-cookie-error');
+    expect(response.text).not.toContain('private-database-error');
+    expect(response.text).not.toContain(ROTATED_TOKEN);
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+  });
+
+  it('enforces the refresh IP limit at exactly 120 requests', async () => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await refreshRequest().expect(200);
+    }
+
+    const response = await refreshRequest().expect(429);
+
+    expect(refreshWorkflow.refresh).toHaveBeenCalledTimes(120);
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('production-mode: issues a Secure rotated refresh cookie', async () => {
+    const response = await refreshRequest(
+      'https://auction.example.com',
+    ).expect(200);
+
+    const cookie = String(response.headers['set-cookie'][0]);
+
+    expect(cookie).toContain(
+      `${REFRESH_COOKIE_NAME}=${ROTATED_TOKEN}`,
+    );
+    expect(cookie).toMatch(/;\s*Secure(?:;|$)/i);
+    expect(cookie).toMatch(/;\s*HttpOnly(?:;|$)/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax(?:;|$)/i);
+
+    expect(response.headers['access-control-allow-origin'])
+      .toBe('https://auction.example.com');
+
+    expect(response.headers['access-control-allow-credentials'])
+      .toBe('true');
+  });
+
+  it('production-mode: rejects refresh from the development origin', async () => {
+    const response = await refreshRequest().expect(403);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['access-control-allow-origin'])
+      .toBeUndefined();
+
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+  });
+
+
+  function logoutRequest(origin = ORIGIN) {
+    return post('logout', origin)
+      .set('Authorization', `Bearer ${logoutAccessToken}`)
+      .set('Cookie', REFRESH_COOKIE);
+  }
+
+  it('logs out through the actual HTTP module', async () => {
+    const response = await logoutRequest().expect(204);
+
+    expect(response.text).toBe('');
+    expect(response.headers['cache-control']).toBe('no-store');
+
+    expect(ownership.belongsToSession)
+      .toHaveBeenCalledExactlyOnceWith(
+        REFRESH_TOKEN,
+        USER_ID,
+        SESSION_ID,
+      );
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(
+        USER_ID,
+        SESSION_ID,
+      );
+
+    expect(loginWorkflow.login).not.toHaveBeenCalled();
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+    expect(registration.register).not.toHaveBeenCalled();
+  });
+
+  it('clears only the owned refresh cookie', async () => {
+    const response = await logoutRequest().expect(204);
+
+    const values = response.headers['set-cookie'];
+
+    expect(values).toHaveLength(1);
+
+    const cookie = String(values[0]);
+
+    expect(cookie.startsWith(`${REFRESH_COOKIE_NAME}=;`))
+      .toBe(true);
+
+    expect(cookie).toContain(`Path=${REFRESH_COOKIE_PATH}`);
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).not.toMatch(/;\s*Domain=/i);
+    expect(cookie).not.toContain(REFRESH_TOKEN);
+
+    const expiry = /(?:^|;\s*)Expires=([^;]+)/i.exec(cookie);
+
+    expect(expiry).not.toBeNull();
+    expect(new Date(expiry![1]).getTime())
+      .toBeLessThan(Date.now());
+  });
+
+  it('preserves an unrelated refresh cookie on logout', async () => {
+    ownership.belongsToSession.mockResolvedValueOnce(false);
+
+    const response = await logoutRequest().expect(204);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+  });
+
+  it('revokes the signed session without a refresh cookie', async () => {
+    const response = await post('logout')
+      .set('Authorization', `Bearer ${logoutAccessToken}`)
+      .expect(204);
+
+    expect(ownership.belongsToSession)
+      .toHaveBeenCalledExactlyOnceWith(
+        null,
+        USER_ID,
+        SESSION_ID,
+      );
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it.each([
+    `${REFRESH_COOKIE}; ${REFRESH_COOKIE}`,
+    `${REFRESH_COOKIE_NAME}=`,
+    `${REFRESH_COOKIE_NAME}="${REFRESH_TOKEN}"`,
+    `${REFRESH_COOKIE_NAME}=token%ZZ`,
+  ])('preserves malformed logout cookie %#', async cookie => {
+    const response = await post('logout')
+      .set('Authorization', `Bearer ${logoutAccessToken}`)
+      .set('Cookie', cookie)
+      .expect(204);
+
+    expect(ownership.belongsToSession)
+      .toHaveBeenCalledExactlyOnceWith(
+        null,
+        USER_ID,
+        SESSION_ID,
+      );
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('rejects logout without bearer authentication', async () => {
+    const response = await post('logout')
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(401);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Bearer invalid',
+    'Basic invalid',
+    'Bearer a.b.c',
+  ])('rejects invalid logout authorization %#', async header => {
+    const response = await post('logout')
+      .set('Authorization', header)
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(401);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects a tampered signed access token', async () => {
+    const parts = logoutAccessToken.split('.');
+
+    expect(parts).toHaveLength(3);
+
+    const signature = parts[2]!;
+
+    parts[2] =
+      (signature[0] === 'A' ? 'B' : 'A')
+      + signature.slice(1);
+
+    await post('logout')
+      .set('Authorization', `Bearer ${parts.join('.')}`)
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(401);
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {},
+    { sessionId: SESSION_ID },
+    { userId: USER_ID },
+    { refreshToken: REFRESH_TOKEN },
+    [],
+  ])('rejects logout request body %#', async body => {
+    const response = await logoutRequest()
+      .send(body)
+      .expect(400);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects logout query parameters', async () => {
+    await logoutRequest()
+      .query({ sessionId: SESSION_ID })
+      .expect(400);
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects an untrusted logout origin', async () => {
+    const response = await logoutRequest(
+      'https://untrusted.example',
+    ).expect(403);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects logout without Origin', async () => {
+    await request(app!.getHttpServer())
+      .post(`${BASE}/logout`)
+      .set('Authorization', `Bearer ${logoutAccessToken}`)
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(403);
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('supports idempotent logout', async () => {
+    await logoutRequest().expect(204);
+
+    revocations.revokeSession.mockResolvedValueOnce({
+      kind: 'ALREADY_REVOKED',
+    });
+
+    const response = await logoutRequest().expect(204);
+
+    expect(response.headers['set-cookie']).toHaveLength(1);
+    expect(revocations.revokeSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not revoke when cookie ownership lookup fails', async () => {
+    ownership.belongsToSession.mockRejectedValueOnce(
+      new Error('private-ownership-database-error'),
+    );
+
+    const response = await logoutRequest().expect(503);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.text)
+      .not.toContain('private-ownership-database-error');
+
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+  it('does not clear cookies when revocation fails', async () => {
+    revocations.revokeSession.mockRejectedValueOnce(
+      new Error('private-logout-database-error'),
+    );
+
+    const response = await logoutRequest().expect(503);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.text)
+      .not.toContain('private-logout-database-error');
+  });
+
+  it('restores unrelated cookies after partial logout clearing failure', async () => {
+    const service = app!.get(RefreshCookieService);
+    const actualClear = service.clear.bind(service);
+
+    vi.spyOn(service, 'clear')
+      .mockImplementationOnce((...args) => {
+        actualClear(...args);
+        throw new Error('private-logout-cookie-error');
+      });
+
+    const response = await logoutRequest()
+      .set('x-synthetic-cookie-fixture', 'multiple')
+      .expect(503);
+
+    expect(response.headers['set-cookie']).toEqual([
+      'synthetic_preference=one; Path=/',
+      'synthetic_display=two; Path=/',
+    ]);
+
+    expect(response.text)
+      .not.toContain('private-logout-cookie-error');
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+  });
+
+  it('enforces the logout IP limit at exactly 120 requests', async () => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await logoutRequest().expect(204);
+    }
+
+    const response = await logoutRequest().expect(429);
+
+    expect(ownership.belongsToSession)
+      .toHaveBeenCalledTimes(120);
+
+    expect(revocations.revokeSession)
+      .toHaveBeenCalledTimes(120);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('production-mode: clears the owned cookie securely', async () => {
+    const response = await logoutRequest(
+      'https://auction.example.com',
+    ).expect(204);
+
+    const cookie = String(response.headers['set-cookie'][0]);
+
+    expect(cookie.startsWith(`${REFRESH_COOKIE_NAME}=;`))
+      .toBe(true);
+
+    expect(cookie).toMatch(/;\s*Secure(?:;|$)/i);
+    expect(cookie).toMatch(/;\s*HttpOnly(?:;|$)/i);
+    expect(cookie).toMatch(/;\s*SameSite=Lax(?:;|$)/i);
+    expect(cookie).toContain(`Path=${REFRESH_COOKIE_PATH}`);
+
+    expect(response.headers['access-control-allow-origin'])
+      .toBe('https://auction.example.com');
+
+    expect(response.headers['access-control-allow-credentials'])
+      .toBe('true');
+  });
+
+  it('production-mode: rejects logout from development origin', async () => {
+    const response = await logoutRequest().expect(403);
+
+    expect(response.headers['set-cookie']).toBeUndefined();
+
+    expect(ownership.belongsToSession).not.toHaveBeenCalled();
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+  });
+
+
+  function accountRequest(origin: string | null = ORIGIN) {
+    const incoming = request(app!.getHttpServer())
+      .get(`${BASE}/me`)
+      .set('Authorization', `Bearer ${logoutAccessToken}`);
+
+    if (origin !== null) {
+      incoming.set('Origin', origin);
+    }
+
+    return incoming;
+  }
+
+  it('returns only the seven approved own-account fields', async () => {
+    const response = await accountRequest().expect(200);
+
+    expect(response.body).toEqual(ACCOUNT);
+    expect(Object.keys(response.body)).toHaveLength(7);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+
+    expect(activeSessions.findActiveSession)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+
+    expect(accounts.findOwnAccountById)
+      .toHaveBeenCalledExactlyOnceWith(USER_ID);
+
+    expect(response.text).not.toContain('private-account-password-hash');
+    expect(response.text).not.toContain('private-refresh-hash');
+    expect(response.text).not.toContain(SESSION_ID);
+
+    expect(revocations.revokeSession).not.toHaveBeenCalled();
+    expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+    expect(loginWorkflow.login).not.toHaveBeenCalled();
+  });
+
+  it('checks active session before retrieving account', async () => {
+    await accountRequest().expect(200);
+
+    expect(
+      activeSessions.findActiveSession.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      accounts.findOwnAccountById.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('rejects cookie-only account authentication', async () => {
+    const response = await request(app!.getHttpServer())
+      .get(`${BASE}/me`)
+      .set('Origin', ORIGIN)
+      .set('Cookie', REFRESH_COOKIE)
+      .expect(401);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(activeSessions.findActiveSession).not.toHaveBeenCalled();
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Basic invalid',
+    'Bearer invalid',
+    'Bearer a.b.c',
+  ])('rejects invalid account authorization %#', async header => {
+    const response = await accountRequest()
+      .set('Authorization', header)
+      .expect(401);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(activeSessions.findActiveSession).not.toHaveBeenCalled();
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('rejects a tampered account access token', async () => {
+    const parts = logoutAccessToken.split('.');
+    const signature = parts[2]!;
+
+    parts[2] =
+      (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+
+    await accountRequest()
+      .set('Authorization', `Bearer ${parts.join('.')}`)
+      .expect(401);
+
+    expect(activeSessions.findActiveSession).not.toHaveBeenCalled();
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('rejects inactive or revoked account sessions', async () => {
+    activeSessions.findActiveSession.mockRejectedValueOnce(
+      new UnauthorizedException('private-session-state'),
+    );
+
+    const response = await accountRequest().expect(401);
+
+    expect(response.body.message)
+      .toBe('Invalid authentication credentials.');
+
+    expect(response.text).not.toContain('private-session-state');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes session lookup failures', async () => {
+    activeSessions.findActiveSession.mockRejectedValueOnce(
+      new Error('private-session-database-error'),
+    );
+
+    const response = await accountRequest().expect(503);
+
+    expect(response.text).not.toContain('private-session-database-error');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('rejects a mismatched active session identity', async () => {
+    activeSessions.findActiveSession.mockResolvedValueOnce({
+      userId: USER_ID,
+      sessionId: '33333333-3333-4333-8333-333333333333',
+    });
+
+    await accountRequest().expect(503);
+
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('rejects an account that no longer exists', async () => {
+    accounts.findOwnAccountById.mockResolvedValueOnce(null);
+
+    const response = await accountRequest().expect(401);
+
+    expect(response.body.message)
+      .toBe('Invalid authentication credentials.');
+
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('rejects an unrelated account record', async () => {
+    accounts.findOwnAccountById.mockResolvedValueOnce({
+      ...ACCOUNT,
+      id: '33333333-3333-4333-8333-333333333333',
+    });
+
+    const response = await accountRequest().expect(503);
+
+    expect(response.text).not.toContain(ACCOUNT.email);
+    expect(response.headers['cache-control']).toBe('no-store');
+  });
+
+  it('sanitizes account lookup failures', async () => {
+    accounts.findOwnAccountById.mockRejectedValueOnce(
+      new Error('private-account-database-error'),
+    );
+
+    const response = await accountRequest().expect(503);
+
+    expect(response.text).not.toContain('private-account-database-error');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('rejects account selection through query parameters', async () => {
+    const response = await accountRequest()
+      .query({ userId: USER_ID })
+      .expect(400);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(activeSessions.findActiveSession).not.toHaveBeenCalled();
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('rejects account request bodies', async () => {
+    const response = await accountRequest()
+      .send({ userId: USER_ID })
+      .expect(400);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(activeSessions.findActiveSession).not.toHaveBeenCalled();
+    expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+  });
+
+  it('allows bearer authentication without Origin', async () => {
+    const response = await accountRequest(null).expect(200);
+
+    expect(response.body).toEqual(ACCOUNT);
+    expect(response.headers['access-control-allow-origin'])
+      .toBeUndefined();
+  });
+
+  it('grants CORS permission to the configured account origin', async () => {
+    const response = await accountRequest().expect(200);
+
+    expect(response.headers['access-control-allow-origin'])
+      .toBe(ORIGIN);
+
+    expect(response.headers['access-control-allow-credentials'])
+      .toBe('true');
+  });
+
+  it('does not grant account CORS permission to untrusted origins', async () => {
+    const response = await accountRequest(
+      'https://untrusted.example',
+    ).expect(200);
+
+    expect(response.headers['access-control-allow-origin'])
+      .toBeUndefined();
+
+    expect(response.headers['access-control-allow-credentials'])
+      .toBeUndefined();
+  });
+
+  it('enforces the own-account IP limit at exactly 120 requests', async () => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await accountRequest().expect(200);
+    }
+
+    const response = await accountRequest().expect(429);
+
+    expect(activeSessions.findActiveSession)
+      .toHaveBeenCalledTimes(120);
+
+    expect(accounts.findOwnAccountById)
+      .toHaveBeenCalledTimes(120);
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('production-mode: returns account data with correct CORS', async () => {
+    const response = await accountRequest(
+      'https://auction.example.com',
+    ).expect(200);
+
+    expect(response.body).toEqual(ACCOUNT);
+
+    expect(response.headers['access-control-allow-origin'])
+      .toBe('https://auction.example.com');
+
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
 });

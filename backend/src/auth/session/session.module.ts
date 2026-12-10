@@ -1,6 +1,14 @@
 import { Module } from '@nestjs/common';
 
 import {
+  AuthRateLimitModule,
+} from '../rate-limit/auth-rate-limit.module.js';
+
+import {
+  SessionRefreshRateLimitService,
+} from '../rate-limit/session-refresh-rate-limit.service.js';
+
+import {
   PrismaModule,
 } from '../../prisma.module.js';
 
@@ -37,12 +45,29 @@ import {
   SessionRevocationService,
 } from './session-revocation.service.js';
 
+import {
+  SessionCookieOwnershipService,
+} from './session-cookie-ownership.service.js';
+
 @Module({
   imports: [
+    AuthRateLimitModule,
     PrismaModule,
     AuthConfigModule,
   ],
   providers: [
+    {
+      provide: SessionCookieOwnershipService,
+      inject: [PrismaService, RefreshTokenService],
+      useFactory: (
+        prisma: PrismaService,
+        refreshTokens: RefreshTokenService,
+      ): SessionCookieOwnershipService =>
+        new SessionCookieOwnershipService(
+          prisma,
+          refreshTokens,
+        ),
+    },
     RefreshTokenService,
     {
       provide: SessionLookupService,
@@ -65,14 +90,17 @@ import {
       inject: [
         PrismaService,
         RefreshTokenService,
+        SessionRefreshRateLimitService,
       ],
       useFactory: (
         prisma: PrismaService,
         refreshTokens: RefreshTokenService,
+        refreshLimiter: SessionRefreshRateLimitService,
       ): SessionRotationService =>
         new SessionRotationService(
           prisma,
           refreshTokens,
+          refreshLimiter,
         ),
     },
     {
@@ -95,6 +123,7 @@ import {
     },
   ],
   exports: [
+    SessionCookieOwnershipService,
     RefreshTokenService,
     SessionLookupService,
     SessionRevocationService,

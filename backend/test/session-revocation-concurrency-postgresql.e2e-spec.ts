@@ -1,4 +1,8 @@
 import {
+  SessionRefreshRateLimitService,
+} from '../src/auth/rate-limit/session-refresh-rate-limit.service.js';
+
+import {
   revokeAccountSessionsLocked,
 } from '../src/auth/session/session-account-revocation.policy.js';
 
@@ -513,6 +517,7 @@ describe('Session revocation PostgreSQL concurrency', () => {
       const controlledRotation = new SessionRotationService(
         prisma,
         new ControlledRefreshTokenService(),
+        module!.get(SessionRefreshRateLimitService),
       );
 
       function revoke() {

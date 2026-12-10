@@ -19,6 +19,10 @@ import {
   LoginWorkflowService,
 } from './login-workflow.service.js';
 
+import {
+  RefreshWorkflowService,
+} from './refresh-workflow.service.js';
+
 @Module({
   imports: [
     AuthModule,
@@ -30,10 +34,12 @@ import {
     RegistrationWorkflowService,
     DummyPasswordVerificationService,
     LoginWorkflowService,
+    RefreshWorkflowService,
   ],
   exports: [
     RegistrationWorkflowService,
     LoginWorkflowService,
+    RefreshWorkflowService,
   ],
 })
 export class AuthWorkflowModule {}
