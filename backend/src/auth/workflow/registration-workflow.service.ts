@@ -1,8 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 
 import {
   AccountCreationService,
 } from '../account/account-creation.service.js';
+
+import {
+  EmailVerificationDeliveryService,
+} from '../email/email-verification-delivery.service.js';
 
 import type {
   OwnAccountResponse,
@@ -14,25 +22,52 @@ import type {
 
 @Injectable()
 export class RegistrationWorkflowService {
+  private readonly logger = new Logger(
+    RegistrationWorkflowService.name,
+  );
+
   constructor(
+    @Inject(AccountCreationService)
     private readonly accountCreation: AccountCreationService,
+
+    @Inject(EmailVerificationDeliveryService)
+    private readonly delivery: EmailVerificationDeliveryService,
   ) {}
 
   /**
-   * Internal password registration workflow.
+   * Creates an unverified password account, then attempts
+   * verification email delivery after account persistence.
    *
-   * The caller supplies a validated registration DTO.
-   * Account creation independently validates the account
-   * fields and preserves the existing persistence policy.
-   *
-   * Creates an email-unverified account only.
-   * Does not issue sessions or tokens, send email,
-   * grant auction permissions or define a public
-   * HTTP registration response.
+   * Delivery failure cannot undo successful registration.
+   * No session, auction permission or plaintext token is
+   * returned by this workflow.
    */
   async register(
     input: RegisterDto,
   ): Promise<OwnAccountResponse> {
-    return this.accountCreation.createPasswordAccount(input);
+    const account =
+      await this.accountCreation.createPasswordAccount(input);
+
+    try {
+      const result = await this.delivery.deliver(account.id);
+
+      if (result.kind !== 'SENT') {
+        this.reportDeliveryFailure();
+      }
+    } catch {
+      this.reportDeliveryFailure();
+    }
+
+    return account;
+  }
+
+  private reportDeliveryFailure(): void {
+    try {
+      this.logger.warn(
+        'Registration verification email was not confirmed.',
+      );
+    } catch {
+      // Logging failure must not change committed registration.
+    }
   }
 }

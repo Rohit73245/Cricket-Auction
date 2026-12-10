@@ -9,7 +9,26 @@ import { validate } from 'class-validator';
 import { RegisterDto } from '../dto/register.dto.js';
 import { LoginDto } from '../dto/login.dto.js';
 
-export type AuthBodyKind = 'REGISTER' | 'LOGIN';
+import {
+  VerifyEmailDto,
+  ResendVerificationDto,
+} from '../dto/email-verification.dto.js';
+
+export type AuthBodyKind =
+  | 'REGISTER'
+  | 'LOGIN'
+  | 'VERIFY_EMAIL'
+  | 'RESEND_VERIFICATION';
+
+type AuthRequestDto =
+  | RegisterDto
+  | LoginDto
+  | VerifyEmailDto
+  | ResendVerificationDto;
+
+const VERIFY_EMAIL_FIELDS = Object.freeze(['token']);
+
+const RESEND_VERIFICATION_FIELDS = Object.freeze(['email']);
 
 const REGISTER_FIELDS = Object.freeze([
   'fullName',
@@ -33,13 +52,18 @@ function invalidRequest(): BadRequestException {
 export class AuthBodyValidationPipe
   implements PipeTransform<
     unknown,
-    Promise<RegisterDto | LoginDto>
+    Promise<AuthRequestDto>
   >
 {
   constructor(
     private readonly kind: AuthBodyKind,
   ) {
-    if (kind !== 'REGISTER' && kind !== 'LOGIN') {
+    if (
+      kind !== 'REGISTER' &&
+      kind !== 'LOGIN' &&
+      kind !== 'VERIFY_EMAIL' &&
+      kind !== 'RESEND_VERIFICATION'
+    ) {
       throw new Error(
         'Unsupported authentication body type.',
       );
@@ -48,10 +72,13 @@ export class AuthBodyValidationPipe
 
   async transform(
     input: unknown,
-  ): Promise<RegisterDto | LoginDto> {
-    const fields = this.kind === 'REGISTER'
-      ? REGISTER_FIELDS
-      : LOGIN_FIELDS;
+  ): Promise<AuthRequestDto> {
+    const fields = {
+      REGISTER: REGISTER_FIELDS,
+      LOGIN: LOGIN_FIELDS,
+      VERIFY_EMAIL: VERIFY_EMAIL_FIELDS,
+      RESEND_VERIFICATION: RESEND_VERIFICATION_FIELDS,
+    }[this.kind];
 
     if (
       typeof input !== 'object' ||
@@ -105,17 +132,32 @@ export class AuthBodyValidationPipe
       enableImplicitConversion: false,
     };
 
-    const dto = this.kind === 'REGISTER'
-      ? plainToInstance(
-          RegisterDto,
-          safeBody,
-          options,
-        )
-      : plainToInstance(
-          LoginDto,
+    let dto: AuthRequestDto;
+
+    switch (this.kind) {
+      case 'REGISTER':
+        dto = plainToInstance(RegisterDto, safeBody, options);
+        break;
+
+      case 'LOGIN':
+        dto = plainToInstance(LoginDto, safeBody, options);
+        break;
+
+      case 'VERIFY_EMAIL':
+        dto = plainToInstance(VerifyEmailDto, safeBody, options);
+        break;
+
+      case 'RESEND_VERIFICATION':
+        dto = plainToInstance(
+          ResendVerificationDto,
           safeBody,
           options,
         );
+        break;
+
+      default:
+        throw invalidRequest();
+    }
 
     const errors = await validate(dto, {
       whitelist: true,

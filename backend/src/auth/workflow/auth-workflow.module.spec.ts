@@ -1,8 +1,12 @@
+import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
+import { ResendVerificationWorkflowService } from './resend-verification-workflow.service.js';
+
 import {
   RefreshWorkflowService,
 } from './refresh-workflow.service.js';
 
 import 'reflect-metadata';
+import { AuthEmailModule } from '../email/auth-email.module.js';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it } from 'vitest';
 import { AuthModule } from '../auth.module.js';
@@ -52,18 +56,21 @@ describe('AuthWorkflowModule foundation', () => {
     expect(imports).toContain(SessionModule);
   });
 
-  it('imports exactly the four approved modules', () => {
+  it('imports exactly the six approved modules', () => {
     const imports = Reflect.getMetadata(
       MODULE_METADATA.IMPORTS,
       AuthWorkflowModule,
     );
 
-    expect(imports).toEqual([
+    expect(imports).toHaveLength(6);
+    expect(imports).toEqual(expect.arrayContaining([
       AuthModule,
       AccountModule,
       SessionModule,
       AccountLoginRateLimitModule,
-    ]);
+      AuthEmailModule,
+      AuthRateLimitModule,
+    ]));
   });
 
   it('does not expose public controllers', () => {
@@ -86,6 +93,7 @@ describe('AuthWorkflowModule foundation', () => {
       DummyPasswordVerificationService,
       LoginWorkflowService,
       RefreshWorkflowService,
+      ResendVerificationWorkflowService,
     ]);
   });
 
@@ -99,6 +107,7 @@ describe('AuthWorkflowModule foundation', () => {
       RegistrationWorkflowService,
       LoginWorkflowService,
       RefreshWorkflowService,
+      ResendVerificationWorkflowService,
     ]);
   });
 
@@ -108,6 +117,8 @@ describe('AuthWorkflowModule foundation', () => {
       AccountModule,
       SessionModule,
       AccountLoginRateLimitModule,
+      AuthEmailModule,
+      AuthRateLimitModule,
     ]) {
       const imports = Reflect.getMetadata(
         MODULE_METADATA.IMPORTS,

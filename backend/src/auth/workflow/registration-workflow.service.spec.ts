@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  Logger,
   ConflictException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -27,6 +29,10 @@ import type {
 import {
   RegistrationWorkflowService,
 } from './registration-workflow.service.js';
+
+import type {
+  EmailVerificationDeliveryService,
+} from '../email/email-verification-delivery.service.js';
 
 const PASSWORD = ' SyntheticWorkflowPassword45 ';
 
@@ -52,15 +58,29 @@ describe('RegistrationWorkflowService', () => {
   const createPasswordAccount =
     vi.fn<AccountCreationService['createPasswordAccount']>();
 
+  const deliver =
+    vi.fn<EmailVerificationDeliveryService['deliver']>();
+
   let service: RegistrationWorkflowService;
 
   beforeEach(() => {
     createPasswordAccount.mockReset();
     createPasswordAccount.mockResolvedValue(ACCOUNT);
 
-    service = new RegistrationWorkflowService({
-      createPasswordAccount,
-    } as unknown as AccountCreationService);
+    deliver.mockReset();
+    deliver.mockResolvedValue({ kind: 'SENT' });
+
+    vi.spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    service = new RegistrationWorkflowService(
+      { createPasswordAccount } as unknown as AccountCreationService,
+      { deliver } as unknown as EmailVerificationDeliveryService,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('Successful registration and delegation', () => {
@@ -265,4 +285,156 @@ describe('RegistrationWorkflowService', () => {
       expect(createPasswordAccount).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('Verification email delivery', () => {
+    it('delivers using the persisted account identity', async () => {
+      await service.register(INPUT);
+
+      expect(deliver).toHaveBeenCalledExactlyOnceWith(
+        ACCOUNT.id,
+      );
+    });
+
+    it('waits for account creation before initiating delivery', async () => {
+      let finish!: (account: OwnAccountResponse) => void;
+
+      createPasswordAccount.mockReturnValueOnce(
+        new Promise<OwnAccountResponse>((resolve) => {
+          finish = resolve;
+        }),
+      );
+
+      const pending = service.register(INPUT);
+
+      expect(deliver).not.toHaveBeenCalled();
+
+      finish(ACCOUNT);
+
+      await expect(pending).resolves.toBe(ACCOUNT);
+
+      expect(deliver).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not deliver when account creation fails', async () => {
+      const error = new ConflictException('Synthetic conflict');
+
+      createPasswordAccount.mockRejectedValueOnce(error);
+
+      await expect(service.register(INPUT)).rejects.toBe(error);
+
+      expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'NOT_ELIGIBLE',
+      'COOLDOWN',
+      'DELIVERY_FAILED',
+    ] as const)(
+      'preserves registration success for %s',
+      async (kind) => {
+        deliver.mockResolvedValueOnce({ kind });
+
+        await expect(service.register(INPUT))
+          .resolves.toBe(ACCOUNT);
+
+        expect(deliver).toHaveBeenCalledTimes(1);
+        expect(createPasswordAccount).toHaveBeenCalledTimes(1);
+
+        expect(Logger.prototype.warn)
+          .toHaveBeenCalledExactlyOnceWith(
+            'Registration verification email was not confirmed.',
+          );
+      },
+    );
+
+    it.each([
+      new Error('Synthetic SMTP secret'),
+      new ServiceUnavailableException('Synthetic token secret'),
+      'Synthetic sensitive failure',
+      null,
+      undefined,
+    ])(
+      'preserves successful registration after delivery rejection',
+      async (error) => {
+        deliver.mockRejectedValueOnce(error);
+
+        await expect(service.register(INPUT))
+          .resolves.toBe(ACCOUNT);
+
+        expect(deliver).toHaveBeenCalledTimes(1);
+        expect(createPasswordAccount).toHaveBeenCalledTimes(1);
+
+        expect(Logger.prototype.warn)
+          .toHaveBeenCalledExactlyOnceWith(
+            'Registration verification email was not confirmed.',
+          );
+      },
+    );
+
+    it('handles synchronous delivery exceptions', async () => {
+      deliver.mockImplementationOnce(() => {
+        throw new Error('Synthetic secret');
+      });
+
+      await expect(service.register(INPUT))
+        .resolves.toBe(ACCOUNT);
+    });
+
+    it('preserves successful registration if logging fails', async () => {
+      deliver.mockResolvedValueOnce({
+        kind: 'DELIVERY_FAILED',
+      });
+
+      vi.mocked(Logger.prototype.warn)
+        .mockImplementationOnce(() => {
+          throw new Error('Synthetic logging failure');
+        });
+
+      await expect(service.register(INPUT))
+        .resolves.toBe(ACCOUNT);
+    });
+
+    it('does not log a delivery warning on success', async () => {
+      await service.register(INPUT);
+
+      expect(Logger.prototype.warn).not.toHaveBeenCalled();
+    });
+
+    it('does not expose delivery metadata', async () => {
+      const result = await service.register(INPUT);
+
+      expect(result).toBe(ACCOUNT);
+      expect(result).not.toHaveProperty('kind');
+      expect(result).not.toHaveProperty('token');
+      expect(result).not.toHaveProperty('deliveryStatus');
+      expect(result).not.toHaveProperty('sessionId');
+    });
+
+    it('waits for the delivery attempt to settle', async () => {
+      let finish!: () => void;
+
+      deliver.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve({ kind: 'SENT' });
+        }),
+      );
+
+      let completed = false;
+
+      const pending = service.register(INPUT).then(result => {
+        completed = true;
+        return result;
+      });
+
+      await Promise.resolve();
+
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(completed).toBe(false);
+
+      finish();
+
+      await expect(pending).resolves.toBe(ACCOUNT);
+    });
+  });
+
 });

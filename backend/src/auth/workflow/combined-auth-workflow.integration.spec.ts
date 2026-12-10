@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 
 import {
+  EmailVerificationDeliveryService,
+} from '../email/email-verification-delivery.service.js';
+
+import {
   createHash,
   randomBytes,
   randomUUID,
@@ -619,6 +623,10 @@ describe('Combined internal authentication workflow integration', () => {
       .useValue(CONFIG)
       .overrideProvider(PrismaService)
       .useValue(database.prisma)
+      .overrideProvider(EmailVerificationDeliveryService)
+      .useValue({
+        deliver: vi.fn().mockResolvedValue(undefined),
+      })
       .compile();
 
     await module.init();

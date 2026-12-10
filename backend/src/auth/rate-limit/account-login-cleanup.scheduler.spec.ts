@@ -660,6 +660,11 @@ describe('AccountLoginCleanupScheduler shutdown lifecycle', () => {
   });
 
   it('completes shutdown safely when active cleanup rejects', async () => {
+    const errorSpy = vi.spyOn(
+      Logger.prototype,
+      'error',
+    ).mockImplementation(() => undefined);
+
     const { scheduler, cleanup } = shutdownFixture();
     const pending = pendingCleanup();
 
@@ -678,9 +683,19 @@ describe('AccountLoginCleanupScheduler shutdown lifecycle', () => {
     await scheduler.runCleanup();
 
     expect(cleanup).toHaveBeenCalledTimes(1);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Account login cleanup execution failed.',
+    );
   });
 
   it('completes shutdown safely after synchronous cleanup failure', async () => {
+    const errorSpy = vi.spyOn(
+      Logger.prototype,
+      'error',
+    ).mockImplementation(() => undefined);
+
     const { scheduler, cleanup } = shutdownFixture();
 
     cleanup.mockImplementationOnce(() => {
@@ -697,6 +712,11 @@ describe('AccountLoginCleanupScheduler shutdown lifecycle', () => {
     await scheduler.runCleanup();
 
     expect(cleanup).toHaveBeenCalledTimes(1);
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Account login cleanup execution failed.',
+    );
   });
 
   it('observes active work when shutdown immediately follows scheduling', async () => {

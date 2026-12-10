@@ -17,6 +17,10 @@ import {
   SessionRefreshRateLimitService,
 } from './session-refresh-rate-limit.service.js';
 
+import {
+  AccountEmailRateLimitService,
+} from './account-email-rate-limit.service.js';
+
 @Module({
   imports: [
     ThrottlerModule.forRoot(createAuthRateLimitOptions()),
@@ -30,10 +34,19 @@ import {
       ): SessionRefreshRateLimitService =>
         new SessionRefreshRateLimitService(storage),
     },
+    {
+      provide: AccountEmailRateLimitService,
+      inject: [getStorageToken()],
+      useFactory: (
+        storage: ThrottlerStorage,
+      ): AccountEmailRateLimitService =>
+        new AccountEmailRateLimitService(storage),
+    },
   ],
   exports: [
     ThrottlerModule,
     SessionRefreshRateLimitService,
+    AccountEmailRateLimitService,
   ],
 })
 export class AuthRateLimitModule {}

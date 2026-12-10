@@ -35,6 +35,14 @@ describe('Authentication JSON route policy', () => {
     '/api/v1/auth/register/',
     '/api/v1/auth/login//',
     '/api/v1/auth/register//',
+    '/api/v1/auth/verify-email',
+    '/api/v1/auth/resend-verification',
+    '/API/V1/AUTH/VERIFY-EMAIL',
+    '/API/V1/AUTH/RESEND-VERIFICATION',
+    '/api/v1/auth/verify-email/',
+    '/api/v1/auth/resend-verification/',
+    '/api/v1/auth/verify-email//',
+    '/api/v1/auth/resend-verification//',
   ])('protects POST %s', path => {
     expect(
       requiresStrictAuthJson('POST', path),
@@ -49,6 +57,12 @@ describe('Authentication JSON route policy', () => {
     '/api/v1/auth/google',
     '/api/v1/auth/login-extra',
     '/api/v1/auth/register-extra',
+    '/api/v1/auth/verify-email-extra',
+    '/api/v1/auth/resend-verification-extra',
+    '/api/v1/auth/verify-email/extra',
+    '/api/v1/auth/resend-verification/extra',
+    '/api/v1/auth/%76erify-email',
+    '/api/v1/auth//resend-verification',
     '/api/v1/auth/login/extra',
     '/api/v1/auth/register/extra',
     '/api/v1/auctions',
@@ -101,6 +115,16 @@ class RouteProbeController {
 
   @Post('auth/register')
   register(@Body() body: unknown) {
+    return body;
+  }
+
+  @Post('auth/verify-email')
+  verifyEmail(@Body() body: unknown) {
+    return body;
+  }
+
+  @Post('auth/resend-verification')
+  resendVerification(@Body() body: unknown) {
     return body;
   }
 
@@ -161,6 +185,14 @@ describe('Authentication JSON route integration', () => {
     'register/',
     'login?source=test',
     'register?source=test',
+    'verify-email',
+    'resend-verification',
+    'VERIFY-EMAIL',
+    'RESEND-VERIFICATION',
+    'verify-email/',
+    'resend-verification/',
+    'verify-email?source=test',
+    'resend-verification?source=test',
   ])('preserves valid JSON on %s', async route => {
     const response = await request(
       app.getHttpServer(),
@@ -183,6 +215,14 @@ describe('Authentication JSON route integration', () => {
     'register/',
     'login?source=test',
     'register?source=test',
+    'verify-email',
+    'resend-verification',
+    'VERIFY-EMAIL',
+    'RESEND-VERIFICATION',
+    'verify-email/',
+    'resend-verification/',
+    'verify-email?source=test',
+    'resend-verification?source=test',
   ])('rejects duplicate JSON on %s', async route => {
     const response = await request(
       app.getHttpServer(),
@@ -202,6 +242,8 @@ describe('Authentication JSON route integration', () => {
   it.each([
     'login',
     'register',
+    'verify-email',
+    'resend-verification',
   ])('rejects form requests on %s', async route => {
     await request(app.getHttpServer())
       .post(`/api/v1/auth/${route}`)
@@ -271,6 +313,8 @@ describe('Authentication JSON route integration', () => {
   it.each([
     'login',
     'register',
+    'verify-email',
+    'resend-verification',
   ])('preserves CORS preflight on %s', async route => {
     const response = await request(
       app.getHttpServer(),
@@ -294,6 +338,10 @@ describe('Authentication JSON route integration', () => {
     'registe%72',
     '/login',
     '/register',
+    '%76erify-email',
+    'resend-verificatio%6e',
+    '/verify-email',
+    '/resend-verification',
   ])('does not expose alternate route %s',
     async route => {
       await request(app.getHttpServer())
@@ -302,4 +350,28 @@ describe('Authentication JSON route integration', () => {
         .expect(404);
     },
   );
+});
+
+
+describe('Email authentication JSON method policy', () => {
+  it.each([
+    'GET',
+    'HEAD',
+    'OPTIONS',
+    'PUT',
+    'PATCH',
+    'DELETE',
+  ])('does not select %s email requests', method => {
+    for (const route of [
+      'verify-email',
+      'resend-verification',
+    ]) {
+      expect(
+        requiresStrictAuthJson(
+          method,
+          `/api/v1/auth/${route}`,
+        ),
+      ).toBe(false);
+    }
+  });
 });

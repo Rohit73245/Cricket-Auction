@@ -1,4 +1,12 @@
 import { Module } from '@nestjs/common';
+
+import {
+  AuthTokenModule,
+} from '../token/auth-token.module.js';
+
+import {
+  AuthEmailController,
+} from './auth-email.controller.js';
 import { AuthConfigModule } from '../../config/auth-config.module.js';
 
 import { AuthModule } from '../auth.module.js';
@@ -40,12 +48,14 @@ import {
     AuthWorkflowModule,
     SessionModule,
     AccountModule,
+    AuthTokenModule,
   ],
   controllers: [
     AuthController,
     AuthRefreshController,
     AuthLogoutController,
     AuthAccountController,
+    AuthEmailController,
   ],
   providers: [AuthenticatedSessionService],
   exports: [AuthenticatedSessionService],

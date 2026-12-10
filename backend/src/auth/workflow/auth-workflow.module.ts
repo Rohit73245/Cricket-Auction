@@ -1,3 +1,6 @@
+import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
+import { ResendVerificationWorkflowService } from './resend-verification-workflow.service.js';
+
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth.module.js';
 import { AccountModule } from '../account/account.module.js';
@@ -23,23 +26,31 @@ import {
   RefreshWorkflowService,
 } from './refresh-workflow.service.js';
 
+import {
+  AuthEmailModule,
+} from '../email/auth-email.module.js';
+
 @Module({
   imports: [
     AuthModule,
     AccountModule,
     SessionModule,
     AccountLoginRateLimitModule,
+    AuthEmailModule,
+    AuthRateLimitModule,
   ],
   providers: [
     RegistrationWorkflowService,
     DummyPasswordVerificationService,
     LoginWorkflowService,
     RefreshWorkflowService,
+    ResendVerificationWorkflowService,
   ],
   exports: [
     RegistrationWorkflowService,
     LoginWorkflowService,
     RefreshWorkflowService,
+    ResendVerificationWorkflowService,
   ],
 })
 export class AuthWorkflowModule {}

@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 
 import {
+  EmailVerificationDeliveryService,
+} from '../email/email-verification-delivery.service.js';
+
+import {
   AccountLoginRateLimitModule,
 } from '../rate-limit/account-login-rate-limit.module.js';
 
@@ -198,6 +202,10 @@ describe('Registration workflow runtime integration', () => {
       .useValue(TEST_CONFIG)
       .overrideProvider(PrismaService)
       .useValue(prisma)
+      .overrideProvider(EmailVerificationDeliveryService)
+      .useValue({
+        deliver: vi.fn().mockResolvedValue(undefined),
+      })
       .compile();
 
     await module.init();
@@ -284,6 +292,22 @@ describe('Registration workflow runtime integration', () => {
         .select(AuthWorkflowModule)
         .get(RegistrationWorkflowService, { strict: true }),
     );
+  });
+
+  it('requests verification delivery after account persistence', async () => {
+    const delivery = context().get(EmailVerificationDeliveryService);
+
+    const result = await workflow().register(INPUT);
+
+    expect(delivery.deliver).toHaveBeenCalledOnce();
+    expect(delivery.deliver).toHaveBeenCalledWith(result.id);
+
+    expect(prisma.user.create.mock.invocationCallOrder[0])
+      .toBeLessThan(
+        vi.mocked(delivery.deliver).mock.invocationCallOrder[0],
+      );
+
+    expect(result).toStrictEqual(EXPECTED_ACCOUNT);
   });
 
   it('delegates to the real shared account creation service', async () => {
@@ -465,7 +489,7 @@ describe('Registration workflow runtime integration', () => {
     expect(prisma.user.create).toHaveBeenCalledOnce();
   });
 
-  it('does not create sessions or issue authentication tokens', async () => {
+  it('does not create sessions or issue login credentials', async () => {
     const sessions = context()
       .select(SessionModule)
       .get(SessionCreationService, { strict: true });

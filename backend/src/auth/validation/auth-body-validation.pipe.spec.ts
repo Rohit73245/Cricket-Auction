@@ -14,6 +14,10 @@ import {
 
 import { RegisterDto } from '../dto/register.dto.js';
 import { LoginDto } from '../dto/login.dto.js';
+import {
+  VerifyEmailDto,
+  ResendVerificationDto,
+} from '../dto/email-verification.dto.js';
 
 const REGISTER = Object.freeze({
   fullName: 'Rohit Bhosale',
@@ -310,6 +314,13 @@ describe('AuthBodyValidationPipe', () => {
 
           const dto = await pipe.transform(body);
 
+          if (
+            !(dto instanceof RegisterDto) &&
+            !(dto instanceof LoginDto)
+          ) {
+            throw new Error('Unexpected credential DTO.');
+          }
+
           expect(dto.password).toBe(password);
 
           expect(JSON.stringify(body))
@@ -422,4 +433,233 @@ describe('AuthBodyValidationPipe', () => {
       await expectRejected(pipe, LOGIN);
     },
   );
+});
+
+
+describe('Email verification request validation', () => {
+  const TOKEN = Buffer.alloc(32, 7).toString('base64url');
+  const EMAIL = 'player@example.com';
+
+  const verify = new AuthBodyValidationPipe('VERIFY_EMAIL');
+
+  const resend = new AuthBodyValidationPipe(
+    'RESEND_VERIFICATION',
+  );
+
+  it('returns the exact verification DTO', async () => {
+    const dto = await verify.transform({ token: TOKEN });
+
+    expect(dto).toBeInstanceOf(VerifyEmailDto);
+    expect(dto).toEqual({ token: TOKEN });
+    expect(Object.keys(dto)).toEqual(['token']);
+  });
+
+  it.each([
+    EMAIL,
+    'PLAYER@EXAMPLE.COM',
+    '  Player@Example.COM  ',
+  ])('preserves valid submitted email: %s', async email => {
+    const input = Object.freeze({ email });
+    const dto = await resend.transform(input);
+
+    expect(dto).toBeInstanceOf(ResendVerificationDto);
+    expect(dto).toEqual({ email });
+    expect(dto).not.toBe(input);
+    expect(input.email).toBe(email);
+  });
+
+  it.each([
+    '',
+    ' ',
+    TOKEN.slice(1),
+    TOKEN + 'A',
+    TOKEN + '=',
+    ' ' + TOKEN,
+    TOKEN + ' ',
+    TOKEN + '\n',
+    TOKEN.slice(0, -1) + '+',
+    TOKEN.slice(0, -1) + '/',
+    TOKEN.slice(0, -1) + 'B',
+    'a'.repeat(1000),
+  ])('rejects malformed or noncanonical tokens', async token => {
+    await expectRejected(verify, { token });
+  });
+
+  it.each([
+    '',
+    ' ',
+    'player',
+    'player@',
+    '@example.com',
+    'player@example',
+    'player example@example.com',
+    'Player <player@example.com>',
+    'player@example.com,other@example.com',
+    'player@example.com\u0000',
+    'a'.repeat(255) + '@example.com',
+  ])('rejects invalid resend email', async email => {
+    await expectRejected(resend, { email });
+  });
+
+  const configurations = [
+    {
+      kind: 'VERIFY_EMAIL' as const,
+      field: 'token',
+      valid: { token: TOKEN },
+    },
+    {
+      kind: 'RESEND_VERIFICATION' as const,
+      field: 'email',
+      valid: { email: EMAIL },
+    },
+  ];
+
+  describe.each(configurations)(
+    '$kind strict body security',
+    ({ kind, field, valid }) => {
+      const pipe = new AuthBodyValidationPipe(kind);
+
+      it.each([
+        null,
+        undefined,
+        false,
+        123,
+        '',
+        [],
+        {},
+        new Date(),
+        new Map(),
+        Buffer.from('synthetic'),
+      ].map(value => [value]))(
+        'rejects invalid body structure',
+        async value => {
+          await expectRejected(pipe, value);
+        },
+      );
+
+      it.each([
+        null,
+        undefined,
+        false,
+        123,
+        [],
+        {},
+        ['synthetic'],
+      ].map(value => [value]))(
+        'rejects incorrect field type',
+        async value => {
+          await expectRejected(pipe, { [field]: value });
+        },
+      );
+
+      it.each([
+        'userId',
+        'role',
+        'password',
+        'passwordHash',
+        'emailVerifiedAt',
+        'constructor',
+        'prototype',
+        '__proto__',
+        'toString',
+        'hasOwnProperty',
+        'accessToken',
+        'refreshToken',
+      ])('rejects unexpected property %s', async key => {
+        await expectRejected(pipe, {
+          ...valid,
+          [key]: 'synthetic',
+        });
+      });
+
+      it('rejects inherited fields', async () => {
+        await expectRejected(pipe, Object.create(valid));
+      });
+
+      it('rejects custom prototypes', async () => {
+        await expectRejected(
+          pipe,
+          Object.assign(Object.create({ role: 'ADMIN' }), valid),
+        );
+      });
+
+      it('accepts valid null-prototype objects', async () => {
+        const input = Object.assign(Object.create(null), valid);
+        expect(await pipe.transform(input)).toEqual(valid);
+      });
+
+      it('rejects symbol properties', async () => {
+        await expectRejected(pipe, {
+          ...valid,
+          [Symbol('synthetic')]: true,
+        });
+      });
+
+      it('rejects non-enumerable fields', async () => {
+        const input = { ...valid };
+
+        Object.defineProperty(input, field, {
+          enumerable: false,
+        });
+
+        await expectRejected(pipe, input);
+      });
+
+      it('rejects accessors without invoking them', async () => {
+        const getter = vi.fn(() => 'synthetic');
+        const input = { ...valid };
+
+        Object.defineProperty(input, field, {
+          enumerable: true,
+          get: getter,
+        });
+
+        await expectRejected(pipe, input);
+        expect(getter).not.toHaveBeenCalled();
+      });
+
+      it('rejects JSON prototype pollution fields', async () => {
+        const input = JSON.parse(
+          JSON.stringify(valid).slice(0, -1) +
+          ',"__proto__":{"polluted":true}}',
+        );
+
+        await expectRejected(pipe, input);
+
+        expect(
+          Object.hasOwn(Object.prototype, 'polluted'),
+        ).toBe(false);
+      });
+
+      it('does not mutate frozen input', async () => {
+        const input = Object.freeze({ ...valid });
+        const original = JSON.stringify(input);
+        const result = await pipe.transform(input);
+
+        expect(result).toEqual(valid);
+        expect(result).not.toBe(input);
+        expect(JSON.stringify(input)).toBe(original);
+      });
+
+      it('rejects existing credential request bodies', async () => {
+        await expectRejected(pipe, REGISTER);
+        await expectRejected(pipe, LOGIN);
+      });
+    },
+  );
+
+  it('rejects email-only bodies on verification', async () => {
+    await expectRejected(verify, { email: EMAIL });
+  });
+
+  it('rejects token-only bodies on resend', async () => {
+    await expectRejected(resend, { token: TOKEN });
+  });
+
+  it('rejects mixed verification and resend fields', async () => {
+    const input = { token: TOKEN, email: EMAIL };
+
+    await expectRejected(verify, input);
+    await expectRejected(resend, input);
+  });
 });

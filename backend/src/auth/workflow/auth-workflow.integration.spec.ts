@@ -2,7 +2,7 @@ import 'reflect-metadata';
 
 import { randomBytes } from 'node:crypto';
 
-import { Module } from '@nestjs/common';
+import { Module, Logger } from '@nestjs/common';
 
 import {
   Test,
@@ -43,6 +43,24 @@ import { SessionRotationService } from '../session/session-rotation.service.js';
 import { SessionRevocationService } from '../session/session-revocation.service.js';
 
 import { AuthWorkflowModule } from './auth-workflow.module.js';
+
+import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
+import { AccountEmailRateLimitService } from '../rate-limit/account-email-rate-limit.service.js';
+import { AuthEmailModule } from '../email/auth-email.module.js';
+import { EmailVerificationDeliveryService } from '../email/email-verification-delivery.service.js';
+import { ResendVerificationWorkflowService, RESEND_VERIFICATION_RESPONSE } from './resend-verification-workflow.service.js';
+
+const RESEND_PROBE = Symbol('RESEND_PROBE');
+
+@Module({
+  imports: [AuthWorkflowModule],
+  providers: [{
+    provide: RESEND_PROBE,
+    inject: [ResendVerificationWorkflowService],
+    useFactory: (service: ResendVerificationWorkflowService) => service,
+  }],
+})
+class ResendProbeModule {}
 
 const TEST_AUTH_CONFIG = parseAuthConfig({
   NODE_ENV: 'test',
@@ -128,6 +146,7 @@ describe('AuthWorkflowModule runtime integration', () => {
       imports: [
         AuthWorkflowModule,
         WorkflowProbeModule,
+        ResendProbeModule,
       ],
     })
       .overrideProvider(AUTH_CONFIG)
@@ -145,6 +164,7 @@ describe('AuthWorkflowModule runtime integration', () => {
         expect(operation).not.toHaveBeenCalled();
       }
     } finally {
+      vi.restoreAllMocks();
       testingModule = undefined;
     }
   });
@@ -262,5 +282,138 @@ describe('AuthWorkflowModule runtime integration', () => {
     }
 
     expect(index).toBe(13);
+  });
+
+  function resendWorkflow(): ResendVerificationWorkflowService {
+    return context()
+      .select(AuthWorkflowModule)
+      .get(ResendVerificationWorkflowService, { strict: true });
+  }
+
+  function resendFixture() {
+    const userId = '12345678-1234-4234-8234-123456789abc';
+
+    const accounts = context()
+      .select(AccountModule)
+      .get(AccountLookupService, { strict: true });
+
+    const limiter = context()
+      .select(AuthRateLimitModule)
+      .get(AccountEmailRateLimitService, { strict: true });
+
+    const delivery = context()
+      .select(AuthEmailModule)
+      .get(EmailVerificationDeliveryService, { strict: true });
+
+    const lookup = vi.spyOn(accounts, 'findForAuthentication')
+      .mockResolvedValue({
+        id: userId,
+        emailVerifiedAt: null,
+      } as unknown as NonNullable<
+        Awaited<ReturnType<AccountLookupService['findForAuthentication']>>
+      >);
+
+    const send = vi.spyOn(delivery, 'deliver')
+      .mockResolvedValue({ kind: 'SENT' });
+
+    const limit = vi.spyOn(limiter, 'assertAllowed');
+
+    const warn = vi.spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    return { userId, lookup, send, limit, warn, limiter };
+  }
+
+  it('exports the real resend workflow to a consuming module', () => {
+    const exported = context()
+      .select(ResendProbeModule)
+      .get(RESEND_PROBE, { strict: true });
+
+    expect(exported).toBe(resendWorkflow());
+    expect(exported).toBeInstanceOf(ResendVerificationWorkflowService);
+  });
+
+  it('uses the shared account lookup, limiter and delivery providers', async () => {
+    const f = resendFixture();
+
+    expect(await resendWorkflow().resend('PLAYER@EXAMPLE.COM'))
+      .toBe(RESEND_VERIFICATION_RESPONSE);
+
+    expect(f.lookup)
+      .toHaveBeenCalledExactlyOnceWith('player@example.com');
+
+    expect(f.limit)
+      .toHaveBeenCalledExactlyOnceWith('resendVerification', f.userId);
+
+    expect(f.send).toHaveBeenCalledExactlyOnceWith(f.userId);
+    expect(f.warn).not.toHaveBeenCalled();
+  });
+
+  it('enforces the real three-request account limit', async () => {
+    const f = resendFixture();
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        resendWorkflow().resend('player@example.com'),
+      ),
+    );
+
+    expect(results.every(
+      (result) => result === RESEND_VERIFICATION_RESPONSE,
+    )).toBe(true);
+
+    expect(f.limit).toHaveBeenCalledTimes(10);
+    expect(f.send).toHaveBeenCalledTimes(3);
+    expect(f.warn).not.toHaveBeenCalled();
+  });
+
+  it('shares counters with the existing account limiter', async () => {
+    const f = resendFixture();
+
+    await f.limiter.assertAllowed('resendVerification', f.userId);
+    await f.limiter.assertAllowed('resendVerification', f.userId);
+    await f.limiter.assertAllowed('resendVerification', f.userId);
+
+    expect(await resendWorkflow().resend('player@example.com'))
+      .toBe(RESEND_VERIFICATION_RESPONSE);
+
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps verification and resend account limits independent', async () => {
+    const f = resendFixture();
+
+    for (let index = 0; index < 10; index += 1) {
+      await f.limiter.assertAllowed('verifyEmail', f.userId);
+    }
+
+    expect(await resendWorkflow().resend('player@example.com'))
+      .toBe(RESEND_VERIFICATION_RESPONSE);
+
+    expect(f.send).toHaveBeenCalledExactlyOnceWith(f.userId);
+  });
+
+  it('returns the generic response for unknown accounts', async () => {
+    const f = resendFixture();
+    f.lookup.mockResolvedValue(null);
+
+    expect(await resendWorkflow().resend('player@example.com'))
+      .toBe(RESEND_VERIFICATION_RESPONSE);
+
+    expect(f.limit).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('preserves the generic response on delivery failure', async () => {
+    const f = resendFixture();
+    f.send.mockResolvedValue({ kind: 'DELIVERY_FAILED' });
+
+    expect(await resendWorkflow().resend('player@example.com'))
+      .toBe(RESEND_VERIFICATION_RESPONSE);
+
+    expect(f.warn).toHaveBeenCalledExactlyOnceWith(
+      'Verification resend could not be confirmed.',
+    );
   });
 });
