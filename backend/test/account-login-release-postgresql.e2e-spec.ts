@@ -226,7 +226,7 @@ describe('Account login release PostgreSQL', () => {
 
   afterAll(async () => {
     databaseVerified = false;
-    await prisma?.onModuleDestroy();
+    await prisma?.onApplicationShutdown();
   }, 15000);
 
   it('deletes only the active target reservation', async () => {

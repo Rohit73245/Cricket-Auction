@@ -14,9 +14,19 @@ import {
   AccountLoginReleaseService,
 } from './account-login-release.service.js';
 
+import {
+  AccountLoginCleanupService,
+} from './account-login-cleanup.service.js';
+
+import {
+  AccountLoginCleanupScheduler,
+} from './account-login-cleanup.scheduler.js';
+
 @Module({
   imports: [PrismaModule],
   providers: [
+    AccountLoginCleanupService,
+    AccountLoginCleanupScheduler,
     AccountLoginReservationService,
     AccountLoginFailureService,
     AccountLoginReleaseService,
