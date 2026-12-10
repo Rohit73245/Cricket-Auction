@@ -13,6 +13,9 @@ import { createHttpCorsOptions } from './auth/http/http-cors.config.js';
 import {
   createAuthJsonRoutesMiddleware,
 } from './auth/validation/auth-json-routes.middleware.js';
+import {
+  authNoStoreMiddleware,
+} from './auth/http/auth-no-store.middleware.js';
 import { AppModule } from './app.module.js';
 
 const STARTUP_TIMEOUT_MS = 15000;
@@ -110,6 +113,10 @@ async function bootstrap(): Promise<void> {
     app.setGlobalPrefix('api/v1');
 
     app.enableShutdownHooks();
+
+    // Protect authentication responses before CORS,
+    // body parsing, guards and controller execution.
+    app.use(authNoStoreMiddleware);
 
     app.enableCors(createHttpCorsOptions(config));
 
