@@ -1,0 +1,438 @@
+import {
+  computed,
+  Injectable,
+  signal,
+} from '@angular/core';
+
+import type {
+  AccessCredentialsResponse,
+  OwnAccountResponse,
+} from '../models/auth.models';
+
+import {
+  parseAccessCredentialsResponse,
+  parseOwnAccountResponse,
+} from '../models/auth-response.validation';
+
+export type AuthStatus =
+  | 'UNINITIALIZED'
+  | 'RESTORING'
+  | 'ANONYMOUS'
+  | 'AUTHENTICATED';
+
+export interface AuthPublicState {
+  readonly status: AuthStatus;
+  readonly account: OwnAccountResponse | null;
+}
+
+interface AuthenticatedSession {
+  readonly credentials: AccessCredentialsResponse;
+  readonly account: OwnAccountResponse;
+  readonly expiresAt: number;
+}
+
+interface InternalAuthState {
+  readonly generation: number;
+  readonly status: AuthStatus;
+  readonly session: AuthenticatedSession | null;
+}
+
+export class AuthStateTransitionError extends Error {
+  constructor() {
+    super('Invalid authentication state transition.');
+    this.name = 'AuthStateTransitionError';
+  }
+}
+
+/**
+ * In-memory authentication state.
+ *
+ * Credentials are never persisted in browser storage.
+ * Public reactive state deliberately excludes access tokens.
+ *
+ * Generation checks prevent obsolete asynchronous operations
+ * from overwriting a newer authentication state.
+ *
+ * HTTP orchestration, refresh coordination and browser
+ * lifecycle handling belong to separate services.
+ */
+@Injectable({
+  providedIn: 'root',
+})
+export class AuthStateService {
+  readonly #internal = signal<InternalAuthState>({
+    generation: 0,
+    status: 'UNINITIALIZED',
+    session: null,
+  });
+
+  readonly state = computed<AuthPublicState>(() => {
+    const current = this.#internal();
+
+    return Object.freeze({
+      status: current.status,
+      account: current.session?.account ?? null,
+    });
+  });
+
+  readonly status = computed(
+    () => this.state().status,
+  );
+
+  readonly account = computed(
+    () => this.state().account,
+  );
+
+  readonly isAuthenticated = computed(
+    () => this.status() === 'AUTHENTICATED',
+  );
+
+  readonly isEmailVerified = computed(
+    () => this.account()?.emailVerified === true,
+  );
+
+  readonly isInitialized = computed(
+    () => {
+      const status = this.status();
+
+      return (
+        status === 'ANONYMOUS' ||
+        status === 'AUTHENTICATED'
+      );
+    },
+  );
+
+  /**
+   * Capture the current generation before an asynchronous
+   * authentication operation.
+   */
+  // Stable for the lifetime of an authenticated session.
+  // Account updates and credential rotation do not change it.
+  #sessionLifecycleId: number | null = null;
+
+  getSessionLifecycleId(): number | null {
+    return this.status() === 'AUTHENTICATED'
+      ? this.#sessionLifecycleId
+      : null;
+  }
+
+  getGeneration(): number {
+    return this.#internal().generation;
+  }
+
+  isCurrentGeneration(
+    generation: number,
+  ): boolean {
+    return (
+      Number.isSafeInteger(generation) &&
+      generation >= 0 &&
+      generation === this.#internal().generation
+    );
+  }
+
+  /**
+   * Start initial session restoration.
+   *
+   * Only an uninitialized state can enter restoration.
+   */
+  beginRestoration(): number {
+    const current = this.#internal();
+
+    if (current.status !== 'UNINITIALIZED') {
+      throw new AuthStateTransitionError();
+    }
+
+    const generation = this.nextGeneration(
+      current.generation,
+    );
+
+    this.#internal.set({
+      generation,
+      status: 'RESTORING',
+      session: null,
+    });
+
+    return generation;
+  }
+
+  /**
+   * Invalidate earlier operations before a new explicit
+   * authentication attempt.
+   *
+   * This clears local authentication only. Server-side
+   * session revocation remains the workflow's responsibility.
+   */
+  beginAuthentication(): number {
+    this.#sessionLifecycleId = null;
+    const current = this.#internal();
+
+    const generation = this.nextGeneration(
+      current.generation,
+    );
+
+    this.#internal.set({
+      generation,
+      status: 'ANONYMOUS',
+      session: null,
+    });
+
+    return generation;
+  }
+
+  /**
+   * Complete an authentication operation only if its
+   * generation is still current.
+   *
+   * receivedAt must be captured when the access credentials
+   * are received, before any subsequent account request.
+   */
+  establishSession(
+    generation: number,
+    credentials: AccessCredentialsResponse,
+    account: OwnAccountResponse,
+    receivedAt: number,
+  ): boolean {
+    if (!this.isCurrentGeneration(generation)) {
+      return false;
+    }
+
+    const current = this.#internal();
+
+    if (
+      current.status !== 'RESTORING' &&
+      current.status !== 'ANONYMOUS'
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    const session = this.createSession(
+      credentials,
+      account,
+      receivedAt,
+    );
+
+    const establishedGeneration =
+      this.nextGeneration(generation);
+
+    this.#sessionLifecycleId = establishedGeneration;
+
+    this.#internal.set({
+      generation: establishedGeneration,
+      status: 'AUTHENTICATED',
+      session,
+    });
+
+    return true;
+  }
+
+  /**
+   * Replace credentials after a successful refresh.
+   *
+   * Refresh cannot silently switch the authenticated account.
+   */
+  replaceCredentials(
+    generation: number,
+    credentials: AccessCredentialsResponse,
+    receivedAt: number,
+  ): boolean {
+    if (!this.isCurrentGeneration(generation)) {
+      return false;
+    }
+
+    const current = this.#internal();
+
+    if (
+      current.status !== 'AUTHENTICATED' ||
+      current.session === null
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    const session = this.createSession(
+      credentials,
+      current.session.account,
+      receivedAt,
+    );
+
+    this.#internal.set({
+      generation: this.nextGeneration(generation),
+      status: 'AUTHENTICATED',
+      session,
+    });
+
+    return true;
+  }
+
+  /**
+   * Update account information without replacing the
+   * current access credentials or extending their expiry.
+   */
+  updateAccount(
+    generation: number,
+    account: OwnAccountResponse,
+  ): boolean {
+    if (!this.isCurrentGeneration(generation)) {
+      return false;
+    }
+
+    const current = this.#internal();
+
+    if (
+      current.status !== 'AUTHENTICATED' ||
+      current.session === null
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    const validated = parseOwnAccountResponse(
+      account,
+    );
+
+    if (
+      validated.id !==
+      current.session.credentials.userId
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    this.#internal.set({
+      generation: this.nextGeneration(generation),
+      status: 'AUTHENTICATED',
+      session: {
+        ...current.session,
+        account: Object.freeze(validated),
+      },
+    });
+
+    return true;
+  }
+
+  /**
+   * Finish a failed or unsuccessful authentication
+   * operation without clearing a newer session.
+   */
+  finishAsAnonymous(
+    generation: number,
+  ): boolean {
+    if (!this.isCurrentGeneration(generation)) {
+      return false;
+    }
+
+    this.clearSession();
+
+    return true;
+  }
+
+  /**
+   * Clear local authentication immediately and invalidate
+   * all previously captured operation generations.
+   */
+  clearSession(): void {
+    this.#sessionLifecycleId = null;
+    const current = this.#internal();
+
+    this.#internal.set({
+      generation: this.nextGeneration(
+        current.generation,
+      ),
+      status: 'ANONYMOUS',
+      session: null,
+    });
+  }
+
+  /**
+   * Explicit access-token retrieval for authorized
+   * transport orchestration.
+   *
+   * Expired credentials are never returned.
+   */
+  getAccessToken(): string | null {
+    const session = this.#internal().session;
+
+    if (
+      session === null ||
+      Date.now() >= session.expiresAt
+    ) {
+      return null;
+    }
+
+    return session.credentials.accessToken;
+  }
+
+  /**
+   * Expose expiry metadata without exposing credentials.
+   */
+  getAccessTokenExpiresAt(): number | null {
+    return (
+      this.#internal().session?.expiresAt ?? null
+    );
+  }
+
+  private createSession(
+    credentials: AccessCredentialsResponse,
+    account: OwnAccountResponse,
+    receivedAt: number,
+  ): AuthenticatedSession {
+    const validatedCredentials =
+      parseAccessCredentialsResponse(credentials);
+
+    const validatedAccount =
+      parseOwnAccountResponse(account);
+
+    if (
+      validatedCredentials.userId !==
+      validatedAccount.id
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    if (
+      validatedCredentials.accessToken.length > 4096
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    const now = Date.now();
+
+    if (
+      !Number.isSafeInteger(receivedAt) ||
+      receivedAt < 0 ||
+      receivedAt > now
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    const expiresAt =
+      receivedAt +
+      validatedCredentials.expiresIn * 1000;
+
+    if (
+      !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= now
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
+    return {
+      credentials: Object.freeze(
+        validatedCredentials,
+      ),
+      account: Object.freeze(
+        validatedAccount,
+      ),
+      expiresAt,
+    };
+  }
+
+  private nextGeneration(
+    generation: number,
+  ): number {
+    const next = generation + 1;
+
+    if (!Number.isSafeInteger(next)) {
+      throw new AuthStateTransitionError();
+    }
+
+    return next;
+  }
+}
