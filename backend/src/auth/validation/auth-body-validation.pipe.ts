@@ -14,17 +14,34 @@ import {
   ResendVerificationDto,
 } from '../dto/email-verification.dto.js';
 
+import {
+  ForgotPasswordDto,
+  ResetPasswordDto,
+} from '../dto/password-recovery.dto.js';
+
 export type AuthBodyKind =
   | 'REGISTER'
   | 'LOGIN'
   | 'VERIFY_EMAIL'
-  | 'RESEND_VERIFICATION';
+  | 'RESEND_VERIFICATION'
+  | 'FORGOT_PASSWORD'
+  | 'RESET_PASSWORD';
 
 type AuthRequestDto =
   | RegisterDto
   | LoginDto
   | VerifyEmailDto
-  | ResendVerificationDto;
+  | ResendVerificationDto
+  | ForgotPasswordDto
+  | ResetPasswordDto;
+
+const FORGOT_PASSWORD_FIELDS = Object.freeze(['email']);
+
+const RESET_PASSWORD_FIELDS = Object.freeze([
+  'token',
+  'password',
+  'confirmPassword',
+]);
 
 const VERIFY_EMAIL_FIELDS = Object.freeze(['token']);
 
@@ -62,7 +79,9 @@ export class AuthBodyValidationPipe
       kind !== 'REGISTER' &&
       kind !== 'LOGIN' &&
       kind !== 'VERIFY_EMAIL' &&
-      kind !== 'RESEND_VERIFICATION'
+      kind !== 'RESEND_VERIFICATION' &&
+      kind !== 'FORGOT_PASSWORD' &&
+      kind !== 'RESET_PASSWORD'
     ) {
       throw new Error(
         'Unsupported authentication body type.',
@@ -78,6 +97,8 @@ export class AuthBodyValidationPipe
       LOGIN: LOGIN_FIELDS,
       VERIFY_EMAIL: VERIFY_EMAIL_FIELDS,
       RESEND_VERIFICATION: RESEND_VERIFICATION_FIELDS,
+      FORGOT_PASSWORD: FORGOT_PASSWORD_FIELDS,
+      RESET_PASSWORD: RESET_PASSWORD_FIELDS,
     }[this.kind];
 
     if (
@@ -150,6 +171,22 @@ export class AuthBodyValidationPipe
       case 'RESEND_VERIFICATION':
         dto = plainToInstance(
           ResendVerificationDto,
+          safeBody,
+          options,
+        );
+        break;
+
+      case 'FORGOT_PASSWORD':
+        dto = plainToInstance(
+          ForgotPasswordDto,
+          safeBody,
+          options,
+        );
+        break;
+
+      case 'RESET_PASSWORD':
+        dto = plainToInstance(
+          ResetPasswordDto,
           safeBody,
           options,
         );

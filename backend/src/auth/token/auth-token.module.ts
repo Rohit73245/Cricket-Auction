@@ -1,3 +1,19 @@
+import {
+  AuthModule,
+} from '../auth.module.js';
+
+import {
+  PasswordHashService,
+} from '../password/password-hash.service.js';
+
+import {
+  PasswordResetIssuanceService,
+} from './password-reset-issuance.service.js';
+
+import {
+  PasswordResetConsumptionService,
+} from './password-reset-consumption.service.js';
+
 import { Module } from '@nestjs/common';
 
 import { PrismaModule } from '../../prisma.module.js';
@@ -34,11 +50,50 @@ import {
 
 @Module({
   imports: [
+    AuthModule,
     PrismaModule,
     AuthConfigModule,
     AuthRateLimitModule,
   ],
   providers: [
+    {
+      provide: PasswordResetIssuanceService,
+      inject: [
+        PrismaService,
+        OneTimeTokenService,
+        AUTH_CONFIG,
+      ],
+      useFactory: (
+        prisma: PrismaService,
+        tokens: OneTimeTokenService,
+        config: AuthConfig,
+      ) => new PasswordResetIssuanceService(
+        prisma,
+        tokens,
+        config,
+      ),
+    },
+    {
+      provide: PasswordResetConsumptionService,
+      inject: [
+        PrismaService,
+        OneTimeTokenService,
+        PasswordHashService,
+        AccountEmailRateLimitService,
+      ],
+      useFactory: (
+        prisma: PrismaService,
+        tokens: OneTimeTokenService,
+        passwords: PasswordHashService,
+        accountRateLimit: AccountEmailRateLimitService,
+      ) => new PasswordResetConsumptionService(
+        prisma,
+        tokens,
+        passwords,
+        accountRateLimit,
+      ),
+    },
+
     OneTimeTokenService,
     {
       provide: EmailVerificationIssuanceService,
@@ -78,6 +133,8 @@ import {
     },
   ],
   exports: [
+    PasswordResetIssuanceService,
+    PasswordResetConsumptionService,
     OneTimeTokenService,
     EmailVerificationIssuanceService,
     EmailVerificationConsumptionService,

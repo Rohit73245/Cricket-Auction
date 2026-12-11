@@ -41,6 +41,10 @@ import {
   AuthAccountController,
 } from './auth-account.controller.js';
 
+import {
+  AuthPasswordRecoveryController,
+} from './auth-password-recovery.controller.js';
+
 @Module({
   imports: [
     AuthConfigModule,
@@ -56,6 +60,7 @@ import {
     AuthLogoutController,
     AuthAccountController,
     AuthEmailController,
+    AuthPasswordRecoveryController,
   ],
   providers: [AuthenticatedSessionService],
   exports: [AuthenticatedSessionService],

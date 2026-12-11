@@ -19,7 +19,9 @@ import {
 
 export type AccountEmailRateLimitOperation =
   | 'verifyEmail'
-  | 'resendVerification';
+  | 'resendVerification'
+  | 'forgotPassword'
+  | 'resetPassword';
 
 const POLICIES = Object.freeze({
   verifyEmail:
@@ -27,12 +29,22 @@ const POLICIES = Object.freeze({
 
   resendVerification:
     AUTH_INDIVIDUAL_RATE_LIMITS.resendVerification,
+
+  forgotPassword:
+    AUTH_INDIVIDUAL_RATE_LIMITS.forgotPassword,
+
+  resetPassword:
+    AUTH_INDIVIDUAL_RATE_LIMITS.resetPassword,
 });
 
 const NAMESPACES = Object.freeze({
   verifyEmail: 'auth-email-verify-account',
 
   resendVerification: 'auth-email-resend-account',
+
+  forgotPassword: 'auth-password-forgot-account',
+
+  resetPassword: 'auth-password-reset-account',
 });
 
 function unavailable(): ServiceUnavailableException {
@@ -42,7 +54,7 @@ function unavailable(): ServiceUnavailableException {
 }
 
 /**
- * Account-scoped email verification request limiter.
+ * Account-scoped email verification and password reset request limiter.
  *
  * Account identifiers must originate from trusted
  * database records or authenticated account identity.
@@ -50,8 +62,8 @@ function unavailable(): ServiceUnavailableException {
  * Never use a presented token or plaintext email
  * address as a storage key.
  *
- * The caller must preserve generic resend responses
- * for unknown, verified, throttled and eligible accounts.
+ * The caller must preserve generic resend and forgot-password
+ * responses for unknown, ineligible, throttled and eligible accounts.
  *
  * This service does not enforce the issuance cooldown.
  * That cooldown belongs to transactional token issuance.
@@ -68,7 +80,9 @@ export class AccountEmailRateLimitService {
   ): Promise<void> {
     if (
       operation !== 'verifyEmail' &&
-      operation !== 'resendVerification'
+      operation !== 'resendVerification' &&
+      operation !== 'forgotPassword' &&
+      operation !== 'resetPassword'
     ) {
       throw unavailable();
     }

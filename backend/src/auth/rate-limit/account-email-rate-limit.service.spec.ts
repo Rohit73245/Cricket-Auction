@@ -147,7 +147,6 @@ describe('AccountEmailRateLimitService', () => {
     '',
     'login',
     'refreshToken',
-    'forgotPassword',
     'constructor',
     '__proto__',
     {},

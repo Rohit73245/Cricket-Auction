@@ -1,3 +1,7 @@
+import {
+  ForgotPasswordWorkflowService,
+} from './forgot-password-workflow.service.js';
+
 import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
 import { ResendVerificationWorkflowService } from './resend-verification-workflow.service.js';
 
@@ -94,6 +98,7 @@ describe('AuthWorkflowModule foundation', () => {
       LoginWorkflowService,
       RefreshWorkflowService,
       ResendVerificationWorkflowService,
+      ForgotPasswordWorkflowService,
     ]);
   });
 
@@ -108,6 +113,7 @@ describe('AuthWorkflowModule foundation', () => {
       LoginWorkflowService,
       RefreshWorkflowService,
       ResendVerificationWorkflowService,
+      ForgotPasswordWorkflowService,
     ]);
   });
 

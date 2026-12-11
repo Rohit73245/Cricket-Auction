@@ -1,3 +1,7 @@
+import {
+  ForgotPasswordWorkflowService,
+} from './forgot-password-workflow.service.js';
+
 import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
 import { ResendVerificationWorkflowService } from './resend-verification-workflow.service.js';
 
@@ -45,12 +49,14 @@ import {
     LoginWorkflowService,
     RefreshWorkflowService,
     ResendVerificationWorkflowService,
+    ForgotPasswordWorkflowService,
   ],
   exports: [
     RegistrationWorkflowService,
     LoginWorkflowService,
     RefreshWorkflowService,
     ResendVerificationWorkflowService,
+    ForgotPasswordWorkflowService,
   ],
 })
 export class AuthWorkflowModule {}

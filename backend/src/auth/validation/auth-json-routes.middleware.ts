@@ -22,7 +22,9 @@ export function requiresStrictAuthJson(
     normalizedPath === '/api/v1/auth/login' ||
     normalizedPath === '/api/v1/auth/register' ||
     normalizedPath === '/api/v1/auth/verify-email' ||
-    normalizedPath === '/api/v1/auth/resend-verification'
+    normalizedPath === '/api/v1/auth/resend-verification' ||
+    normalizedPath === '/api/v1/auth/forgot-password' ||
+    normalizedPath === '/api/v1/auth/reset-password'
   );
 }
 

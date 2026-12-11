@@ -1,4 +1,8 @@
 import {
+  PasswordResetDeliveryService,
+} from './password-reset-delivery.service.js';
+
+import {
   Inject,
   Injectable,
   Module,
@@ -26,9 +30,27 @@ import {
   AUTH_CONFIG,
 } from '../../config/auth-config.module.js';
 
-import type {
-  AuthConfig,
+import {
+  parseAuthConfig,
 } from '../../config/auth.config.js';
+
+import { randomBytes } from 'node:crypto';
+
+import {
+  AuthModule,
+} from '../auth.module.js';
+
+import {
+  PasswordHashService,
+} from '../password/password-hash.service.js';
+
+import {
+  PasswordResetIssuanceService,
+} from '../token/password-reset-issuance.service.js';
+
+import {
+  PasswordResetConsumptionService,
+} from '../token/password-reset-consumption.service.js';
 
 import {
   AuthRateLimitModule,
@@ -73,13 +95,12 @@ import {
 const USER_ID =
   '11111111-1111-4111-8111-111111111111';
 
-const CONFIG = {
-  environment: 'production',
-  frontendOrigin: 'https://auction.example.test',
-  emailVerificationTtlSeconds: 86400,
-  passwordResetTtlSeconds: 900,
-  smtp: null,
-} as AuthConfig;
+const CONFIG = parseAuthConfig({
+  NODE_ENV: 'production',
+  FRONTEND_URL: 'https://auction.example.test',
+  AUTH_JWT_SECRET: randomBytes(64).toString('hex'),
+  AUTH_COOKIE_SECURE: 'true',
+});
 
 @Injectable()
 class ModuleConsumer {
@@ -104,6 +125,15 @@ class ModuleConsumer {
 
     @Inject(EmailVerificationDeliveryService)
     readonly delivery: EmailVerificationDeliveryService,
+
+    @Inject(PasswordResetIssuanceService)
+    readonly resetIssuance: PasswordResetIssuanceService,
+
+    @Inject(PasswordResetConsumptionService)
+    readonly resetConsumption: PasswordResetConsumptionService,
+
+    @Inject(PasswordResetDeliveryService)
+    readonly resetDelivery: PasswordResetDeliveryService,
   ) {}
 }
 
@@ -145,6 +175,136 @@ describe('Authentication email and token modules', () => {
   afterEach(async () => {
     await module?.close();
     vi.restoreAllMocks();
+  });
+
+  it('exports the password reset delivery service', () => {
+    expect(consumer.resetDelivery).toBeInstanceOf(
+      PasswordResetDeliveryService,
+    );
+  });
+
+  it('shares the exported password reset delivery instance', () => {
+    expect(
+      module.select(AuthEmailModule).get(
+        PasswordResetDeliveryService,
+        { strict: true },
+      ),
+    ).toBe(consumer.resetDelivery);
+  });
+
+  it('uses the shared password reset issuance provider', () => {
+    expect(
+      Reflect.get(consumer.resetDelivery, 'issuance'),
+    ).toBe(consumer.resetIssuance);
+  });
+
+  it('uses the shared email template provider', () => {
+    const templates = module.select(AuthEmailModule).get(
+      AuthEmailTemplateService,
+      { strict: true },
+    );
+
+    expect(
+      Reflect.get(consumer.resetDelivery, 'templates'),
+    ).toBe(templates);
+  });
+
+  it('uses the shared email transport provider', () => {
+    const transport = module.select(AuthEmailModule).get(
+      AuthEmailTransportService,
+      { strict: true },
+    );
+
+    expect(
+      Reflect.get(consumer.resetDelivery, 'transport'),
+    ).toBe(transport);
+  });
+
+  it('keeps password reset and email verification delivery separate', () => {
+    expect(consumer.resetDelivery).not.toBe(
+      consumer.delivery,
+    );
+
+    expect(
+      Reflect.get(consumer.resetDelivery, 'issuance'),
+    ).not.toBe(
+      Reflect.get(consumer.delivery, 'issuance'),
+    );
+
+    expect(
+      Reflect.get(consumer.resetDelivery, 'transport'),
+    ).toBe(
+      Reflect.get(consumer.delivery, 'transport'),
+    );
+  });
+
+  it('exports the password reset issuance service', () => {
+    expect(consumer.resetIssuance).toBeInstanceOf(
+      PasswordResetIssuanceService,
+    );
+  });
+
+  it('exports the password reset consumption service', () => {
+    expect(consumer.resetConsumption).toBeInstanceOf(
+      PasswordResetConsumptionService,
+    );
+  });
+
+  it('shares the exported reset issuance instance', () => {
+    expect(
+      module.select(AuthTokenModule).get(
+        PasswordResetIssuanceService,
+        { strict: true },
+      ),
+    ).toBe(consumer.resetIssuance);
+  });
+
+  it('shares the exported reset consumption instance', () => {
+    expect(
+      module.select(AuthTokenModule).get(
+        PasswordResetConsumptionService,
+        { strict: true },
+      ),
+    ).toBe(consumer.resetConsumption);
+  });
+
+  it('reuses the existing authentication password hashing provider', () => {
+    const passwords = module.select(AuthModule).get(
+      PasswordHashService,
+      { strict: true },
+    );
+
+    expect(passwords).toBeInstanceOf(PasswordHashService);
+
+    expect(
+      Reflect.get(consumer.resetConsumption, 'passwords'),
+    ).toBe(passwords);
+  });
+
+  it('shares token, configuration, Prisma and rate limit dependencies', () => {
+    expect(
+      Reflect.get(consumer.resetIssuance, 'prisma'),
+    ).toBe(prisma);
+
+    expect(
+      Reflect.get(consumer.resetConsumption, 'prisma'),
+    ).toBe(prisma);
+
+    expect(
+      Reflect.get(consumer.resetIssuance, 'tokens'),
+    ).toBe(consumer.tokens);
+
+    expect(
+      Reflect.get(consumer.resetConsumption, 'tokens'),
+    ).toBe(consumer.tokens);
+
+    expect(
+      Reflect.get(consumer.resetIssuance, 'config'),
+    ).toBe(CONFIG);
+
+    expect(
+      Reflect.get(consumer.resetConsumption, 'accountRateLimit'),
+    ).toBe(consumer.limiter);
   });
 
   it('compiles the complete module dependency graph', () => {

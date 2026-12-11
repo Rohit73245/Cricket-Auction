@@ -1,3 +1,9 @@
+import { PasswordResetDeliveryService } from '../email/password-reset-delivery.service.js';
+
+import {
+  ForgotPasswordWorkflowService,
+} from './forgot-password-workflow.service.js';
+
 import 'reflect-metadata';
 
 import { randomBytes } from 'node:crypto';
@@ -415,5 +421,95 @@ describe('AuthWorkflowModule runtime integration', () => {
     expect(f.warn).toHaveBeenCalledExactlyOnceWith(
       'Verification resend could not be confirmed.',
     );
+  });
+
+  it('resolves the forgot-password workflow provider', () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    const workflow = testingModule.get(
+      ForgotPasswordWorkflowService,
+    );
+
+    expect(workflow).toBeInstanceOf(
+      ForgotPasswordWorkflowService,
+    );
+  });
+
+  it('shares the registered forgot-password workflow instance', () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    expect(
+      testingModule.select(AuthWorkflowModule).get(
+        ForgotPasswordWorkflowService,
+        { strict: true },
+      ),
+    ).toBe(
+      testingModule.get(ForgotPasswordWorkflowService),
+    );
+  });
+
+  it('uses the shared account lookup provider for password recovery', () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    const workflow = testingModule.get(
+      ForgotPasswordWorkflowService,
+    );
+
+    expect(
+      Reflect.get(workflow, 'accounts'),
+    ).toBe(testingModule.get(AccountLookupService));
+  });
+
+  it('uses the shared account rate limiter for password recovery', () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    const workflow = testingModule.get(
+      ForgotPasswordWorkflowService,
+    );
+
+    expect(
+      Reflect.get(workflow, 'accountRateLimit'),
+    ).toBe(testingModule.get(AccountEmailRateLimitService));
+  });
+
+  it('uses the shared password reset delivery provider', () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    const workflow = testingModule.get(
+      ForgotPasswordWorkflowService,
+    );
+
+    expect(
+      Reflect.get(workflow, 'delivery'),
+    ).toBe(testingModule.get(PasswordResetDeliveryService));
+  });
+
+  it('returns the generic recovery response for invalid input', async () => {
+    if (!testingModule) {
+      throw new Error('Testing module was not initialized.');
+    }
+
+    const workflow = testingModule.get(
+      ForgotPasswordWorkflowService,
+    );
+
+    const result = await workflow.request(null);
+
+    expect(result).toEqual({
+      message:
+        'If an eligible account exists, a password reset email will be sent.',
+    });
+
+    expect(Object.isFrozen(result)).toBe(true);
   });
 });

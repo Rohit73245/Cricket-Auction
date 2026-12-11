@@ -1,3 +1,7 @@
+import {
+  PasswordResetDeliveryService,
+} from './password-reset-delivery.service.js';
+
 import { Module } from '@nestjs/common';
 
 import {
@@ -26,11 +30,13 @@ import {
     AuthTokenModule,
   ],
   providers: [
+    PasswordResetDeliveryService,
     AuthEmailTransportService,
     AuthEmailTemplateService,
     EmailVerificationDeliveryService,
   ],
   exports: [
+    PasswordResetDeliveryService,
     AuthEmailTransportService,
     AuthEmailTemplateService,
     EmailVerificationDeliveryService,
