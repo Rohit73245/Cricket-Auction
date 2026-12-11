@@ -29,11 +29,12 @@ import { Test } from '@nestjs/testing';
 import { SchedulerRegistry } from '@nestjs/schedule';
 
 import { AppModule } from '../../app.module.js';
+import { GoogleChallengeCleanupService } from '../google/google-challenge-cleanup.service.js';
+import { GoogleEnrollmentCleanupService } from '../google/google-enrollment-cleanup.service.js';
 import { PrismaService } from '../../prisma.service.js';
 import { AUTH_CONFIG } from '../../config/auth-config.module.js';
 import { parseAuthConfig } from '../../config/auth.config.js';
 import { AuthModule } from '../auth.module.js';
-import { AuthWorkflowModule } from '../workflow/auth-workflow.module.js';
 import { AuctionsModule } from '../../auctions/auctions.module.js';
 import { AuctionsService } from '../../auctions/auctions.service.js';
 
@@ -77,6 +78,20 @@ const config = parseAuthConfig({
   AUTH_COOKIE_SECURE: 'false',
 });
 
+const expectedReadinessTables = [
+  'User',
+  'AuthSession',
+  'AuthIdentity',
+  'AuthToken',
+  'AuthRefreshTokenHistory',
+  'AuthLoginThrottle',
+  'AuthLoginAttempt',
+  'AuthGoogleChallenge',
+  'AuthGoogleEnrollment',
+];
+
+const readinessTables: string[] = [];
+
 let databaseCalls = 0;
 let disconnects = 0;
 let cleanupCalls = 0;
@@ -96,13 +111,39 @@ const forbidden = () => {
 const prisma = {
   $connect: forbidden,
   $transaction: forbidden,
-  $queryRaw: forbidden,
+  async $queryRaw(
+    strings: TemplateStringsArray,
+    ...values: unknown[]
+  ) {
+    const sql = strings.join('').trim();
+    const table = sql.match(/FROM "([^"]+)"/)?.[1];
+
+    assert.equal(strings.length, 1);
+    assert.equal(values.length, 0);
+    assert.ok(sql.startsWith('SELECT'));
+    assert.ok(sql.endsWith('WHERE FALSE'));
+
+    assert.equal(
+      table,
+      expectedReadinessTables[readinessTables.length],
+    );
+
+    assert.ok(table);
+    readinessTables.push(table);
+
+    return [];
+  },
   $executeRaw: forbidden,
   $queryRawUnsafe: forbidden,
   $executeRawUnsafe: forbidden,
   onModuleInit() {},
   async $disconnect() {
     assert.equal(databaseCalls, 0);
+
+    assert.deepEqual(
+      readinessTables,
+      expectedReadinessTables,
+    );
     assert.equal(cleanupSettled, true);
     assert.equal(queueSettled, true);
     assert.equal(waitingRejected, true);
@@ -145,7 +186,7 @@ const cleanupStarted = new Promise<void>(resolve => {
 
 async function main() {
   const context = await Test.createTestingModule({
-    imports: [AppModule, AuthWorkflowModule],
+    imports: [AppModule],
   })
     .overrideProvider(AUTH_CONFIG)
     .useValue(config)
@@ -172,6 +213,18 @@ async function main() {
         emit('CLEANUP_SETTLED');
 
         return result;
+      },
+    })
+    .overrideProvider(GoogleChallengeCleanupService)
+    .useValue({
+      async cleanupExpiredChallenges() {
+        throw new Error('Unexpected Google cleanup execution.');
+      },
+    })
+    .overrideProvider(GoogleEnrollmentCleanupService)
+    .useValue({
+      async cleanupExpiredEnrollments() {
+        throw new Error('Unexpected Google cleanup execution.');
       },
     })
     .compile();
@@ -241,9 +294,16 @@ async function main() {
   await context.init();
 
   assert.equal(registry.getCronJobs().size, 1);
-  assert.deepEqual(registry.getIntervals(), [
+  assert.deepEqual(registry.getIntervals().sort(), [
     ACCOUNT_LOGIN_CLEANUP_INTERVAL_NAME,
-  ]);
+    'google-auth-expired-challenge-cleanup',
+    'google-auth-expired-enrollment-cleanup',
+  ].sort());
+
+  assert.deepEqual(
+    readinessTables,
+    expectedReadinessTables,
+  );
 
   assert.deepEqual(
     context.get(PrismaService, { each: true }),

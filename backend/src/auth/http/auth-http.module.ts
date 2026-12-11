@@ -21,8 +21,6 @@ import {
 
 import { AuthController } from './auth.controller.js';
 
-// Deliberately not imported by the production AppModule.
-// Production activation requires separate verification.
 import {
   AuthRefreshController,
 } from './auth-refresh.controller.js';

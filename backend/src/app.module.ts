@@ -9,6 +9,11 @@ import { PrismaModule } from './prisma.module.js';
 import { PlayersModule } from './players/players.module.js';
 import { SeasonConfigModule } from './season-config/season-config.module.js';
 
+import { AuthSchemaReadinessModule } from './auth/auth-schema-readiness.module.js';
+import { AuthHttpModule } from './auth/http/auth-http.module.js';
+import { GoogleChallengeCleanupModule } from './auth/google/google-challenge-cleanup.module.js';
+import { GoogleEnrollmentCleanupModule } from './auth/google/google-enrollment-cleanup.module.js';
+
 @Module({
   imports: [
     ScheduleModule.forRoot(),
@@ -17,6 +22,10 @@ import { SeasonConfigModule } from './season-config/season-config.module.js';
     PlayersModule,
     SeasonConfigModule,
     AuthModule,
+    AuthSchemaReadinessModule,
+    AuthHttpModule,
+    GoogleChallengeCleanupModule,
+    GoogleEnrollmentCleanupModule,
   ],
   controllers: [AppController],
   providers: [AppService],

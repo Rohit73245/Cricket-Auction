@@ -26,6 +26,8 @@ import {
 } from 'vitest';
 
 import { AppModule } from '../../app.module.js';
+import { GoogleChallengeCleanupService } from '../google/google-challenge-cleanup.service.js';
+import { GoogleEnrollmentCleanupService } from '../google/google-enrollment-cleanup.service.js';
 import { PrismaModule } from '../../prisma.module.js';
 import { AuthWorkflowModule } from '../workflow/auth-workflow.module.js';
 import { LoginWorkflowService } from '../workflow/login-workflow.service.js';
@@ -61,16 +63,52 @@ const EMPTY_RESULT = Object.freeze({
   deletedAttempts: 0,
 });
 
+const EXPECTED_READINESS_TABLES = [
+  'User',
+  'AuthSession',
+  'AuthIdentity',
+  'AuthToken',
+  'AuthRefreshTokenHistory',
+  'AuthLoginThrottle',
+  'AuthLoginAttempt',
+  'AuthGoogleChallenge',
+  'AuthGoogleEnrollment',
+];
+
 function createPrismaMock() {
   const forbidden = () => {
     throw new Error('Unexpected database operation.');
   };
 
+  const readinessTables: string[] = [];
+
   const mock = {
+    readinessTables,
     $connect: vi.fn(forbidden),
     $disconnect: vi.fn(async () => undefined),
     $transaction: vi.fn(forbidden),
-    $queryRaw: vi.fn(forbidden),
+    $queryRaw: vi.fn(async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ) => {
+      const sql = strings.join('').trim();
+      const table = sql.match(/FROM "([^"]+)"/)?.[1];
+
+      if (
+        values.length !== 0
+        || strings.length !== 1
+        || !sql.startsWith('SELECT')
+        || !sql.endsWith('WHERE FALSE')
+        || table !== EXPECTED_READINESS_TABLES[
+          readinessTables.length
+        ]
+      ) {
+        return forbidden();
+      }
+
+      readinessTables.push(table);
+      return [];
+    }),
     $executeRaw: vi.fn(forbidden),
     $queryRawUnsafe: vi.fn(forbidden),
     $executeRawUnsafe: vi.fn(forbidden),
@@ -99,6 +137,9 @@ describe('Account login cleanup production-representative graph', () => {
     async (_signal?: AbortSignal) => EMPTY_RESULT,
   );
 
+  const challengeCleanup = vi.fn(async (_signal?: AbortSignal) => Object.freeze({ deletedChallenges: 0 }));
+  const enrollmentCleanup = vi.fn(async (_signal?: AbortSignal) => Object.freeze({ deletedEnrollments: 0 }));
+
   let releaseCleanup: (() => void) | undefined;
 
   beforeEach(async () => {
@@ -107,6 +148,8 @@ describe('Account login cleanup production-representative graph', () => {
     bidding.mockReset();
     preparation.mockReset();
     cleanup.mockReset();
+    challengeCleanup.mockClear();
+    enrollmentCleanup.mockClear();
 
     bidding.mockResolvedValue(undefined);
     preparation.mockResolvedValue(undefined);
@@ -115,7 +158,6 @@ describe('Account login cleanup production-representative graph', () => {
     context = await Test.createTestingModule({
       imports: [
         AppModule,
-        AuthWorkflowModule,
       ],
     })
       .overrideProvider(AUTH_CONFIG)
@@ -125,6 +167,14 @@ describe('Account login cleanup production-representative graph', () => {
       .overrideProvider(AccountLoginCleanupService)
       .useValue({
         cleanupExpiredAttempts: cleanup,
+      })
+      .overrideProvider(GoogleChallengeCleanupService)
+      .useValue({
+        cleanupExpiredChallenges: challengeCleanup,
+      })
+      .overrideProvider(GoogleEnrollmentCleanupService)
+      .useValue({
+        cleanupExpiredEnrollments: enrollmentCleanup,
       })
       .compile();
 
@@ -155,13 +205,18 @@ describe('Account login cleanup production-representative graph', () => {
       releaseCleanup?.();
       releaseCleanup = undefined;
 
+      expect(prisma.readinessTables)
+        .toEqual(EXPECTED_READINESS_TABLES);
+
+      expect(prisma.$queryRaw)
+        .toHaveBeenCalledTimes(9);
+
       await context?.close();
       context = undefined;
 
       for (const operation of [
         prisma.$connect,
         prisma.$transaction,
-        prisma.$queryRaw,
         prisma.$executeRaw,
         prisma.$queryRawUnsafe,
         prisma.$executeRawUnsafe,
@@ -174,12 +229,14 @@ describe('Account login cleanup production-representative graph', () => {
     }
   });
 
-  it('registers one auction cron and one private cleanup interval', () => {
+  it('registers one auction cron and three private cleanup intervals', () => {
     expect(registry.getCronJobs().size).toBe(1);
 
-    expect(registry.getIntervals()).toEqual([
+    expect(registry.getIntervals().sort()).toEqual([
       ACCOUNT_LOGIN_CLEANUP_INTERVAL_NAME,
-    ]);
+      'google-auth-expired-challenge-cleanup',
+      'google-auth-expired-enrollment-cleanup',
+    ].sort());
 
     const limiter = context!.select(
       AccountLoginRateLimitModule,
@@ -217,8 +274,14 @@ describe('Account login cleanup production-representative graph', () => {
     expect(cleanup).not.toHaveBeenCalled();
   });
 
-  it('runs both schedulers at the five-minute boundary', async () => {
+  it('runs auction timers and all cleanup schedulers at the five-minute boundary', async () => {
+    expect(challengeCleanup).not.toHaveBeenCalled();
+    expect(enrollmentCleanup).not.toHaveBeenCalled();
+
     await vi.advanceTimersByTimeAsync(299999);
+
+    expect(challengeCleanup).not.toHaveBeenCalled();
+    expect(enrollmentCleanup).not.toHaveBeenCalled();
 
     expect(bidding).toHaveBeenCalledTimes(299);
     expect(preparation).toHaveBeenCalledTimes(299);
@@ -229,6 +292,9 @@ describe('Account login cleanup production-representative graph', () => {
     expect(bidding).toHaveBeenCalledTimes(300);
     expect(preparation).toHaveBeenCalledTimes(300);
     expect(cleanup).toHaveBeenCalledTimes(1);
+
+    expect(challengeCleanup).toHaveBeenCalledTimes(1);
+    expect(enrollmentCleanup).toHaveBeenCalledTimes(1);
 
     const signal = cleanup.mock.calls[0][0];
 
@@ -283,10 +349,13 @@ describe('Account login cleanup production-representative graph', () => {
     expect(preparation).toHaveBeenCalledTimes(900);
   });
 
-  it('removes both scheduler registrations on application close', async () => {
+  it('removes all scheduler registrations on application close', async () => {
     await vi.advanceTimersByTimeAsync(300000);
 
     expect(cleanup).toHaveBeenCalledTimes(1);
+
+    const challengeCount = challengeCleanup.mock.calls.length;
+    const enrollmentCount = enrollmentCleanup.mock.calls.length;
 
     const biddingCount = bidding.mock.calls.length;
     const preparationCount = preparation.mock.calls.length;
@@ -302,6 +371,12 @@ describe('Account login cleanup production-representative graph', () => {
     ).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(600000);
+
+    expect(challengeCleanup)
+      .toHaveBeenCalledTimes(challengeCount);
+
+    expect(enrollmentCleanup)
+      .toHaveBeenCalledTimes(enrollmentCount);
 
     expect(bidding).toHaveBeenCalledTimes(biddingCount);
     expect(preparation).toHaveBeenCalledTimes(
@@ -399,7 +474,7 @@ describe('Account login cleanup production-representative graph', () => {
     expect(registry.getCronJobs().size).toBe(0);
   });
 
-  it('removes both scheduling registrations before Prisma disconnect', async () => {
+  it('removes all scheduling registrations before Prisma disconnect', async () => {
     prisma.$disconnect.mockImplementationOnce(async () => {
       expect(registry.getIntervals()).toEqual([]);
       expect(registry.getCronJobs().size).toBe(0);

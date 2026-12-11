@@ -301,3 +301,78 @@ audit findings remain open. No new audit is claimed here.
 Full backup restoration remains untested.
 
 This checkpoint does not establish production readiness.
+
+## Backend authentication activation
+
+The production AppModule imports AuthHttpModule,
+AuthSchemaReadinessModule, GoogleChallengeCleanupModule,
+and GoogleEnrollmentCleanupModule.
+
+Authentication schema readiness is checked during module
+initialization, before successful application startup.
+The readiness service executes nine zero-row database
+queries covering the required authentication tables
+and columns. Database probe failures are converted into
+a sanitized authentication schema readiness error.
+
+These probes verify required table and column availability
+and read access. They do not independently verify every
+database constraint, index, migration record, or write
+permission.
+
+The production application exposes twelve authentication
+HTTP endpoints under the existing /api/v1/auth prefix:
+
+- POST /register
+- POST /login
+- POST /refresh
+- POST /logout
+- GET /me
+- POST /verify-email
+- POST /resend-verification
+- POST /forgot-password
+- POST /reset-password
+- POST /google/challenge
+- POST /google/login
+- POST /google/enrollment
+
+Existing origin validation, strict request validation,
+authentication response cache controls, rate limits,
+session policies, and credential protections remain
+in effect.
+
+The account login, Google challenge, and Google enrollment
+cleanup schedulers are included in the production module
+graph alongside the existing auction scheduler.
+Their existing graceful shutdown behavior is preserved.
+
+Activation verification on 11 December 2026 included:
+
+- Authentication schema readiness unit and lifecycle tests.
+- Production module graph and startup failure tests.
+- Actual SIGTERM shutdown verification.
+- 441 passing targeted scheduler regression tests.
+- Actual startup rejection against an incomplete schema.
+- Successful isolated deployment of all 31 migrations.
+- Successful actual HTTP activation with 15 smoke checks.
+- Working database backup and additive migration deployment.
+- Existing application data fingerprint verification.
+- Comparison of new authentication columns, constraints,
+  and indexes against the isolated database.
+
+The working database and isolated activation test database
+both reached 31 successfully applied migrations.
+
+The working database archive passed checksum, inventory,
+and decoding verification. Full archive restoration was
+not independently tested during this activation step.
+
+The HTTP smoke checks verify endpoint availability,
+untrusted-origin rejection, unauthenticated access rejection,
+and invalid-request handling. They do not replace complete
+credential-based authentication workflow testing.
+
+Authentication activation does not introduce a global
+authentication guard for existing auction endpoints.
+Participant authorization and frontend authentication
+integration remain separate development milestones.
