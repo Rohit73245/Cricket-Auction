@@ -1,3 +1,4 @@
+import { isValidGoogleSubject } from '../google/google-credential.policy.js';
 import {
   Inject,
   Injectable,
@@ -126,6 +127,157 @@ export class SessionCreationService {
       verifiedPasswordHash,
       reservationId.toLowerCase(),
     );
+  }
+
+  /**
+   * Internal Google authentication entry point.
+   *
+   * The caller must verify the Google credential and consume
+   * its challenge, or successfully complete a verified
+   * Google enrollment, before invoking this method.
+   *
+   * The supplied user and subject are revalidated together
+   * under transaction locks. Email is never used to link
+   * accounts or authorize session creation.
+   */
+  async createForVerifiedGoogle(
+    userId: unknown,
+    verifiedGoogleSubject: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    if (
+      !isValidUserId(userId)
+      || !isValidGoogleSubject(verifiedGoogleSubject)
+    ) {
+      throw invalidCredentials();
+    }
+
+    const normalizedUserId = userId.toLowerCase();
+
+    let outcome: CreatedSessionCredentials | null;
+
+    try {
+      const generated = this.refreshTokens.generate();
+
+      if (
+        !isCanonicalRefreshToken(generated.token)
+        || !isCanonicalRefreshTokenHash(generated.tokenHash)
+        || this.refreshTokens.hashPresentedToken(
+          generated.token,
+        ) !== generated.tokenHash
+      ) {
+        throw unavailable();
+      }
+
+      outcome = await this.prisma.$transaction(
+        async (tx) => {
+          await configureSessionTransaction(tx);
+
+          const locked = await lockSessionUser(
+            tx,
+            normalizedUserId,
+          );
+
+          if (!locked) {
+            return null;
+          }
+
+          // Lock the identity after locking its user.
+          // Revalidate ownership using the verified subject,
+          // never a caller-supplied email address.
+          const identities = await tx.$queryRaw<
+            Array<{ id: string; userId: string }>
+          >`
+            SELECT "id", "userId"
+            FROM "AuthIdentity"
+            WHERE "provider" = 'GOOGLE'
+              AND "providerUserId" = ${verifiedGoogleSubject}
+              AND "userId" = ${normalizedUserId}::uuid
+            FOR UPDATE
+          `;
+
+          if (identities.length === 0) {
+            return null;
+          }
+
+          if (
+            identities.length !== 1
+            || !isValidUserId(identities[0]?.id)
+            || identities[0]?.userId !== normalizedUserId
+          ) {
+            throw unavailable();
+          }
+
+          await lockRefreshTokenHash(
+            tx,
+            generated.tokenHash,
+          );
+
+          const available =
+            await isRefreshTokenHashAvailable(
+              tx,
+              generated.tokenHash,
+            );
+
+          if (!available) {
+            throw unavailable();
+          }
+
+          const createdAtMs = Date.now();
+
+          const createdAt = new Date(createdAtMs);
+
+          const expiresAt = calculateSessionExpiry(
+            createdAtMs,
+            this.config.refreshTokenTtlSeconds,
+          );
+
+          const session = await tx.authSession.create({
+            data: {
+              userId: normalizedUserId,
+              refreshTokenHash: generated.tokenHash,
+              createdAt,
+              lastUsedAt: createdAt,
+              updatedAt: createdAt,
+              expiresAt,
+              revokedAt: null,
+            },
+            select: {
+              id: true,
+              userId: true,
+              createdAt: true,
+              expiresAt: true,
+            },
+          });
+
+          if (
+            !isValidUserId(session.id)
+            || session.userId !== normalizedUserId
+            || session.createdAt.getTime() !== createdAtMs
+            || session.expiresAt.getTime() !== expiresAt.getTime()
+          ) {
+            throw unavailable();
+          }
+
+          return Object.freeze({
+            sessionId: session.id,
+            userId: session.userId,
+            refreshToken: generated.token,
+            createdAt: session.createdAt.toISOString(),
+            expiresAt: session.expiresAt.toISOString(),
+          });
+        },
+        SESSION_TRANSACTION_OPTIONS,
+      );
+    } catch {
+      throw unavailable();
+    }
+
+    if (outcome === null) {
+      throw invalidCredentials();
+    }
+
+    // The transaction has successfully committed.
+    return outcome;
   }
 
   private async createInternal(

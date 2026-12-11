@@ -19,13 +19,29 @@ import {
   ResetPasswordDto,
 } from '../dto/password-recovery.dto.js';
 
+import {
+  GoogleAuthenticationDto,
+  GoogleEnrollmentDto,
+} from '../dto/google-auth.dto.js';
+
+import {
+  isValidGoogleNonce,
+} from '../google/google-credential.policy.js';
+
+import {
+  normalizeFullName,
+  isValidUsername,
+} from './account-validation.policy.js';
+
 export type AuthBodyKind =
   | 'REGISTER'
   | 'LOGIN'
   | 'VERIFY_EMAIL'
   | 'RESEND_VERIFICATION'
   | 'FORGOT_PASSWORD'
-  | 'RESET_PASSWORD';
+  | 'RESET_PASSWORD'
+  | 'GOOGLE_AUTHENTICATION'
+  | 'GOOGLE_ENROLLMENT';
 
 type AuthRequestDto =
   | RegisterDto
@@ -33,7 +49,20 @@ type AuthRequestDto =
   | VerifyEmailDto
   | ResendVerificationDto
   | ForgotPasswordDto
-  | ResetPasswordDto;
+  | ResetPasswordDto
+  | GoogleAuthenticationDto
+  | GoogleEnrollmentDto;
+
+const GOOGLE_AUTHENTICATION_FIELDS = Object.freeze([
+  'credential',
+  'nonce',
+]);
+
+const GOOGLE_ENROLLMENT_FIELDS = Object.freeze([
+  'token',
+  'fullName',
+  'username',
+]);
 
 const FORGOT_PASSWORD_FIELDS = Object.freeze(['email']);
 
@@ -81,7 +110,9 @@ export class AuthBodyValidationPipe
       kind !== 'VERIFY_EMAIL' &&
       kind !== 'RESEND_VERIFICATION' &&
       kind !== 'FORGOT_PASSWORD' &&
-      kind !== 'RESET_PASSWORD'
+      kind !== 'RESET_PASSWORD' &&
+      kind !== 'GOOGLE_AUTHENTICATION' &&
+      kind !== 'GOOGLE_ENROLLMENT'
     ) {
       throw new Error(
         'Unsupported authentication body type.',
@@ -99,6 +130,8 @@ export class AuthBodyValidationPipe
       RESEND_VERIFICATION: RESEND_VERIFICATION_FIELDS,
       FORGOT_PASSWORD: FORGOT_PASSWORD_FIELDS,
       RESET_PASSWORD: RESET_PASSWORD_FIELDS,
+      GOOGLE_AUTHENTICATION: GOOGLE_AUTHENTICATION_FIELDS,
+      GOOGLE_ENROLLMENT: GOOGLE_ENROLLMENT_FIELDS,
     }[this.kind];
 
     if (
@@ -149,6 +182,24 @@ export class AuthBodyValidationPipe
       safeBody[field] = descriptor.value;
     }
 
+    if (
+      this.kind === 'GOOGLE_AUTHENTICATION' &&
+      !isValidGoogleNonce(safeBody.nonce)
+    ) {
+      throw invalidRequest();
+    }
+
+    if (
+      this.kind === 'GOOGLE_ENROLLMENT' &&
+      (
+        !isValidGoogleNonce(safeBody.token) ||
+        normalizeFullName(safeBody.fullName) === null ||
+        !isValidUsername(safeBody.username)
+      )
+    ) {
+      throw invalidRequest();
+    }
+
     const options = {
       enableImplicitConversion: false,
     };
@@ -187,6 +238,22 @@ export class AuthBodyValidationPipe
       case 'RESET_PASSWORD':
         dto = plainToInstance(
           ResetPasswordDto,
+          safeBody,
+          options,
+        );
+        break;
+
+      case 'GOOGLE_AUTHENTICATION':
+        dto = plainToInstance(
+          GoogleAuthenticationDto,
+          safeBody,
+          options,
+        );
+        break;
+
+      case 'GOOGLE_ENROLLMENT':
+        dto = plainToInstance(
+          GoogleEnrollmentDto,
           safeBody,
           options,
         );

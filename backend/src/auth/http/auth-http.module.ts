@@ -45,6 +45,26 @@ import {
   AuthPasswordRecoveryController,
 } from './auth-password-recovery.controller.js';
 
+import {
+  GoogleChallengeModule,
+} from '../google/google-challenge.module.js';
+
+import {
+  GoogleEnrollmentModule,
+} from '../google/google-enrollment.module.js';
+
+import {
+  AuthGoogleChallengeController,
+} from './auth-google-challenge.controller.js';
+
+import {
+  AuthGoogleController,
+} from './auth-google.controller.js';
+
+import {
+  AuthGoogleEnrollmentController,
+} from './auth-google-enrollment.controller.js';
+
 @Module({
   imports: [
     AuthConfigModule,
@@ -53,6 +73,8 @@ import {
     SessionModule,
     AccountModule,
     AuthTokenModule,
+    GoogleChallengeModule,
+    GoogleEnrollmentModule,
   ],
   controllers: [
     AuthController,
@@ -61,6 +83,9 @@ import {
     AuthAccountController,
     AuthEmailController,
     AuthPasswordRecoveryController,
+    AuthGoogleChallengeController,
+    AuthGoogleController,
+    AuthGoogleEnrollmentController,
   ],
   providers: [AuthenticatedSessionService],
   exports: [AuthenticatedSessionService],

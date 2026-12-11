@@ -1,3 +1,7 @@
+import { GoogleAuthenticationWorkflowService } from './google-authentication-workflow.service.js';
+import { GoogleEnrollmentWorkflowService } from './google-enrollment-workflow.service.js';
+import { GoogleIdentityResolutionService } from '../google/google-identity-resolution.service.js';
+
 import { PasswordResetDeliveryService } from '../email/password-reset-delivery.service.js';
 
 import {
@@ -55,6 +59,25 @@ import { AccountEmailRateLimitService } from '../rate-limit/account-email-rate-l
 import { AuthEmailModule } from '../email/auth-email.module.js';
 import { EmailVerificationDeliveryService } from '../email/email-verification-delivery.service.js';
 import { ResendVerificationWorkflowService, RESEND_VERIFICATION_RESPONSE } from './resend-verification-workflow.service.js';
+
+
+const GOOGLE_WORKFLOW_PROBE = Symbol('GOOGLE_WORKFLOW_PROBE');
+
+@Module({
+  imports: [AuthWorkflowModule],
+  providers: [{
+    provide: GOOGLE_WORKFLOW_PROBE,
+    inject: [
+      GoogleAuthenticationWorkflowService,
+      GoogleEnrollmentWorkflowService,
+    ],
+    useFactory: (
+      authentication: GoogleAuthenticationWorkflowService,
+      enrollment: GoogleEnrollmentWorkflowService,
+    ) => ({ authentication, enrollment }),
+  }],
+})
+class GoogleWorkflowProbeModule {}
 
 const RESEND_PROBE = Symbol('RESEND_PROBE');
 
@@ -153,6 +176,7 @@ describe('AuthWorkflowModule runtime integration', () => {
         AuthWorkflowModule,
         WorkflowProbeModule,
         ResendProbeModule,
+        GoogleWorkflowProbeModule,
       ],
     })
       .overrideProvider(AUTH_CONFIG)
@@ -511,5 +535,60 @@ describe('AuthWorkflowModule runtime integration', () => {
     });
 
     expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it('resolves the real Google authentication workflow', () => {
+    const workflow = context()
+      .select(AuthWorkflowModule)
+      .get(GoogleAuthenticationWorkflowService, { strict: true });
+
+    expect(workflow).toBeInstanceOf(
+      GoogleAuthenticationWorkflowService,
+    );
+  });
+
+  it('resolves the real Google enrollment workflow', () => {
+    const workflow = context()
+      .select(AuthWorkflowModule)
+      .get(GoogleEnrollmentWorkflowService, { strict: true });
+
+    expect(workflow).toBeInstanceOf(
+      GoogleEnrollmentWorkflowService,
+    );
+  });
+
+  it('resolves the private Google identity provider', () => {
+    const identity = context()
+      .select(AuthWorkflowModule)
+      .get(GoogleIdentityResolutionService, { strict: true });
+
+    expect(identity).toBeInstanceOf(
+      GoogleIdentityResolutionService,
+    );
+  });
+
+  it('exports the same Google workflow instances to consumers', () => {
+    const exported = context()
+      .select(GoogleWorkflowProbeModule)
+      .get<{
+        authentication: GoogleAuthenticationWorkflowService;
+        enrollment: GoogleEnrollmentWorkflowService;
+      }>(GOOGLE_WORKFLOW_PROBE, { strict: true });
+
+    const workflowModule = context().select(AuthWorkflowModule);
+
+    expect(exported.authentication).toBe(
+      workflowModule.get(
+        GoogleAuthenticationWorkflowService,
+        { strict: true },
+      ),
+    );
+
+    expect(exported.enrollment).toBe(
+      workflowModule.get(
+        GoogleEnrollmentWorkflowService,
+        { strict: true },
+      ),
+    );
   });
 });

@@ -416,3 +416,36 @@ model AuthLoginAttempt {
   @@index([expiresAt])
   @@unique([throttleKey, failureSequence])
 }
+
+// Short-lived, browser-bound Google authentication challenge.
+// Raw nonces and browser-binding secrets are never persisted.
+model AuthGoogleChallenge {
+  id                 String    @id @default(uuid()) @db.Uuid
+  nonceHash          String    @unique @db.VarChar(64)
+  browserBindingHash String    @db.VarChar(64)
+  createdAt          DateTime  @default(now())
+  expiresAt          DateTime
+  consumedAt         DateTime?
+
+  @@index([expiresAt])
+}
+
+
+enum GoogleEnrollmentEmailOwnership {
+  GOOGLE_AUTHORITATIVE
+  LOCAL_VERIFICATION_REQUIRED
+}
+
+model AuthGoogleEnrollment {
+  id                 String                         @id @default(uuid()) @db.Uuid
+  tokenHash          String                         @unique @db.VarChar(64)
+  browserBindingHash String                         @db.VarChar(64)
+  subject            String                         @db.VarChar(255)
+  email              String                         @db.VarChar(254)
+  emailOwnership     GoogleEnrollmentEmailOwnership
+  createdAt          DateTime                       @default(now())
+  expiresAt          DateTime
+  consumedAt         DateTime?
+
+  @@index([expiresAt])
+}

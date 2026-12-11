@@ -1,3 +1,13 @@
+import { AuthConfigModule } from '../../config/auth-config.module.js';
+import { PrismaModule } from '../../prisma.module.js';
+import { PrismaService } from '../../prisma.service.js';
+import { GoogleAuthModule } from '../google/google-auth.module.js';
+import { GoogleChallengeModule } from '../google/google-challenge.module.js';
+import { GoogleEnrollmentModule } from '../google/google-enrollment.module.js';
+import { GoogleIdentityResolutionService } from '../google/google-identity-resolution.service.js';
+import { GoogleAuthenticationWorkflowService } from './google-authentication-workflow.service.js';
+import { GoogleEnrollmentWorkflowService } from './google-enrollment-workflow.service.js';
+
 import {
   ForgotPasswordWorkflowService,
 } from './forgot-password-workflow.service.js';
@@ -42,8 +52,21 @@ import {
     AccountLoginRateLimitModule,
     AuthEmailModule,
     AuthRateLimitModule,
+    AuthConfigModule,
+    PrismaModule,
+    GoogleAuthModule,
+    GoogleChallengeModule,
+    GoogleEnrollmentModule,
   ],
   providers: [
+    {
+      provide: GoogleIdentityResolutionService,
+      inject: [PrismaService],
+      useFactory: (prisma: PrismaService) =>
+        new GoogleIdentityResolutionService(prisma),
+    },
+    GoogleAuthenticationWorkflowService,
+    GoogleEnrollmentWorkflowService,
     RegistrationWorkflowService,
     DummyPasswordVerificationService,
     LoginWorkflowService,
@@ -52,6 +75,8 @@ import {
     ForgotPasswordWorkflowService,
   ],
   exports: [
+    GoogleAuthenticationWorkflowService,
+    GoogleEnrollmentWorkflowService,
     RegistrationWorkflowService,
     LoginWorkflowService,
     RefreshWorkflowService,

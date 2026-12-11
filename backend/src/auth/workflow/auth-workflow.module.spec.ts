@@ -1,3 +1,13 @@
+import { AuthConfigModule } from '../../config/auth-config.module.js';
+import { PrismaModule } from '../../prisma.module.js';
+import { PrismaService } from '../../prisma.service.js';
+import { GoogleAuthModule } from '../google/google-auth.module.js';
+import { GoogleChallengeModule } from '../google/google-challenge.module.js';
+import { GoogleEnrollmentModule } from '../google/google-enrollment.module.js';
+import { GoogleIdentityResolutionService } from '../google/google-identity-resolution.service.js';
+import { GoogleAuthenticationWorkflowService } from './google-authentication-workflow.service.js';
+import { GoogleEnrollmentWorkflowService } from './google-enrollment-workflow.service.js';
+
 import {
   ForgotPasswordWorkflowService,
 } from './forgot-password-workflow.service.js';
@@ -60,13 +70,13 @@ describe('AuthWorkflowModule foundation', () => {
     expect(imports).toContain(SessionModule);
   });
 
-  it('imports exactly the six approved modules', () => {
+  it('imports exactly the eleven approved modules', () => {
     const imports = Reflect.getMetadata(
       MODULE_METADATA.IMPORTS,
       AuthWorkflowModule,
     );
 
-    expect(imports).toHaveLength(6);
+    expect(imports).toHaveLength(11);
     expect(imports).toEqual(expect.arrayContaining([
       AuthModule,
       AccountModule,
@@ -74,6 +84,11 @@ describe('AuthWorkflowModule foundation', () => {
       AccountLoginRateLimitModule,
       AuthEmailModule,
       AuthRateLimitModule,
+      AuthConfigModule,
+      PrismaModule,
+      GoogleAuthModule,
+      GoogleChallengeModule,
+      GoogleEnrollmentModule,
     ]));
   });
 
@@ -93,6 +108,13 @@ describe('AuthWorkflowModule foundation', () => {
     ) ?? [];
 
     expect(providers).toEqual([
+      {
+        provide: GoogleIdentityResolutionService,
+        inject: [PrismaService],
+        useFactory: expect.any(Function),
+      },
+      GoogleAuthenticationWorkflowService,
+      GoogleEnrollmentWorkflowService,
       RegistrationWorkflowService,
       DummyPasswordVerificationService,
       LoginWorkflowService,
@@ -109,6 +131,8 @@ describe('AuthWorkflowModule foundation', () => {
     ) ?? [];
 
     expect(exports).toEqual([
+      GoogleAuthenticationWorkflowService,
+      GoogleEnrollmentWorkflowService,
       RegistrationWorkflowService,
       LoginWorkflowService,
       RefreshWorkflowService,
@@ -125,6 +149,11 @@ describe('AuthWorkflowModule foundation', () => {
       AccountLoginRateLimitModule,
       AuthEmailModule,
       AuthRateLimitModule,
+      AuthConfigModule,
+      PrismaModule,
+      GoogleAuthModule,
+      GoogleChallengeModule,
+      GoogleEnrollmentModule,
     ]) {
       const imports = Reflect.getMetadata(
         MODULE_METADATA.IMPORTS,
@@ -133,5 +162,29 @@ describe('AuthWorkflowModule foundation', () => {
 
       expect(imports).not.toContain(AuthWorkflowModule);
     }
+  });
+
+  it('keeps Google identity resolution private', () => {
+    const exported = Reflect.getMetadata(
+      MODULE_METADATA.EXPORTS,
+      AuthWorkflowModule,
+    );
+
+    expect(exported).not.toContain(
+      GoogleIdentityResolutionService,
+    );
+  });
+
+  it('does not register duplicate workflow providers', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AuthWorkflowModule,
+    );
+
+    const tokens = providers.map(
+      (provider: any) => provider.provide ?? provider,
+    );
+
+    expect(new Set(tokens).size).toBe(tokens.length);
   });
 });

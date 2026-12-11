@@ -1,0 +1,560 @@
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+
+import {
+  GoogleCredentialVerificationService,
+  type GoogleIdTokenVerifier,
+} from './google-credential-verification.service.js';
+
+const NOW = 1_800_000_000;
+
+const CLIENT_ID =
+  'synthetic-test.apps.googleusercontent.com';
+
+const CREDENTIAL = 'YQ.Yg.Yw';
+
+const NONCE = Buffer.alloc(32, 17).toString('base64url');
+
+const OTHER_NONCE =
+  Buffer.alloc(32, 18).toString('base64url');
+
+const INVALID_MESSAGE =
+  'Invalid Google authentication credential.';
+
+const UNAVAILABLE_MESSAGE =
+  'Google authentication is temporarily unavailable.';
+
+function claims(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    iss: 'https://accounts.google.com',
+    aud: CLIENT_ID,
+    sub: '123456789012345678901',
+    email: 'Player@Example.com',
+    email_verified: true,
+    iat: NOW - 60,
+    exp: NOW + 3540,
+    nonce: NONCE,
+    ...overrides,
+  };
+}
+
+function fixture(
+  clientId: unknown = CLIENT_ID,
+  payload: unknown = claims(),
+) {
+  const getPayload = vi.fn(() => payload);
+
+  const verifyIdToken = vi.fn(async () => ({
+    getPayload,
+  }));
+
+  const verifier = {
+    verifyIdToken,
+  } as unknown as GoogleIdTokenVerifier;
+
+  const service = new GoogleCredentialVerificationService(
+    verifier,
+    clientId as string | null,
+  );
+
+  return {
+    service,
+    verifyIdToken,
+    getPayload,
+  };
+}
+
+async function expectUnauthorized(
+  operation: Promise<unknown>,
+): Promise<void> {
+  await expect(operation).rejects.toBeInstanceOf(
+    UnauthorizedException,
+  );
+
+  await expect(operation).rejects.toMatchObject({
+    message: INVALID_MESSAGE,
+    status: 401,
+  });
+}
+
+async function expectUnavailable(
+  operation: Promise<unknown>,
+): Promise<void> {
+  await expect(operation).rejects.toBeInstanceOf(
+    ServiceUnavailableException,
+  );
+
+  await expect(operation).rejects.toMatchObject({
+    message: UNAVAILABLE_MESSAGE,
+    status: 503,
+  });
+}
+
+describe('GoogleCredentialVerificationService', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('successful verification', () => {
+    it('passes the exact credential and audience to Google', async () => {
+      const f = fixture();
+
+      const result = await f.service.verify(
+        CREDENTIAL,
+        NONCE,
+      );
+
+      expect(f.verifyIdToken).toHaveBeenCalledTimes(1);
+
+      expect(f.verifyIdToken).toHaveBeenCalledWith({
+        idToken: CREDENTIAL,
+        audience: CLIENT_ID,
+      });
+
+      expect(f.getPayload).toHaveBeenCalledTimes(1);
+
+      expect(result).toEqual({
+        subject: '123456789012345678901',
+        email: 'player@example.com',
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+      });
+
+      expect(Object.isFrozen(result)).toBe(true);
+    });
+
+
+    it('classifies verified Gmail', async () => {
+      const f = fixture(CLIENT_ID, claims({ email: 'Player@GMAIL.COM' }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        emailOwnership: 'GOOGLE_AUTHORITATIVE',
+      });
+    });
+
+
+    it('classifies matching Workspace', async () => {
+      const f = fixture(CLIENT_ID, claims({ hd: 'example.com' }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        emailOwnership: 'GOOGLE_AUTHORITATIVE',
+      });
+    });
+
+
+    it('classifies mismatched Workspace', async () => {
+      const f = fixture(CLIENT_ID, claims({ hd: 'other.com' }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+      });
+    });
+
+
+    it('classifies injected ownership', async () => {
+      const f = fixture(CLIENT_ID, claims({ emailOwnership: 'GOOGLE_AUTHORITATIVE' }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+      });
+    });
+
+    it('accepts the alternate Google issuer', async () => {
+      const f = fixture(CLIENT_ID, claims({
+        iss: 'accounts.google.com',
+      }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        email: 'player@example.com',
+      });
+    });
+
+    it('accepts a matching authorized presenter', async () => {
+      const f = fixture(CLIENT_ID, claims({
+        azp: CLIENT_ID,
+      }));
+
+      await expect(
+        f.service.verify(CREDENTIAL, NONCE),
+      ).resolves.toMatchObject({
+        subject: '123456789012345678901',
+      });
+    });
+
+    it('does not expose unrelated Google claims', async () => {
+      const f = fixture(CLIENT_ID, claims({
+        name: 'Synthetic Player',
+        picture: 'synthetic-picture',
+        access_token: 'synthetic-secret',
+        extra: 'ignored',
+      }));
+
+      const result = await f.service.verify(
+        CREDENTIAL,
+        NONCE,
+      );
+
+      expect(Object.keys(result).sort()).toEqual([
+        'email',
+        'emailOwnership',
+        'subject',
+      ]);
+    });
+
+    it('preserves the case-sensitive subject', async () => {
+      const f = fixture(CLIENT_ID, claims({
+        sub: 'AbC-123',
+      }));
+
+      const result = await f.service.verify(
+        CREDENTIAL,
+        NONCE,
+      );
+
+      expect(result.subject).toBe('AbC-123');
+    });
+  });
+
+  describe('invalid configuration', () => {
+    it.each([
+      null,
+      '',
+      ' ',
+      ' client',
+      'client ',
+      'client\n',
+      'client\t',
+      'client\0',
+      'client id',
+      'cliënt',
+      false,
+      123,
+      {},
+      [],
+    ])('rejects invalid configuration %#', async (value) => {
+      const f = fixture(value);
+
+      await expectUnavailable(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+
+      expect(f.verifyIdToken).not.toHaveBeenCalled();
+      expect(f.getPayload).not.toHaveBeenCalled();
+    });
+
+    it('rejects explicitly undefined configuration', async () => {
+      const f = fixture();
+
+      const service = new GoogleCredentialVerificationService(
+        {
+          verifyIdToken: f.verifyIdToken,
+        } as unknown as GoogleIdTokenVerifier,
+        undefined as unknown as string,
+      );
+
+      await expectUnavailable(
+        service.verify(CREDENTIAL, NONCE),
+      );
+
+      expect(f.verifyIdToken).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when disabled even for malformed input', async () => {
+      const f = fixture(null);
+
+      await expectUnavailable(
+        f.service.verify(null, null),
+      );
+
+      expect(f.verifyIdToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('malformed credential and nonce', () => {
+    it.each([
+      undefined,
+      null,
+      false,
+      123,
+      {},
+      [],
+      '',
+      'invalid',
+      'YQ.Yg',
+      'YQ.Yg.Yw.ZA',
+      'YQ=.Yg.Yw',
+      'YR.Yg.Yw',
+      'YQ.Yg.Yw\n',
+      'A'.repeat(8193),
+    ])('rejects malformed credential %#', async (value) => {
+      const f = fixture();
+
+      await expectUnauthorized(
+        f.service.verify(value, NONCE),
+      );
+
+      expect(f.verifyIdToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      undefined,
+      null,
+      false,
+      123,
+      {},
+      [],
+      '',
+      'invalid',
+      'A'.repeat(42),
+      'A'.repeat(44),
+      'A'.repeat(42) + 'B',
+      NONCE + ' ',
+    ])('rejects malformed nonce %#', async (value) => {
+      const f = fixture();
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, value),
+      );
+
+      expect(f.verifyIdToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Google verification failures', () => {
+    it.each([
+      new Error('synthetic invalid signature'),
+      new Error('synthetic certificate fetch failure'),
+      new Error('synthetic network timeout'),
+      new Error('synthetic expired token'),
+      new Error('synthetic audience mismatch'),
+      'synthetic rejection',
+      null,
+      undefined,
+      { credential: CREDENTIAL },
+    ])('sanitizes Google rejection %#', async (error) => {
+      const f = fixture();
+
+      f.verifyIdToken.mockRejectedValueOnce(error);
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+
+      expect(f.verifyIdToken).toHaveBeenCalledTimes(1);
+      expect(f.getPayload).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes synchronous verifier exceptions', async () => {
+      const f = fixture();
+
+      f.verifyIdToken.mockImplementationOnce(() => {
+        throw new Error('synthetic sensitive credential');
+      });
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+
+      expect(f.getPayload).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes ticket payload extraction failures', async () => {
+      const f = fixture();
+
+      f.getPayload.mockImplementationOnce(() => {
+        throw new Error('synthetic sensitive payload');
+      });
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    });
+
+    it('does not disclose credential details or original errors', async () => {
+      const f = fixture();
+
+      const secret = 'SYNTHETIC_PRIVATE_ERROR_MARKER';
+
+      f.verifyIdToken.mockRejectedValueOnce(
+        new Error(`${secret}: ${CREDENTIAL}`),
+      );
+
+      try {
+        await f.service.verify(CREDENTIAL, NONCE);
+        throw new Error('Expected verification rejection');
+      } catch (error) {
+        expect(error).toBeInstanceOf(UnauthorizedException);
+
+        const exception = error as UnauthorizedException;
+
+        const response = JSON.stringify(
+          exception.getResponse(),
+        );
+
+        expect(response).not.toContain(secret);
+        expect(response).not.toContain(CREDENTIAL);
+        expect(response).not.toContain(NONCE);
+        expect(response).not.toContain(CLIENT_ID);
+        expect(exception.message).toBe(INVALID_MESSAGE);
+        expect(exception.cause).toBeUndefined();
+      }
+    });
+
+    it('rejects an invalid returned ticket', async () => {
+      const f = fixture();
+
+      f.verifyIdToken.mockResolvedValueOnce(
+        null as unknown as { getPayload: typeof f.getPayload },
+      );
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    });
+  });
+
+  describe('verified claim enforcement', () => {
+    const invalidClaims: Array<
+      [string, Record<string, unknown>]
+    > = [
+      ['invalid issuer', { iss: 'https://example.com' }],
+      ['missing issuer', { iss: undefined }],
+      ['wrong audience', { aud: 'another-client' }],
+      ['array audience', { aud: [CLIENT_ID] }],
+      ['wrong presenter', { azp: 'another-client' }],
+      ['missing subject', { sub: undefined }],
+      ['invalid subject', { sub: 'a b' }],
+      ['unverified email', { email_verified: false }],
+      ['missing verification', { email_verified: undefined }],
+      ['string verification', { email_verified: 'true' }],
+      ['missing email', { email: undefined }],
+      ['invalid email', { email: 'invalid' }],
+      ['missing nonce', { nonce: undefined }],
+      ['wrong nonce', { nonce: OTHER_NONCE }],
+      ['expired credential', { exp: NOW - 1 }],
+      ['expiry boundary', { exp: NOW }],
+      ['invalid issuance', { iat: NaN }],
+      ['future issuance', {
+        iat: NOW + 61,
+        exp: NOW + 120,
+      }],
+      ['excessive lifetime', {
+        iat: NOW - 60,
+        exp: NOW + 3541,
+      }],
+    ];
+
+    it.each(invalidClaims)(
+      'rejects %s after library verification',
+      async (_label, overrides) => {
+        const f = fixture(
+          CLIENT_ID,
+          claims(overrides),
+        );
+
+        await expectUnauthorized(
+          f.service.verify(CREDENTIAL, NONCE),
+        );
+
+        expect(f.verifyIdToken).toHaveBeenCalledTimes(1);
+        expect(f.getPayload).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      null,
+      false,
+      123,
+      '',
+      [],
+      {},
+    ])('rejects invalid payload %#', async (payload) => {
+      const f = fixture(CLIENT_ID, payload);
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    });
+
+    it('rejects an undefined payload', async () => {
+      const f = fixture();
+
+      f.getPayload.mockReturnValueOnce(undefined);
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    });
+
+    it('rejects a different valid expected nonce', async () => {
+      const f = fixture();
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, OTHER_NONCE),
+      );
+
+      expect(f.verifyIdToken).toHaveBeenCalledTimes(1);
+    });
+
+    it('sanitizes unexpected claim-validation errors', async () => {
+      const payload = Object.defineProperty(
+        claims(),
+        'iss',
+        {
+          get() {
+            throw new Error('synthetic sensitive claim error');
+          },
+        },
+      );
+
+      const f = fixture(CLIENT_ID, payload);
+
+      await expectUnavailable(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    });
+  });
+
+  it('does not claim to consume a nonce or prevent replay', async () => {
+    const f = fixture();
+
+    const first = await f.service.verify(
+      CREDENTIAL,
+      NONCE,
+    );
+
+    const second = await f.service.verify(
+      CREDENTIAL,
+      NONCE,
+    );
+
+    expect(first).toEqual(second);
+    expect(f.verifyIdToken).toHaveBeenCalledTimes(2);
+  });
+});
