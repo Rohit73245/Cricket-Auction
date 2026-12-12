@@ -96,7 +96,10 @@ describe('AuthSessionService', () => {
       providers: [
         {
           provide: AuthApiService,
-          useValue: api,
+          useValue: {
+            ...api,
+            refreshBound: api.refresh,
+          },
         },
       ],
     });

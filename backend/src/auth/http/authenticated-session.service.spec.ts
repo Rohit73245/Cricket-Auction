@@ -321,3 +321,307 @@ describe('AuthenticatedSessionService', () => {
     });
   });
 });
+
+
+describe('Restricted logout expiration boundary', () => {
+  const verify = vi.fn();
+  const verifyForLogout = vi.fn();
+  const findActiveSession = vi.fn();
+
+  const service = new AuthenticatedSessionService(
+    { verify, verifyForLogout } as unknown as AccessTokenService,
+    { findActiveSession } as unknown as SessionLookupService,
+  );
+
+  const NOW = 1800000900;
+
+  const unauthorized = {
+    status: 401,
+    message: 'Invalid authentication credentials.',
+  };
+
+  const unavailable = {
+    status: 503,
+    message:
+      'Authentication temporarily unavailable. Please try again.',
+  };
+
+  async function withClock(
+    milliseconds: number,
+    operation: () => Promise<void>,
+  ): Promise<void> {
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(milliseconds);
+
+    try {
+      await operation();
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  function expectRestrictedIsolation(): void {
+    expect(verify).not.toHaveBeenCalled();
+    expect(findActiveSession).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    verify.mockResolvedValue(IDENTITY);
+    verifyForLogout.mockResolvedValue(IDENTITY);
+    findActiveSession.mockResolvedValue(SESSION);
+  });
+
+  it.each([0, 1, 999, 1000, 60000, 86400000])(
+    'accepts expiration at or before current time: %i ms',
+    async offset => {
+      await withClock(NOW * 1000 + offset, async () => {
+        await expect(
+          service.verifyRestrictedLogoutIdentity(request()),
+        ).resolves.toBe(IDENTITY);
+
+        expect(verifyForLogout)
+          .toHaveBeenCalledExactlyOnceWith(TOKEN);
+
+        expectRestrictedIsolation();
+      });
+    },
+  );
+
+  it.each([1, 999, 1000, 60000])(
+    'rejects a token not yet expired: %i ms',
+    async offset => {
+      await withClock(NOW * 1000 - offset, async () => {
+        await expect(
+          service.verifyRestrictedLogoutIdentity(request()),
+        ).rejects.toMatchObject(unauthorized);
+
+        expect(verifyForLogout)
+          .toHaveBeenCalledExactlyOnceWith(TOKEN);
+
+        expectRestrictedIsolation();
+      });
+    },
+  );
+
+  it.each([
+    NaN,
+    Infinity,
+    -Infinity,
+    0,
+    -1000,
+    999,
+    Number.MAX_SAFE_INTEGER * 2000,
+  ])('fails closed for invalid clock %s', async value => {
+    await withClock(value, async () => {
+      await expect(
+        service.verifyRestrictedLogoutIdentity(request()),
+      ).rejects.toMatchObject(unavailable);
+
+      expectRestrictedIsolation();
+    });
+  });
+
+  it.each([
+    NaN,
+    Infinity,
+    -Infinity,
+    0,
+    -1,
+    NOW - 0.5,
+    Number.MAX_SAFE_INTEGER + 1,
+    String(NOW),
+    null,
+    undefined,
+    {},
+  ])('fails closed for invalid expiration metadata %s', async value => {
+    verifyForLogout.mockResolvedValue({
+      ...IDENTITY,
+      expiresAt: value,
+    });
+
+    await withClock(NOW * 1000, async () => {
+      await expect(
+        service.verifyRestrictedLogoutIdentity(request()),
+      ).rejects.toMatchObject(unavailable);
+
+      expectRestrictedIsolation();
+    });
+  });
+
+  it.each([null, undefined, {}])(
+    'fails closed for malformed verifier result %s',
+    async value => {
+      verifyForLogout.mockResolvedValue(value);
+
+      await withClock(NOW * 1000, async () => {
+        await expect(
+          service.verifyRestrictedLogoutIdentity(request()),
+        ).rejects.toMatchObject(unavailable);
+
+        expectRestrictedIsolation();
+      });
+    },
+  );
+
+  it.each([
+    '',
+    'Bearer',
+    'Basic header.payload.signature',
+    'Bearer opaque-token',
+    'Bearer header.payload',
+    'Bearer header..signature',
+    'Bearer  header.payload.signature',
+    'Bearer header.payload.signature ',
+    'Bearer header.payload.signature\n',
+    'Bearer header.payload.signature, Bearer a.b.c',
+    `Bearer ${'a'.repeat(4096)}.b.c`,
+  ])('rejects malformed restricted authorization', async value => {
+    await expect(
+      service.verifyRestrictedLogoutIdentity(request(value)),
+    ).rejects.toMatchObject(unauthorized);
+
+    expect(verifyForLogout).not.toHaveBeenCalled();
+    expectRestrictedIsolation();
+  });
+
+  it('rejects duplicate Authorization headers', async () => {
+    const input = request();
+
+    input.rawHeaders.push(
+      'authorization',
+      `Bearer ${TOKEN}`,
+    );
+
+    await expect(
+      service.verifyRestrictedLogoutIdentity(input),
+    ).rejects.toMatchObject(unauthorized);
+
+    expect(verifyForLogout).not.toHaveBeenCalled();
+    expectRestrictedIsolation();
+  });
+
+  it('rejects inconsistent raw Authorization headers', async () => {
+    const input = request();
+
+    input.rawHeaders[1] = 'Bearer a.b.c';
+
+    await expect(
+      service.verifyRestrictedLogoutIdentity(input),
+    ).rejects.toMatchObject(unauthorized);
+
+    expect(verifyForLogout).not.toHaveBeenCalled();
+    expectRestrictedIsolation();
+  });
+
+  it('sanitizes restricted verification rejection', async () => {
+    verifyForLogout.mockRejectedValue(
+      new UnauthorizedException('Sensitive internal detail'),
+    );
+
+    await expect(
+      service.verifyRestrictedLogoutIdentity(request()),
+    ).rejects.toMatchObject(unauthorized);
+
+    expectRestrictedIsolation();
+  });
+
+  it.each([
+    new Error('Sensitive internal detail'),
+    new ServiceUnavailableException('Sensitive internal detail'),
+  ])('sanitizes restricted verification failures', async error => {
+    verifyForLogout.mockRejectedValue(error);
+
+    await expect(
+      service.verifyRestrictedLogoutIdentity(request()),
+    ).rejects.toMatchObject(unavailable);
+
+    expectRestrictedIsolation();
+  });
+
+  it('checks expiration after asynchronous verification', async () => {
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(NOW * 1000 - 1);
+
+    try {
+      verifyForLogout.mockImplementation(async () => {
+        await Promise.resolve();
+        clock.mockReturnValue(NOW * 1000);
+        return IDENTITY;
+      });
+
+      await expect(
+        service.verifyRestrictedLogoutIdentity(request()),
+      ).resolves.toBe(IDENTITY);
+
+      expectRestrictedIsolation();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('rejects an unexpired identity after clock rollback', async () => {
+    const clock = vi.spyOn(Date, 'now')
+      .mockReturnValue(NOW * 1000);
+
+    try {
+      verifyForLogout.mockImplementation(async () => {
+        await Promise.resolve();
+        clock.mockReturnValue(NOW * 1000 - 1);
+        return IDENTITY;
+      });
+
+      await expect(
+        service.verifyRestrictedLogoutIdentity(request()),
+      ).rejects.toMatchObject(unauthorized);
+
+      expectRestrictedIsolation();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('preserves ordinary signed identity verification', async () => {
+    await withClock(NOW * 1000 - 1000, async () => {
+      await expect(
+        service.verifyAccessIdentity(request()),
+      ).resolves.toBe(IDENTITY);
+
+      expect(verify).toHaveBeenCalledExactlyOnceWith(TOKEN);
+      expect(verifyForLogout).not.toHaveBeenCalled();
+      expect(findActiveSession).not.toHaveBeenCalled();
+    });
+  });
+
+  it('never uses restricted verification for protected resources', async () => {
+    verify.mockRejectedValue(
+      new UnauthorizedException('Expired access token'),
+    );
+
+    await withClock(NOW * 1000, async () => {
+      await expect(
+        service.requireActiveSession(request()),
+      ).rejects.toMatchObject(unauthorized);
+
+      expect(verify).toHaveBeenCalledExactlyOnceWith(TOKEN);
+      expect(verifyForLogout).not.toHaveBeenCalled();
+      expect(findActiveSession).not.toHaveBeenCalled();
+    });
+  });
+
+  it('preserves active session lookup for ordinary authentication', async () => {
+    await withClock(NOW * 1000 - 1000, async () => {
+      await expect(
+        service.requireActiveSession(request()),
+      ).resolves.toEqual({
+        identity: IDENTITY,
+        session: SESSION,
+      });
+
+      expect(verifyForLogout).not.toHaveBeenCalled();
+
+      expect(findActiveSession)
+        .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+    });
+  });
+});

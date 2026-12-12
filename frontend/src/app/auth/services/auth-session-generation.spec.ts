@@ -153,7 +153,10 @@ describe('AuthSessionService generation security', () => {
         AuthStateService,
         {
           provide: AuthApiService,
-          useValue: api,
+          useValue: {
+            ...api,
+            refreshBound: api.refresh,
+          },
         },
       ],
     });

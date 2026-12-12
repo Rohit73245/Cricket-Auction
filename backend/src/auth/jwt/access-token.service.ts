@@ -129,6 +129,42 @@ export class AccessTokenService {
   async verify(
     token: string,
   ): Promise<VerifiedAccessToken> {
+    return this.verifyToken(token, false);
+  }
+
+  /**
+   * Verifies a signed access token for logout only.
+   *
+   * An expired token is not sufficient authorization:
+   * the caller must transactionally validate the current
+   * refresh credential against the same active session.
+   *
+   * Never use this method for protected resource access.
+   */
+  async verifyForLogout(
+    token: string,
+  ): Promise<VerifiedAccessToken> {
+    return this.verifyToken(token, true);
+  }
+
+  /**
+   * Verify signed identity evidence for established-session refresh.
+   *
+   * Expired access tokens may identify the expected session only.
+   * This method must never authorize protected resource access.
+   * The refresh workflow must independently validate the refresh
+   * credential against the same user and session before mutation.
+   */
+  async verifyForRefresh(
+    token: string,
+  ): Promise<VerifiedAccessToken> {
+    return this.verifyToken(token, true);
+  }
+
+  private async verifyToken(
+    token: string,
+    allowExpiredForLogout: boolean,
+  ): Promise<VerifiedAccessToken> {
     if (
       typeof token !== 'string'
       || token.length === 0
@@ -148,9 +184,10 @@ export class AccessTokenService {
           algorithms: ['HS256'],
           issuer: this.config.jwt.issuer,
           audience: this.config.jwt.audience,
-          maxAge:
-            this.config.jwt.accessTokenTtlSeconds,
-          ignoreExpiration: false,
+          maxAge: allowExpiredForLogout
+            ? 30 * 24 * 60 * 60
+            : this.config.jwt.accessTokenTtlSeconds,
+          ignoreExpiration: allowExpiredForLogout,
           ignoreNotBefore: false,
           clockTolerance: 0,
           clockTimestamp: now,
@@ -201,7 +238,11 @@ export class AccessTokenService {
 
       if (
         iat > now
-        || exp <= now
+        || (!allowExpiredForLogout && exp <= now)
+        || (
+          allowExpiredForLogout
+          && now - iat >= 30 * 24 * 60 * 60
+        )
         || exp <= iat
         || exp - iat >
           this.config.jwt.accessTokenTtlSeconds

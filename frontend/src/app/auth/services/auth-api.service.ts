@@ -166,6 +166,27 @@ export class AuthApiService {
     );
   }
 
+  /**
+   * Refresh an established session using signed evidence.
+   * Initial restoration uses refresh() instead.
+   */
+  refreshBound(
+    signedEvidence: string,
+  ): Observable<RefreshResponse> {
+    return this.http.post<unknown>(
+      this.url('refresh'),
+      null,
+      {
+        headers: this.authorizationHeaders(
+          signedEvidence,
+        ),
+        withCredentials: true,
+      },
+    ).pipe(
+      map(parseAccessCredentialsResponse),
+    );
+  }
+
   logout(
     accessToken: string,
   ): Observable<LogoutResponse> {

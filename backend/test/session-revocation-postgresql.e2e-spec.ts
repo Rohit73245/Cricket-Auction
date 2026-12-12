@@ -793,4 +793,497 @@ describe('Session revocation PostgreSQL integration', () => {
     expect((await findStoredSession(fresh)).revokedAt)
       .toBeNull();
   });
+
+  describe('Restricted logout PostgreSQL persistence', () => {
+    function revokeWithToken(
+      credentials: CreatedSessionCredentials,
+      token: string,
+    ) {
+      return revocation.revokeSessionWithCurrentRefreshHash(
+        credentials.userId,
+        credentials.sessionId,
+        createHash('sha256').update(token).digest('hex'),
+      );
+    }
+
+    it('revokes only the session owning the current refresh credential', async () => {
+      const { account, credentials } = await createSession();
+      const other = await createAdditionalSession(account);
+
+      const before = await snapshotSession(credentials);
+      const otherBefore = await snapshotSession(other);
+
+      const result = await revokeWithToken(
+        credentials,
+        credentials.refreshToken,
+      );
+
+      expect(result).toEqual({ kind: 'REVOKED' });
+
+      const after = await snapshotSession(credentials);
+
+      expectRevocationOnly(before.session, after.session);
+      expect(after.account).toEqual(before.account);
+      expect(after.history).toEqual(before.history);
+      expect(await snapshotSession(other)).toEqual(otherBefore);
+    });
+
+    it('rejects an unknown refresh credential without modifying persistence', async () => {
+      const { credentials } = await createSession();
+      const before = await snapshotSession(credentials);
+
+      await expectUnauthorized(
+        revokeWithToken(
+          credentials,
+          randomBytes(32).toString('base64url'),
+        ),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+    });
+
+    it('rejects a current credential belonging to another session of the same account', async () => {
+      const { account, credentials } = await createSession();
+      const other = await createAdditionalSession(account);
+
+      const before = await snapshotSession(credentials);
+      const otherBefore = await snapshotSession(other);
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, other.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(other)).toEqual(otherBefore);
+    });
+
+    it('rejects a credential belonging to another account', async () => {
+      const { credentials } = await createSession();
+      const { credentials: other } = await createSession();
+
+      const before = await snapshotSession(credentials);
+      const otherBefore = await snapshotSession(other);
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, other.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(other)).toEqual(otherBefore);
+    });
+
+    it('rejects a repeated restricted logout without changing the original revocation', async () => {
+      const { credentials } = await createSession();
+
+      expect(
+        await revokeWithToken(
+          credentials,
+          credentials.refreshToken,
+        ),
+      ).toEqual({ kind: 'REVOKED' });
+
+      const before = await snapshotSession(credentials);
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, credentials.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+    });
+
+    it('allows exactly one successful concurrent restricted logout', async () => {
+      const { account, credentials } = await createSession();
+      const other = await createAdditionalSession(account);
+
+      const before = await snapshotSession(credentials);
+      const otherBefore = await snapshotSession(other);
+
+      const results = await Promise.allSettled([
+        revokeWithToken(credentials, credentials.refreshToken),
+        revokeWithToken(credentials, credentials.refreshToken),
+      ]);
+
+      const fulfilled = results.filter(
+        result => result.status === 'fulfilled',
+      );
+
+      const rejected = results.filter(
+        result => result.status === 'rejected',
+      );
+
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+
+      expect(fulfilled[0]).toEqual({
+        status: 'fulfilled',
+        value: { kind: 'REVOKED' },
+      });
+
+      expect(rejected[0]).toMatchObject({
+        status: 'rejected',
+        reason: {
+          status: 401,
+          message: 'Invalid authentication credentials.',
+        },
+      });
+
+      const after = await snapshotSession(credentials);
+
+      expectRevocationOnly(before.session, after.session);
+      expect(after.account).toEqual(before.account);
+      expect(after.history).toEqual(before.history);
+      expect(await snapshotSession(other)).toEqual(otherBefore);
+    });
+  });
+
+
+  describe('Restricted logout historical credentials and expiry', () => {
+    function revokeWithToken(
+      credentials: CreatedSessionCredentials,
+      token: string,
+    ) {
+      return revocation.revokeSessionWithCurrentRefreshHash(
+        credentials.userId,
+        credentials.sessionId,
+        createHash('sha256').update(token).digest('hex'),
+      );
+    }
+
+    it('rejects a consumed refresh credential without revoking the active session', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createAdditionalSession(account);
+
+      await rotation.rotate(credentials.refreshToken);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      expect(before.history).toHaveLength(1);
+      expect(before.session.revokedAt).toBeNull();
+
+      expect(before.history[0].tokenHash).toBe(
+        createHash('sha256')
+          .update(credentials.refreshToken)
+          .digest('hex'),
+      );
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, credentials.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+    });
+
+    it('accepts the current refresh hash after rotation and preserves history', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createAdditionalSession(account);
+
+      await rotation.rotate(credentials.refreshToken);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      expect(before.history).toHaveLength(1);
+
+      expect(before.session.refreshTokenHash).not.toBe(
+        createHash('sha256')
+          .update(credentials.refreshToken)
+          .digest('hex'),
+      );
+
+      const result =
+        await revocation.revokeSessionWithCurrentRefreshHash(
+          credentials.userId,
+          credentials.sessionId,
+          before.session.refreshTokenHash,
+        );
+
+      expect(result).toEqual({ kind: 'REVOKED' });
+
+      const after = await snapshotSession(credentials);
+
+      expectRevocationOnly(before.session, after.session);
+      expect(after.account).toEqual(before.account);
+      expect(after.history).toEqual(before.history);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+    });
+
+    it('rejects the current refresh credential of an expired session', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createAdditionalSession(account);
+
+      await makeExpired(credentials);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      expect(before.session.expiresAt.getTime())
+        .toBeLessThan(Date.now());
+
+      expect(before.session.revokedAt).toBeNull();
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, credentials.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+    });
+
+    it('rejects a historical credential belonging to an expired session', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createAdditionalSession(account);
+
+      await rotation.rotate(credentials.refreshToken);
+      await makeExpired(credentials);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      expect(before.history).toHaveLength(1);
+
+      expect(before.session.expiresAt.getTime())
+        .toBeLessThan(Date.now());
+
+      await expectUnauthorized(
+        revokeWithToken(credentials, credentials.refreshToken),
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+    });
+  });
+
+
+  it(
+    'Restricted logout rolls back after actual PostgreSQL mutation failure',
+    async () => {
+      requireVerifiedDatabase();
+
+      const { account, credentials } = await createSession();
+
+      const sibling = await createAdditionalSession(account);
+      const unrelated = (await createSession()).credentials;
+
+      const rotated = await rotation.rotate(
+        credentials.refreshToken,
+      );
+
+      const hash = refreshTokens.hashPresentedToken(
+        rotated.refreshToken,
+      );
+
+      const fixtures = [rotated, sibling, unrelated];
+
+      const before = await Promise.all(
+        fixtures.map(snapshotSession),
+      );
+
+      expect(before[0].history).toHaveLength(1);
+      expect(before[0].session.revokedAt).toBeNull();
+
+      const sessionCount = await prisma.authSession.count();
+
+      const historyCount =
+        await prisma.authRefreshTokenHistory.count();
+
+      const suffix = randomBytes(8).toString('hex');
+
+      const sequence = `restricted_logout_seq_${suffix}`;
+      const fn = `restricted_logout_fn_${suffix}`;
+      const trigger = `restricted_logout_trg_${suffix}`;
+
+      const sessionId = rotated.sessionId;
+
+      expect(sessionId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      );
+
+      let installed = false;
+
+      try {
+        await prisma.$transaction(async tx => {
+          await tx.$executeRawUnsafe(`
+            CREATE SEQUENCE public.${sequence}
+            START WITH 1
+          `);
+
+          await tx.$executeRawUnsafe(`
+            CREATE FUNCTION public.${fn}()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            AS $body$
+            BEGIN
+              PERFORM nextval(
+                'public.${sequence}'::regclass
+              );
+
+              RAISE EXCEPTION
+                'Synthetic restricted logout failure'
+                USING ERRCODE = 'P0001';
+
+              RETURN NEW;
+            END;
+            $body$
+          `);
+
+          await tx.$executeRawUnsafe(`
+            CREATE TRIGGER ${trigger}
+            AFTER UPDATE ON public."AuthSession"
+            FOR EACH ROW
+            WHEN (
+              NEW."id" = '${sessionId}'::uuid
+              AND OLD."revokedAt" IS NULL
+              AND NEW."revokedAt" IS NOT NULL
+            )
+            EXECUTE FUNCTION public.${fn}()
+          `);
+        });
+
+        installed = true;
+
+        const sequenceBefore = await prisma.$queryRawUnsafe<
+          Array<{ value: number; called: boolean }>
+        >(`
+          SELECT
+            last_value::integer AS value,
+            is_called AS called
+          FROM public.${sequence}
+        `);
+
+        expect(sequenceBefore).toEqual([
+          { value: 1, called: false },
+        ]);
+
+        let failure: unknown;
+
+        try {
+          await revocation.revokeSessionWithCurrentRefreshHash(
+            rotated.userId,
+            rotated.sessionId,
+            hash,
+          );
+        } catch (error) {
+          failure = error;
+        }
+
+        expect(failure).toBeInstanceOf(HttpException);
+
+        if (!(failure instanceof HttpException)) {
+          throw new Error(
+            'Restricted logout did not reject as expected',
+          );
+        }
+
+        expect(failure.getStatus()).toBe(503);
+
+        expect(failure.message).toBe(
+          'Authentication temporarily unavailable. Please try again.',
+        );
+
+        const response = JSON.stringify(failure.getResponse());
+
+        expect(response).not.toContain(hash);
+        expect(response).not.toContain(rotated.refreshToken);
+
+        expect(response).not.toContain(
+          'Synthetic restricted logout failure',
+        );
+
+        const sequenceAfter = await prisma.$queryRawUnsafe<
+          Array<{ value: number; called: boolean }>
+        >(`
+          SELECT
+            last_value::integer AS value,
+            is_called AS called
+          FROM public.${sequence}
+        `);
+
+        expect(sequenceAfter).toEqual([
+          { value: 1, called: true },
+        ]);
+
+        expect(await Promise.all(
+          fixtures.map(snapshotSession),
+        )).toEqual(before);
+
+        expect(await prisma.authSession.count())
+          .toBe(sessionCount);
+
+        expect(await prisma.authRefreshTokenHistory.count())
+          .toBe(historyCount);
+
+        await expect(
+          lookup.findActiveSession(
+            rotated.userId,
+            rotated.sessionId,
+          ),
+        ).resolves.toMatchObject({
+          sessionId: rotated.sessionId,
+        });
+
+        console.log(
+          'PASS: Actual restricted logout mutation failed and rolled back.',
+        );
+      } finally {
+        if (installed) {
+          await prisma.$transaction(async tx => {
+            await tx.$executeRawUnsafe(`
+              DROP TRIGGER ${trigger}
+              ON public."AuthSession"
+            `);
+
+            await tx.$executeRawUnsafe(`
+              DROP FUNCTION public.${fn}()
+            `);
+
+            await tx.$executeRawUnsafe(`
+              DROP SEQUENCE public.${sequence}
+            `);
+          });
+        }
+      }
+
+      await expect(
+        revocation.revokeSessionWithCurrentRefreshHash(
+          rotated.userId,
+          rotated.sessionId,
+          hash,
+        ),
+      ).resolves.toEqual({
+        kind: 'REVOKED',
+      });
+
+      const after = await Promise.all(
+        fixtures.map(snapshotSession),
+      );
+
+      expect(after[0].session.revokedAt)
+        .toBeInstanceOf(Date);
+
+      expect(after[0].session).toEqual({
+        ...before[0].session,
+        revokedAt: after[0].session.revokedAt,
+        updatedAt: after[0].session.updatedAt,
+      });
+
+      expect(after[0].history).toEqual(before[0].history);
+      expect(after[0].account).toEqual(before[0].account);
+
+      expect(after.slice(1)).toEqual(before.slice(1));
+
+      expect(await prisma.authSession.count())
+        .toBe(sessionCount);
+
+      expect(await prisma.authRefreshTokenHistory.count())
+        .toBe(historyCount);
+
+      console.log(
+        'PASS: Valid restricted logout succeeded after rollback recovery.',
+      );
+    },
+    30000,
+  );
+
 });

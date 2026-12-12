@@ -63,10 +63,63 @@ export class RefreshWorkflowService {
   async refresh(
     presentedToken: unknown,
   ): Promise<InternalRefreshResult> {
+    return this.executeRefresh(
+      () => this.rotations.rotate(presentedToken),
+    );
+  }
+
+  /**
+   * Refresh an established session using signed identity evidence.
+   *
+   * Expired access tokens identify the expected session only.
+   * They never authorize protected resource access.
+   *
+   * Invalid evidence must never fall back to unbound rotation.
+   */
+  async refreshBound(
+    presentedToken: unknown,
+    signedEvidence: unknown,
+  ): Promise<InternalRefreshResult> {
+    if (typeof signedEvidence !== 'string') {
+      throw new UnauthorizedException(
+        'Invalid authentication credentials.',
+      );
+    }
+
+    let identity: Awaited<
+      ReturnType<AccessTokenService['verifyForRefresh']>
+    >;
+
+    try {
+      identity = await this.accessTokens.verifyForRefresh(
+        signedEvidence,
+      );
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw new UnauthorizedException(
+          'Invalid authentication credentials.',
+        );
+      }
+
+      throw unavailable();
+    }
+
+    return this.executeRefresh(
+      () => this.rotations.rotateBound(
+        presentedToken,
+        identity.userId,
+        identity.sessionId,
+      ),
+    );
+  }
+
+  private async executeRefresh(
+    rotate: () => Promise<CreatedSessionCredentials>,
+  ): Promise<InternalRefreshResult> {
     let session: CreatedSessionCredentials;
 
     try {
-      session = await this.rotations.rotate(presentedToken);
+      session = await rotate();
     } catch (error) {
       if (error instanceof UnauthorizedException) {
         throw new UnauthorizedException(

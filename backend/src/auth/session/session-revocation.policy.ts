@@ -92,11 +92,25 @@ const SESSION_PROJECTION = {
  * Unexpected failures must propagate to the caller
  * so the enclosing transaction can roll back.
  */
+export function revokeLockedSession(
+  tx: Prisma.TransactionClient,
+  userId: unknown,
+  sessionId: unknown,
+): Promise<SingleSessionRevocationOutcome>;
+
+export function revokeLockedSession(
+  tx: Prisma.TransactionClient,
+  userId: unknown,
+  sessionId: unknown,
+  requireActive: true,
+): Promise<SingleSessionRevocationOutcome | null>;
+
 export async function revokeLockedSession(
   tx: Prisma.TransactionClient,
   userId: unknown,
   sessionId: unknown,
-): Promise<SingleSessionRevocationOutcome> {
+  requireActive = false,
+): Promise<SingleSessionRevocationOutcome | null> {
   if (
     !isValidUserId(userId) ||
     !isValidUserId(sessionId)
@@ -159,7 +173,13 @@ export async function revokeLockedSession(
       throw revocationFailure();
     }
 
-    return ALREADY_REVOKED;
+    return requireActive ? null : ALREADY_REVOKED;
+  }
+
+  // Restricted logout requires an active session at
+  // the final locked revocation decision.
+  if (requireActive && nowMs >= expiresAtMs) {
+    return null;
   }
 
   const revokedAt = new Date(nowMs);

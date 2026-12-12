@@ -62,6 +62,7 @@ function request(
 
 describe('AuthLogoutController', () => {
   const verifyAccessIdentity = vi.fn();
+  const verifyRestrictedLogoutIdentity = vi.fn();
   const revokeSession = vi.fn();
   const clear = vi.fn();
   const read = vi.fn();
@@ -80,6 +81,7 @@ describe('AuthLogoutController', () => {
   const controller = new AuthLogoutController(
     {
       verifyAccessIdentity,
+      verifyRestrictedLogoutIdentity,
     } as unknown as AuthenticatedSessionService,
     {
       revokeSession,
@@ -97,6 +99,12 @@ describe('AuthLogoutController', () => {
     vi.resetAllMocks();
 
     verifyAccessIdentity.mockResolvedValue(IDENTITY);
+
+    verifyRestrictedLogoutIdentity.mockRejectedValue(
+      new UnauthorizedException(
+        'Invalid authentication credentials.',
+      ),
+    );
     revokeSession.mockResolvedValue({
       kind: 'REVOKED',
     });
@@ -304,9 +312,21 @@ describe('AuthLogoutController', () => {
   ])('preserves authentication rejection %#', async error => {
     verifyAccessIdentity.mockRejectedValueOnce(error);
 
+    if (error instanceof UnauthorizedException) {
+      verifyRestrictedLogoutIdentity.mockRejectedValueOnce(error);
+    }
+
     await expect(
       controller.logout(request(), response),
     ).rejects.toBe(error);
+
+    if (error instanceof UnauthorizedException) {
+      expect(verifyRestrictedLogoutIdentity)
+        .toHaveBeenCalledTimes(1);
+    } else {
+      expect(verifyRestrictedLogoutIdentity)
+        .not.toHaveBeenCalled();
+    }
 
     expect(getHeader).not.toHaveBeenCalled();
     expectNoMutation();
@@ -567,6 +587,9 @@ describe('AuthLogoutController', () => {
     await expect(
       controller.logout(request(), response),
     ).rejects.toMatchObject({ status: 401 });
+
+    expect(verifyRestrictedLogoutIdentity)
+      .toHaveBeenCalledTimes(1);
 
     expect(read).not.toHaveBeenCalled();
     expect(belongsToSession).not.toHaveBeenCalled();

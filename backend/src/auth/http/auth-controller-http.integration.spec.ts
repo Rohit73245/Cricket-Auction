@@ -144,6 +144,7 @@ const PUBLIC_LOGIN = {
 describe('Authentication controller HTTP integration', () => {
   let app: INestApplication | undefined;
   let logoutAccessToken: string;
+  let signedLogoutIssuedAtMs: number;
 
   const accounts = {
     findOwnAccountById: vi.fn(),
@@ -167,10 +168,17 @@ describe('Authentication controller HTTP integration', () => {
 
   const refreshWorkflow = {
     refresh: vi.fn(),
+    refreshBound: vi.fn(),
+  };
+
+  const signedRefreshRotations = {
+    rotate: vi.fn(),
+    rotateBound: vi.fn(),
   };
 
   const revocations = {
     revokeSession: vi.fn(),
+    revokeSessionWithCurrentRefreshHash: vi.fn(),
   };
 
   const forbiddenDatabaseOperation = vi.fn(() => {
@@ -277,6 +285,10 @@ describe('Authentication controller HTTP integration', () => {
     });
 
     revocations.revokeSession.mockResolvedValue({
+      kind: 'REVOKED',
+    });
+
+    revocations.revokeSessionWithCurrentRefreshHash.mockResolvedValue({
       kind: 'REVOKED',
     });
 
@@ -391,6 +403,32 @@ describe('Authentication controller HTTP integration', () => {
     });
 
     logoutAccessToken = credentials.accessToken;
+    signedLogoutIssuedAtMs = Date.now();
+
+    const realRefreshWorkflow = new RefreshWorkflowService(
+      signedRefreshRotations as unknown as
+        ConstructorParameters<typeof RefreshWorkflowService>[0],
+      revocations as unknown as
+        ConstructorParameters<typeof RefreshWorkflowService>[1],
+      app.get(AccessTokenService),
+    );
+
+    signedRefreshRotations.rotateBound.mockResolvedValue({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      refreshToken: ROTATED_TOKEN,
+      createdAt: new Date(
+        Date.now() - 23 * 86400000,
+      ).toISOString(),
+      expiresAt: new Date(
+        Date.now() + 7 * 86400000,
+      ).toISOString(),
+    });
+
+    refreshWorkflow.refreshBound.mockImplementation(
+      (token: unknown, evidence: unknown) =>
+        realRefreshWorkflow.refreshBound(token, evidence),
+    );
   });
 
   afterEach(async () => {
@@ -1212,10 +1250,10 @@ describe('Authentication controller HTTP integration', () => {
     expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
   });
 
-  it('rejects authorization headers on refresh', async () => {
+  it('rejects malformed authorization on refresh', async () => {
     await refreshRequest()
       .set('Authorization', 'Bearer unexpected')
-      .expect(400);
+      .expect(401);
 
     expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
   });
@@ -1923,6 +1961,353 @@ describe('Authentication controller HTTP integration', () => {
 
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+
+  describe('Restricted logout signed-token HTTP integration', () => {
+    function expireAccessToken(
+      elapsedMs = 901_000,
+    ): void {
+      vi.spyOn(Date, 'now').mockReturnValue(
+        signedLogoutIssuedAtMs + elapsedMs,
+      );
+    }
+
+    function logout(token = logoutAccessToken) {
+      return post('logout')
+        .set('Authorization', `Bearer ${token}`);
+    }
+
+    function expectNoRevocation(): void {
+      expect(revocations.revokeSession)
+        .not.toHaveBeenCalled();
+      expect(revocations.revokeSessionWithCurrentRefreshHash)
+        .not.toHaveBeenCalled();
+    }
+
+    it('uses ordinary revocation for an unexpired signed token', async () => {
+      await logout().expect(204);
+
+      expect(revocations.revokeSession)
+        .toHaveBeenCalledExactlyOnceWith(USER_ID, SESSION_ID);
+
+      expect(revocations.revokeSessionWithCurrentRefreshHash)
+        .not.toHaveBeenCalled();
+    });
+
+    it('uses restricted revocation for an expired signed token and refresh cookie', async () => {
+      expireAccessToken();
+
+      try {
+        const response = await logout()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(204);
+
+        expect(revocations.revokeSession)
+          .not.toHaveBeenCalled();
+
+        expect(revocations.revokeSessionWithCurrentRefreshHash)
+          .toHaveBeenCalledExactlyOnceWith(
+            USER_ID,
+            SESSION_ID,
+            expect.stringMatching(/^[a-f0-9]{64}$/),
+          );
+
+        expect(response.text).toBe('');
+        expect(response.headers['set-cookie']).toBeDefined();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects an expired signed token without a refresh cookie', async () => {
+      expireAccessToken();
+
+      try {
+        await logout().expect(401);
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects an expired signed token with malformed refresh credentials', async () => {
+      expireAccessToken();
+
+      try {
+        await logout()
+          .set('Cookie', `${REFRESH_COOKIE_NAME}=invalid`)
+          .expect(401);
+
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects a tampered JWT even with a valid refresh cookie', async () => {
+      expireAccessToken();
+
+      try {
+        const parts = logoutAccessToken.split('.');
+        parts[2] =
+          (parts[2][0] === 'A' ? 'B' : 'A') +
+          parts[2].slice(1);
+
+        await logout(parts.join('.'))
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(401);
+
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects a signed token older than the restricted logout lifetime', async () => {
+      expireAccessToken(30 * 24 * 60 * 60 * 1000 + 1000);
+
+      try {
+        await logout()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(401);
+
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('does not permit expired signed tokens on the protected account endpoint', async () => {
+      expireAccessToken();
+
+      try {
+        await request(app!.getHttpServer())
+          .get(`${BASE}/me`)
+          .set('Origin', ORIGIN)
+          .set('Authorization', `Bearer ${logoutAccessToken}`)
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(401);
+
+        expect(accounts.findOwnAccountById)
+          .not.toHaveBeenCalled();
+
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects an untrusted origin before restricted revocation', async () => {
+      expireAccessToken();
+
+      try {
+        await post('logout', 'https://untrusted.example.invalid')
+          .set('Authorization', `Bearer ${logoutAccessToken}`)
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(403);
+
+        expectNoRevocation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('returns unauthorized when restricted transaction authorization fails', async () => {
+      expireAccessToken();
+
+      revocations.revokeSessionWithCurrentRefreshHash
+        .mockRejectedValueOnce(new UnauthorizedException());
+
+      try {
+        await logout()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(401);
+
+        expect(revocations.revokeSession)
+          .not.toHaveBeenCalled();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('returns unavailable when restricted transaction infrastructure fails', async () => {
+      expireAccessToken();
+
+      revocations.revokeSessionWithCurrentRefreshHash
+        .mockRejectedValueOnce(new ServiceUnavailableException());
+
+      try {
+        await logout()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(503);
+
+        expect(revocations.revokeSession)
+          .not.toHaveBeenCalled();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+  });
+
+
+  describe('Bound refresh signed-token HTTP integration', () => {
+    function boundRefresh(token = logoutAccessToken) {
+      return post('refresh')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', REFRESH_COOKIE);
+    }
+
+    function expectNoRotation(): void {
+      expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+      expect(signedRefreshRotations.rotate).not.toHaveBeenCalled();
+      expect(signedRefreshRotations.rotateBound)
+        .not.toHaveBeenCalled();
+      expect(revocations.revokeSession).not.toHaveBeenCalled();
+    }
+
+    function expireEvidence(elapsedMs = 901_000): void {
+      vi.spyOn(Date, 'now').mockReturnValue(
+        signedLogoutIssuedAtMs + elapsedMs,
+      );
+    }
+
+    it('binds a valid signed token to its exact session', async () => {
+      const response = await boundRefresh().expect(200);
+
+      expect(signedRefreshRotations.rotateBound)
+        .toHaveBeenCalledExactlyOnceWith(
+          REFRESH_TOKEN,
+          USER_ID,
+          SESSION_ID,
+        );
+
+      expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+      expect(signedRefreshRotations.rotate).not.toHaveBeenCalled();
+
+      const identity = await app!.get(AccessTokenService)
+        .verify(response.body.accessToken);
+
+      expect(identity.userId).toBe(USER_ID);
+      expect(identity.sessionId).toBe(SESSION_ID);
+      expect(response.body.userId).toBe(USER_ID);
+      expect(response.body.refreshToken).toBeUndefined();
+      expect(response.body.sessionId).toBeUndefined();
+      expect(response.text).not.toContain(ROTATED_TOKEN);
+      expect(response.headers['set-cookie']).toBeDefined();
+      expect(response.headers['cache-control']).toBe('no-store');
+    });
+
+    it('accepts expired signed evidence for bound refresh', async () => {
+      expireEvidence();
+
+      const response = await boundRefresh().expect(200);
+
+      expect(signedRefreshRotations.rotateBound)
+        .toHaveBeenCalledExactlyOnceWith(
+          REFRESH_TOKEN,
+          USER_ID,
+          SESSION_ID,
+        );
+
+      expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+      expect(response.body.accessToken).not.toBe(logoutAccessToken);
+
+      const identity = await app!.get(AccessTokenService)
+        .verify(response.body.accessToken);
+
+      expect(identity.sessionId).toBe(SESSION_ID);
+    });
+
+    it('rejects tampered signed evidence without rotation', async () => {
+      expireEvidence();
+
+      const parts = logoutAccessToken.split('.');
+      parts[2] =
+        (parts[2][0] === 'A' ? 'B' : 'A') +
+        parts[2].slice(1);
+
+      const response = await boundRefresh(parts.join('.'))
+        .expect(401);
+
+      expectNoRotation();
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(response.headers['cache-control']).toBe('no-store');
+    });
+
+    it('rejects evidence beyond the absolute lifetime', async () => {
+      expireEvidence(30 * 86400000 + 1000);
+
+      const response = await boundRefresh().expect(401);
+
+      expectNoRotation();
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('does not grant protected access using expired evidence', async () => {
+      expireEvidence();
+
+      await request(app!.getHttpServer())
+        .get(`${BASE}/me`)
+        .set('Authorization', `Bearer ${logoutAccessToken}`)
+        .set('Cookie', REFRESH_COOKIE)
+        .expect(401);
+
+      expect(accounts.findOwnAccountById).not.toHaveBeenCalled();
+      expectNoRotation();
+    });
+
+    it('never falls back when bound rotation rejects the cookie', async () => {
+      signedRefreshRotations.rotateBound.mockRejectedValueOnce(
+        new UnauthorizedException(),
+      );
+
+      const response = await boundRefresh().expect(401);
+
+      expect(signedRefreshRotations.rotateBound)
+        .toHaveBeenCalledExactlyOnceWith(
+          REFRESH_TOKEN,
+          USER_ID,
+          SESSION_ID,
+        );
+
+      expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+      expect(signedRefreshRotations.rotate).not.toHaveBeenCalled();
+      expect(revocations.revokeSession).not.toHaveBeenCalled();
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('sanitizes bound rotation infrastructure failures', async () => {
+      signedRefreshRotations.rotateBound.mockRejectedValueOnce(
+        new Error('private-bound-rotation-error'),
+      );
+
+      const response = await boundRefresh().expect(503);
+
+      expect(response.text)
+        .not.toContain('private-bound-rotation-error');
+
+      expect(refreshWorkflow.refresh).not.toHaveBeenCalled();
+      expect(signedRefreshRotations.rotate).not.toHaveBeenCalled();
+      expect(response.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('rejects an untrusted origin before rotation', async () => {
+      await post('refresh', 'https://untrusted.example.invalid')
+        .set('Authorization', `Bearer ${logoutAccessToken}`)
+        .set('Cookie', REFRESH_COOKIE)
+        .expect(403);
+
+      expectNoRotation();
+    });
+
+    it('requires a refresh cookie even with valid signed evidence', async () => {
+      await post('refresh')
+        .set('Authorization', `Bearer ${logoutAccessToken}`)
+        .expect(401);
+
+      expectNoRotation();
+    });
   });
 
 });

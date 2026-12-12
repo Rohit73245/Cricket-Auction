@@ -360,6 +360,50 @@ export class AuthStateService {
   }
 
   /**
+   * Retrieve retained access credentials exclusively
+   * for explicit server-side session revocation.
+   *
+   * Expired credentials must never be used for
+   * protected resources or ordinary authorization.
+   *
+   * The backend independently verifies the signed
+   * identity and requires the current session-bound
+   * refresh credential for expired-token logout.
+   */
+  getAccessTokenForLogout(): string | null {
+    const current = this.#internal();
+
+    if (
+      current.status !== 'AUTHENTICATED' ||
+      current.session === null
+    ) {
+      return null;
+    }
+
+    return current.session.credentials.accessToken;
+  }
+
+  /**
+   * Retrieve signed session evidence exclusively for refresh.
+   *
+   * Expired access tokens are accepted only as binding
+   * evidence by the dedicated backend refresh endpoint.
+   * Never use this method for protected resource access.
+   */
+  getAccessTokenForRefresh(): string | null {
+    const current = this.#internal();
+
+    if (
+      current.status !== 'AUTHENTICATED' ||
+      current.session === null
+    ) {
+      return null;
+    }
+
+    return current.session.credentials.accessToken;
+  }
+
+  /**
    * Expose expiry metadata without exposing credentials.
    */
   getAccessTokenExpiresAt(): number | null {

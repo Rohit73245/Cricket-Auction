@@ -63,6 +63,7 @@ function fixture() {
     body: undefined,
     query: {},
     headers: {},
+    rawHeaders: [],
     cookies: {},
   } as unknown as Request;
 
@@ -232,8 +233,6 @@ describe('AuthRefreshController', () => {
     { 'content-length': '2' },
     { 'content-length': '100' },
     { 'transfer-encoding': 'chunked' },
-    { authorization: 'Bearer unexpected' },
-    { authorization: '' },
   ])('rejects prohibited headers %#', async headers => {
     const f = fixture();
 
@@ -244,6 +243,26 @@ describe('AuthRefreshController', () => {
     });
 
     expect(f.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Bearer unexpected',
+    '',
+  ])('rejects malformed refresh authorization %#', async authorization => {
+    const f = fixture();
+
+    f.request.headers.authorization = authorization;
+    f.request.rawHeaders = ['Authorization', authorization];
+
+    await expect(f.execute()).rejects.toMatchObject({
+      status: 401,
+    });
+
+    expect(f.read).not.toHaveBeenCalled();
+    expect(f.refresh).not.toHaveBeenCalled();
+    expect(f.set).not.toHaveBeenCalled();
+    expect(f.revokeSession).not.toHaveBeenCalled();
+    expect(f.revokeAllSessions).not.toHaveBeenCalled();
   });
 
   it('rejects query credentials', async () => {

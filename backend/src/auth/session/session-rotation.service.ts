@@ -56,6 +56,11 @@ import {
   SessionRefreshRateLimitService,
 } from '../rate-limit/session-refresh-rate-limit.service.js';
 
+type ExpectedSessionIdentity = Readonly<{
+  userId: string;
+  sessionId: string;
+}>;
+
 type RotationOutcome =
   | Readonly<{ kind: 'INVALID' }>
   | Readonly<{ kind: 'DUPLICATE' }>
@@ -316,6 +321,45 @@ export class SessionRotationService {
   async rotate(
     presentedToken: unknown,
   ): Promise<CreatedSessionCredentials> {
+    return this.rotateInternal(presentedToken);
+  }
+
+  /**
+   * Refresh an established session.
+   *
+   * The expected identity must originate from verified
+   * signed access-token evidence at the trusted caller.
+   *
+   * This method does not verify JWTs or authorize
+   * protected resource access.
+   */
+  async rotateBound(
+    presentedToken: unknown,
+    expectedUserId: unknown,
+    expectedSessionId: unknown,
+  ): Promise<CreatedSessionCredentials> {
+    if (
+      !isValidUserId(expectedUserId) ||
+      !isValidUserId(expectedSessionId)
+    ) {
+      throw invalidCredentials();
+    }
+
+    const expected = Object.freeze({
+      userId: expectedUserId.toLowerCase(),
+      sessionId: expectedSessionId.toLowerCase(),
+    });
+
+    return this.rotateInternal(
+      presentedToken,
+      expected,
+    );
+  }
+
+  private async rotateInternal(
+    presentedToken: unknown,
+    expected?: ExpectedSessionIdentity,
+  ): Promise<CreatedSessionCredentials> {
     let validToken: boolean;
 
     try {
@@ -358,6 +402,18 @@ export class SessionRotationService {
             return INVALID;
           }
 
+          // Reject unrelated credentials before acquiring
+          // their session locks or consuming their allowance.
+          if (
+            expected &&
+            (
+              identified.userId !== expected.userId ||
+              identified.sessionId !== expected.sessionId
+            )
+          ) {
+            return INVALID;
+          }
+
           // Global lock order:
           // User -> AuthSession -> candidate hash.
           const userLocked = await lockSessionUser(
@@ -390,6 +446,25 @@ export class SessionRotationService {
               presentedHash,
               Date.now(),
             );
+
+          // Enforce the expected identity again using
+          // the session snapshot obtained under database locks.
+          // This must precede rate limiting, rotation and
+          // historical credential replay revocation.
+          if (
+            expected &&
+            (
+              checked.kind === 'CURRENT' ||
+              checked.kind === 'DUPLICATE' ||
+              checked.kind === 'REPLAY'
+            ) &&
+            (
+              checked.session.userId !== expected.userId ||
+              checked.session.sessionId !== expected.sessionId
+            )
+          ) {
+            return INVALID;
+          }
 
           // Count only revalidated current or duplicate
           // credentials. Known replay revocation must proceed
@@ -471,6 +546,19 @@ export class SessionRotationService {
         outcome,
         presentedToken,
       );
+
+      // Never return credentials for a different session,
+      // even if a committed result is unexpectedly malformed.
+      if (
+        expected &&
+        outcome.kind === 'ROTATED' &&
+        (
+          outcome.credentials.userId !== expected.userId ||
+          outcome.credentials.sessionId !== expected.sessionId
+        )
+      ) {
+        throw unavailable();
+      }
     } catch {
       // Includes cryptographic, database, lock,
       // integrity, transaction and commit failures.

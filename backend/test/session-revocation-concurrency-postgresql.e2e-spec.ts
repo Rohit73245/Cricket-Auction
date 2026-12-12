@@ -2903,4 +2903,239 @@ describe('Session revocation PostgreSQL concurrency', () => {
     20000,
   );
 
+
+  describe('Restricted logout controlled rotation races', () => {
+    it.each([
+      'ROTATION_FIRST',
+      'LOGOUT_FIRST',
+    ] as const)(
+      'enforces current refresh ownership when %s',
+      async order => {
+        const { account, credentials } = await createSession();
+
+        const sibling = await createAdditionalSession(account);
+
+        const { credentials: unrelated } = await createSession();
+
+        const targetBefore = await snapshotSession(credentials);
+        const siblingBefore = await snapshotSession(sibling);
+        const unrelatedBefore = await snapshotSession(unrelated);
+
+        const presentedHash =
+          targetBefore.session.refreshTokenHash;
+
+        const generated =
+          new RefreshTokenService().generate();
+
+        class ControlledRefreshTokenService
+          extends RefreshTokenService {
+          override generate() {
+            return generated;
+          }
+        }
+
+        const controlledRotation =
+          new SessionRotationService(
+            prisma,
+            new ControlledRefreshTokenService(),
+            module!.get(SessionRefreshRateLimitService),
+          );
+
+        function revoke() {
+          return revocation.revokeSessionWithCurrentRefreshHash(
+            credentials.userId,
+            credentials.sessionId,
+            presentedHash,
+          );
+        }
+
+        type RotationResult =
+          Awaited<ReturnType<typeof controlledRotation.rotate>>;
+
+        type RevocationResult =
+          Awaited<ReturnType<typeof revoke>>;
+
+        let rotating:
+          | Promise<PromiseSettledResult<RotationResult>>
+          | undefined;
+
+        let revoking:
+          | Promise<PromiseSettledResult<RevocationResult>>
+          | undefined;
+
+        try {
+          await prisma.$transaction(async tx => {
+            await configureSessionTransaction(tx);
+
+            const [coordinator] = await tx.$queryRaw<
+              Array<{ pid: number }>
+            >`SELECT pg_backend_pid() AS pid`;
+
+            const deadline = performance.now() + 2000;
+
+            if (order === 'ROTATION_FIRST') {
+              await lockRefreshTokenHash(
+                tx,
+                generated.tokenHash,
+              );
+
+              expect(await isRefreshTokenHashAvailable(
+                tx,
+                generated.tokenHash,
+              )).toBe(true);
+
+              rotating = settle(
+                controlledRotation.rotate(
+                  credentials.refreshToken,
+                ),
+              );
+
+              const rotationPid = await observeWaiter(
+                coordinator.pid,
+                'pg_advisory_xact_lock',
+                deadline,
+              );
+
+              revoking = settle(revoke());
+
+              const revocationPid = await observeWaiter(
+                rotationPid,
+                '"User"',
+                deadline,
+              );
+
+              expect(revocationPid)
+                .not.toBe(rotationPid);
+
+              expect(revocationPid)
+                .not.toBe(coordinator.pid);
+            } else {
+              expect(await lockAuthSession(
+                tx,
+                credentials.userId,
+                credentials.sessionId,
+              )).toBe(true);
+
+              revoking = settle(revoke());
+
+              const revocationPid = await observeWaiter(
+                coordinator.pid,
+                '"AuthSession"',
+                deadline,
+              );
+
+              rotating = settle(
+                controlledRotation.rotate(
+                  credentials.refreshToken,
+                ),
+              );
+
+              const rotationPid = await observeWaiter(
+                revocationPid,
+                '"User"',
+                deadline,
+              );
+
+              expect(rotationPid)
+                .not.toBe(revocationPid);
+
+              expect(rotationPid)
+                .not.toBe(coordinator.pid);
+            }
+
+            expect(await snapshotSession(credentials))
+              .toEqual(targetBefore);
+
+            expect(await snapshotSession(sibling))
+              .toEqual(siblingBefore);
+
+            expect(await snapshotSession(unrelated))
+              .toEqual(unrelatedBefore);
+
+          }, SESSION_TRANSACTION_OPTIONS);
+
+          if (!rotating || !revoking) {
+            throw new Error(
+              'Controlled operations were not started.',
+            );
+          }
+
+          const rotationResult = await rotating;
+          const revocationResult = await revoking;
+
+          const targetAfter =
+            await snapshotSession(credentials);
+
+          expect(targetAfter.account)
+            .toEqual(targetBefore.account);
+
+          if (order === 'ROTATION_FIRST') {
+            const rotated = fulfilled(rotationResult);
+
+            expect(rotated.refreshToken)
+              .toBe(generated.token);
+
+            expect(rotated.sessionId)
+              .toBe(credentials.sessionId);
+
+            expect(revocationResult).toMatchObject({
+              status: 'rejected',
+              reason: {
+                status: 401,
+              },
+            });
+
+            expect(targetAfter.session.revokedAt)
+              .toBeNull();
+
+            expect(targetAfter.session).toEqual({
+              ...targetBefore.session,
+              refreshTokenHash: generated.tokenHash,
+              lastUsedAt: targetAfter.session.lastUsedAt,
+              updatedAt: targetAfter.session.updatedAt,
+            });
+
+            expect(targetAfter.history).toHaveLength(1);
+
+            expect(targetAfter.history[0].tokenHash)
+              .toBe(presentedHash);
+
+            expect(targetAfter.history[0].consumedAt)
+              .toEqual(targetAfter.session.lastUsedAt);
+          } else {
+            expect(fulfilled(revocationResult))
+              .toEqual({ kind: 'REVOKED' });
+
+            expect(rotationResult).toMatchObject({
+              status: 'rejected',
+              reason: {
+                status: 401,
+              },
+            });
+
+            expectRevocationOnly(
+              targetBefore.session,
+              targetAfter.session,
+            );
+
+            expect(targetAfter.history)
+              .toEqual(targetBefore.history);
+          }
+
+          expect(await snapshotSession(sibling))
+            .toEqual(siblingBefore);
+
+          expect(await snapshotSession(unrelated))
+            .toEqual(unrelatedBefore);
+
+        } finally {
+          await Promise.allSettled([
+            rotating,
+            revoking,
+          ]);
+        }
+      },
+    );
+  });
+
 });

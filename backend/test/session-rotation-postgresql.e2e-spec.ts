@@ -2982,4 +2982,303 @@ describe('Session rotation PostgreSQL integration', () => {
     20000,
   );
 
+
+  describe('Bound rotation PostgreSQL security', () => {
+    async function rejectBound(
+      token: string,
+      userId: string,
+      sessionId: string,
+      expectedStatus: 401 | 409 = 401,
+    ): Promise<void> {
+      try {
+        await rotation.rotateBound(token, userId, sessionId);
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpException);
+
+        if (!(error instanceof HttpException)) {
+          throw error;
+        }
+
+        expect(error.getStatus()).toBe(expectedStatus);
+        expect(error.message).toBe(
+          expectedStatus === 409
+            ? 'Refresh request already processed.'
+            : 'Invalid authentication credentials.',
+        );
+        expect(JSON.stringify(error.getResponse()))
+          .not.toContain(token);
+        return;
+      }
+
+      throw new Error(
+        'Rejected bound rotation unexpectedly issued credentials.',
+      );
+    }
+
+    async function createSibling(
+      account: {
+        userId: string;
+        passwordHash: string;
+      },
+    ): Promise<CreatedSessionCredentials> {
+      requireVerifiedDatabase();
+
+      return sessions.createForVerifiedPassword(
+        account.userId,
+        account.passwordHash,
+      );
+    }
+
+    it('rotates a matching current credential', async () => {
+      const { credentials } = await createSession();
+      const before = await snapshotSession(credentials);
+
+      const rotated = await rotation.rotateBound(
+        credentials.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      expect(rotated.userId).toBe(credentials.userId);
+      expect(rotated.sessionId).toBe(credentials.sessionId);
+      expect(rotated.refreshToken)
+        .not.toBe(credentials.refreshToken);
+
+      const after = await snapshotSession(credentials);
+
+      expect(after.session.refreshTokenHash).toBe(
+        refreshTokens.hashPresentedToken(rotated.refreshToken),
+      );
+      expect(after.session.expiresAt)
+        .toEqual(before.session.expiresAt);
+      expect(after.session.revokedAt).toBeNull();
+      expect(after.account).toEqual(before.account);
+      expect(after.history).toHaveLength(1);
+      expect(after.history[0].tokenHash)
+        .toBe(before.session.refreshTokenHash);
+    });
+
+    it('rejects a current credential from another session of the same account', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createSibling(account);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+
+      await rejectBound(
+        sibling.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+    });
+
+    it('rejects a current credential from another account', async () => {
+      const first = (await createSession()).credentials;
+      const second = (await createSession()).credentials;
+
+      const firstBefore = await snapshotSession(first);
+      const secondBefore = await snapshotSession(second);
+
+      await rejectBound(
+        second.refreshToken,
+        first.userId,
+        first.sessionId,
+      );
+
+      expect(await snapshotSession(first)).toEqual(firstBefore);
+      expect(await snapshotSession(second)).toEqual(secondBefore);
+    });
+
+    it('rejects mismatched historical credentials without replay revocation', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createSibling(account);
+      const unrelated = (await createSession()).credentials;
+
+      await rotation.rotate(sibling.refreshToken);
+      await rotation.rotate(unrelated.refreshToken);
+
+      await waitBeyondReplayTolerance(sibling);
+      await waitBeyondReplayTolerance(unrelated);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+      const unrelatedBefore = await snapshotSession(unrelated);
+
+      await rejectBound(
+        sibling.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      await rejectBound(
+        unrelated.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+      expect(await snapshotSession(unrelated)).toEqual(unrelatedBefore);
+    }, 20000);
+
+    it('preserves the session for a matching recent duplicate', async () => {
+      const { credentials } = await createSession();
+
+      await rotation.rotateBound(
+        credentials.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      const before = await snapshotSession(credentials);
+
+      expect(
+        Date.now() - before.history[0].consumedAt.getTime(),
+      ).toBeLessThanOrEqual(5000);
+
+      await rejectBound(
+        credentials.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+        409,
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(before);
+    });
+
+    it('revokes only the matching session for recognized historical replay', async () => {
+      const { account, credentials } = await createSession();
+      const sibling = await createSibling(account);
+      const unrelated = (await createSession()).credentials;
+
+      const rotated = await rotation.rotateBound(
+        credentials.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      await waitBeyondReplayTolerance(credentials);
+
+      const before = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+      const unrelatedBefore = await snapshotSession(unrelated);
+
+      await rejectBound(
+        credentials.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      const after = await snapshotSession(credentials);
+
+      expect(after.session.revokedAt).toBeInstanceOf(Date);
+      expect(after.session).toEqual({
+        ...before.session,
+        revokedAt: after.session.revokedAt,
+        updatedAt: after.session.updatedAt,
+      });
+
+      expect(after.history).toEqual(before.history);
+      expect(after.account).toEqual(before.account);
+      expect(await snapshotSession(sibling)).toEqual(siblingBefore);
+      expect(await snapshotSession(unrelated)).toEqual(unrelatedBefore);
+
+      await rejectBound(
+        rotated.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      expect(await snapshotSession(credentials)).toEqual(after);
+    }, 20000);
+
+    it('allows one matching concurrent rotation and rejects the duplicate', async () => {
+      const { credentials } = await createSession();
+      const before = await snapshotSession(credentials);
+
+      const results = await Promise.allSettled([
+        rotation.rotateBound(
+          credentials.refreshToken,
+          credentials.userId,
+          credentials.sessionId,
+        ),
+        rotation.rotateBound(
+          credentials.refreshToken,
+          credentials.userId,
+          credentials.sessionId,
+        ),
+      ]);
+
+      const successful = results.filter(
+        result => result.status === 'fulfilled',
+      );
+      const rejected = results.filter(
+        result => result.status === 'rejected',
+      );
+
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+
+      const winner = successful[0];
+      const loser = rejected[0];
+
+      if (
+        winner.status !== 'fulfilled' ||
+        loser.status !== 'rejected'
+      ) {
+        throw new Error('Unexpected concurrent rotation results.');
+      }
+
+      expect(loser.reason).toBeInstanceOf(HttpException);
+      expect(loser.reason.getStatus()).toBe(409);
+      expect(loser.reason.message)
+        .toBe('Refresh request already processed.');
+
+      expect(winner.value.userId).toBe(credentials.userId);
+      expect(winner.value.sessionId).toBe(credentials.sessionId);
+
+      const after = await snapshotSession(credentials);
+
+      expect(after.session.revokedAt).toBeNull();
+      expect(after.session.expiresAt)
+        .toEqual(before.session.expiresAt);
+      expect(after.session.refreshTokenHash).toBe(
+        refreshTokens.hashPresentedToken(
+          winner.value.refreshToken,
+        ),
+      );
+      expect(after.history).toHaveLength(1);
+      expect(after.history[0].tokenHash)
+        .toBe(before.session.refreshTokenHash);
+      expect(after.account).toEqual(before.account);
+    }, 15000);
+
+    it('preserves cookie-only rotation followed by bound rotation', async () => {
+      const { credentials } = await createSession();
+
+      const restored = await rotation.rotate(
+        credentials.refreshToken,
+      );
+
+      const rotated = await rotation.rotateBound(
+        restored.refreshToken,
+        credentials.userId,
+        credentials.sessionId,
+      );
+
+      expect(rotated.userId).toBe(credentials.userId);
+      expect(rotated.sessionId).toBe(credentials.sessionId);
+
+      const after = await snapshotSession(credentials);
+
+      expect(after.session.revokedAt).toBeNull();
+      expect(after.history).toHaveLength(2);
+      expect(after.session.refreshTokenHash).toBe(
+        refreshTokens.hashPresentedToken(rotated.refreshToken),
+      );
+    });
+  });
 });

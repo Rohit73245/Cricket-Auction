@@ -44,6 +44,16 @@ import {
   UnauthorizedException as CookieUnauthorizedException,
 } from '@nestjs/common';
 
+import {
+  RefreshTokenService,
+} from '../session/refresh-token.service.js';
+
+function invalidCredentials(): CookieUnauthorizedException {
+  return new CookieUnauthorizedException(
+    'Invalid authentication credentials.',
+  );
+}
+
 function unavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException(
     'Authentication temporarily unavailable. Please try again.',
@@ -94,6 +104,10 @@ export class AuthLogoutController {
     private readonly ownership: SessionCookieOwnershipService,
   ) {}
 
+  // Stateless canonical refresh-token hashing.
+  // This helper does not generate or rotate credentials.
+  private readonly refreshTokens = new RefreshTokenService();
+
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @Header('Cache-Control', 'no-store')
@@ -106,10 +120,25 @@ export class AuthLogoutController {
 
     // Verify signed identity even if the session has
     // already been revoked. This grants no resource access.
-    const identity =
-      await this.authentication.verifyAccessIdentity(
-        request,
-      );
+    let restricted = false;
+
+    const identity = await (async () => {
+      try {
+        return await this.authentication.verifyAccessIdentity(
+          request,
+        );
+      } catch (error) {
+        if (!(error instanceof CookieUnauthorizedException)) {
+          throw error;
+        }
+
+        restricted = true;
+
+        return this.authentication.verifyRestrictedLogoutIdentity(
+          request,
+        );
+      }
+    })();
 
     // Classify only the cookie presented by this request.
     // Malformed or unrelated cookies must not be cleared.
@@ -121,17 +150,43 @@ export class AuthLogoutController {
       if (!(error instanceof CookieUnauthorizedException)) {
         throw unavailable();
       }
+
+      if (restricted) {
+        throw invalidCredentials();
+      }
+    }
+
+    let restrictedRefreshHash: string | null = null;
+
+    if (restricted) {
+      if (presentedToken === null) {
+        throw invalidCredentials();
+      }
+
+      try {
+        restrictedRefreshHash =
+          this.refreshTokens.hashPresentedToken(presentedToken);
+      } catch (error) {
+        if (error instanceof CookieUnauthorizedException) {
+          throw invalidCredentials();
+        }
+
+        throw unavailable();
+      }
     }
 
     let clearOwnedCookie: boolean;
 
     try {
-      clearOwnedCookie =
-        await this.ownership.belongsToSession(
-          presentedToken,
-          identity.userId,
-          identity.sessionId,
-        );
+      // Restricted ownership is established by the locked
+      // revocation transaction, not a separate history lookup.
+      clearOwnedCookie = restricted
+        ? true
+        : await this.ownership.belongsToSession(
+            presentedToken,
+            identity.userId,
+            identity.sessionId,
+          );
     } catch {
       throw unavailable();
     }
@@ -152,11 +207,30 @@ export class AuthLogoutController {
 
     // Revoke only the session bound to the signed token.
     try {
-      await this.revocations.revokeSession(
-        identity.userId,
-        identity.sessionId,
-      );
-    } catch {
+      if (restricted) {
+        if (restrictedRefreshHash === null) {
+          throw invalidCredentials();
+        }
+
+        await this.revocations.revokeSessionWithCurrentRefreshHash(
+          identity.userId,
+          identity.sessionId,
+          restrictedRefreshHash,
+        );
+      } else {
+        await this.revocations.revokeSession(
+          identity.userId,
+          identity.sessionId,
+        );
+      }
+    } catch (error) {
+      if (
+        restricted
+        && error instanceof CookieUnauthorizedException
+      ) {
+        throw invalidCredentials();
+      }
+
       throw unavailable();
     }
 

@@ -41,6 +41,10 @@ import {
   SessionRevocationService,
 } from '../session/session-revocation.service.js';
 
+import {
+  readOptionalRefreshEvidence,
+} from './authenticated-session.service.js';
+
 function unavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException(
     'Authentication temporarily unavailable. Please try again.',
@@ -82,10 +86,9 @@ function validateRequest(request: Request): void {
     !emptyBody
     || Reflect.ownKeys(request.query).length !== 0
     || hasPayload
-    || request.headers.authorization !== undefined
   ) {
     throw new BadRequestException(
-      'Refresh requests must use the refresh cookie only.',
+      'Refresh requests must not contain a body or query parameters.',
     );
   }
 }
@@ -108,6 +111,8 @@ export class AuthRefreshController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<LoginHttpResponse> {
     validateRequest(request);
+
+    const signedEvidence = readOptionalRefreshEvidence(request);
 
     let presentedToken: string | null;
 
@@ -139,9 +144,12 @@ export class AuthRefreshController {
       throw unavailable();
     }
 
-    const result = await this.workflow.refresh(
-      presentedToken,
-    );
+    const result = signedEvidence === null
+      ? await this.workflow.refresh(presentedToken)
+      : await this.workflow.refreshBound(
+          presentedToken,
+          signedEvidence,
+        );
 
     try {
       const publicResponse: LoginHttpResponse =

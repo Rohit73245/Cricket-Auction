@@ -107,7 +107,10 @@ describe('Authentication session lifecycle security', () => {
       providers: [
         {
           provide: AuthApiService,
-          useValue: api,
+          useValue: {
+            ...api,
+            refreshBound: api.refresh,
+          },
         },
       ],
     });

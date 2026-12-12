@@ -99,7 +99,11 @@ describe('AuthSessionService refresh recovery barrier', () => {
         AuthSessionService,
         {
           provide: AuthApiService,
-          useValue: { refresh, me },
+          useValue: {
+            refresh,
+            refreshBound: refresh,
+            me,
+          },
         },
       ],
     });

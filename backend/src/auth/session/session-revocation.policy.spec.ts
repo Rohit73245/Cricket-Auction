@@ -478,3 +478,254 @@ describe('Locked single-session revocation policy', () => {
     expect(JSON.stringify(row)).toBe(before);
   });
 });
+
+
+describe('Restricted active-session revocation policy', () => {
+  it.each([1, 1000, 60_000])(
+    'revokes an active session with %s milliseconds remaining',
+    async (remaining) => {
+      const f = fixture();
+
+      const row = {
+        ...storedRow(),
+        expiresAt: new Date(NOW + remaining),
+      };
+
+      f.findUnique.mockResolvedValue(row);
+
+      f.update.mockResolvedValue({
+        ...row,
+        revokedAt: new Date(NOW),
+        updatedAt: new Date(NOW),
+      });
+
+      const result = await revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      );
+
+      expect(result).toEqual({ kind: 'REVOKED' });
+      expect(Object.isFrozen(result)).toBe(true);
+      expect(f.update).toHaveBeenCalledOnce();
+
+      expect(f.update.mock.calls[0][0].where).toEqual({
+        id: SESSION_ID,
+        userId: USER_ID,
+        refreshTokenHash: HASH,
+        revokedAt: null,
+      });
+
+      expect(f.update.mock.calls[0][0].data).toEqual({
+        revokedAt: new Date(NOW),
+        updatedAt: new Date(NOW),
+      });
+    },
+  );
+
+  it.each([-1000, -1, 0])(
+    'rejects expiration offset %s without mutation',
+    async (offset) => {
+      const f = fixture();
+
+      f.findUnique.mockResolvedValue({
+        ...storedRow(),
+        expiresAt: new Date(NOW + offset),
+      });
+
+      const result = await revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      );
+
+      expect(result).toBeNull();
+      expect(f.update).not.toHaveBeenCalled();
+      expect(f.updateMany).not.toHaveBeenCalled();
+      expect(f.remove).not.toHaveBeenCalled();
+      expect(f.historyCreate).not.toHaveBeenCalled();
+      expect(f.historyDelete).not.toHaveBeenCalled();
+      expect(f.userUpdate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([-1000, -1, 0])(
+    'rejects an existing revocation timestamp at offset %s',
+    async (offset) => {
+      const f = fixture();
+
+      f.findUnique.mockResolvedValue({
+        ...storedRow(),
+        revokedAt: new Date(NOW + offset),
+        updatedAt: new Date(NOW + offset),
+      });
+
+      const result = await revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      );
+
+      expect(result).toBeNull();
+      expect(f.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([0, 1, 1000])(
+    'rejects expiry during the database read with offset %s',
+    async (offset) => {
+      const f = fixture();
+
+      const row = {
+        ...storedRow(),
+        expiresAt: new Date(NOW + 1000),
+      };
+
+      f.findUnique.mockImplementationOnce(async () => {
+        await Promise.resolve();
+
+        vi.mocked(Date.now).mockReturnValue(
+          NOW + 1000 + offset,
+        );
+
+        return row;
+      });
+
+      const result = await revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      );
+
+      expect(result).toBeNull();
+      expect(f.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts one millisecond remaining after the read', async () => {
+    const f = fixture();
+
+    const row = {
+      ...storedRow(),
+      expiresAt: new Date(NOW + 1000),
+    };
+
+    f.findUnique.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      vi.mocked(Date.now).mockReturnValue(NOW + 999);
+      return row;
+    });
+
+    f.update.mockResolvedValue({
+      ...row,
+      revokedAt: new Date(NOW + 999),
+      updatedAt: new Date(NOW + 999),
+    });
+
+    await expect(
+      revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      ),
+    ).resolves.toEqual({ kind: 'REVOKED' });
+
+    expect(f.update).toHaveBeenCalledOnce();
+  });
+
+  it('does not mutate other sessions or credential history', async () => {
+    const f = fixture();
+
+    await revokeLockedSession(
+      f.tx,
+      USER_ID,
+      SESSION_ID,
+      true,
+    );
+
+    expect(f.update).toHaveBeenCalledOnce();
+    expect(f.updateMany).not.toHaveBeenCalled();
+    expect(f.remove).not.toHaveBeenCalled();
+    expect(f.historyCreate).not.toHaveBeenCalled();
+    expect(f.historyDelete).not.toHaveBeenCalled();
+    expect(f.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it('propagates database read failures', async () => {
+    const f = fixture();
+
+    f.findUnique.mockRejectedValueOnce(
+      new Error('Synthetic database read failure'),
+    );
+
+    await expect(
+      revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      ),
+    ).rejects.toThrow();
+
+    expect(f.update).not.toHaveBeenCalled();
+  });
+
+  it('propagates database update failures', async () => {
+    const f = fixture();
+
+    f.update.mockRejectedValueOnce(
+      new Error('Synthetic database update failure'),
+    );
+
+    await expect(
+      revokeLockedSession(
+        f.tx,
+        USER_ID,
+        SESSION_ID,
+        true,
+      ),
+    ).rejects.toThrow();
+
+    expect(f.update).toHaveBeenCalledOnce();
+  });
+
+  it('preserves ordinary revocation of expired sessions', async () => {
+    const f = fixture();
+
+    const row = {
+      ...storedRow(),
+      expiresAt: new Date(NOW),
+    };
+
+    f.findUnique.mockResolvedValue(row);
+
+    f.update.mockResolvedValue({
+      ...row,
+      revokedAt: new Date(NOW),
+      updatedAt: new Date(NOW),
+    });
+
+    await expect(f.run()).resolves.toEqual({
+      kind: 'REVOKED',
+    });
+
+    expect(f.update).toHaveBeenCalledOnce();
+  });
+
+  it('preserves ordinary idempotent revocation', async () => {
+    const f = fixture();
+
+    f.findUnique.mockResolvedValue(revokedRow());
+
+    await expect(f.run()).resolves.toEqual({
+      kind: 'ALREADY_REVOKED',
+    });
+
+    expect(f.update).not.toHaveBeenCalled();
+  });
+});

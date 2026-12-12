@@ -81,6 +81,48 @@ interface SessionOperation {
   providedIn: 'root',
 })
 export class AuthSessionService {
+  #exclusiveOperation = false;
+
+  /**
+   * Runs one explicitly requested session-changing workflow.
+   *
+   * Requests are rejected while another session operation is
+   * pending. They are never queued or automatically retried.
+   *
+   * The callback must use the HTTP transport directly and must
+   * not recursively invoke session coordination methods.
+   */
+  async runExclusiveSessionOperation<T>(
+    operation: () => Promise<T>,
+  ): Promise<
+    | Readonly<{ kind: 'COMPLETED'; value: T }>
+    | Readonly<{ kind: 'BUSY' }>
+  > {
+    if (
+      this.#exclusiveOperation ||
+      this.isOperationPending()
+    ) {
+      return Object.freeze({ kind: 'BUSY' as const });
+    }
+
+    this.#exclusiveOperation = true;
+
+    try {
+      const value = await operation();
+
+      return Object.freeze({
+        kind: 'COMPLETED' as const,
+        value,
+      });
+    } finally {
+      this.#exclusiveOperation = false;
+    }
+  }
+
+  isExclusiveOperationPending(): boolean {
+    return this.#exclusiveOperation;
+  }
+
   readonly #api = inject(AuthApiService);
 
   readonly #state = inject(AuthStateService);
@@ -101,6 +143,12 @@ export class AuthSessionService {
    * Repeated calls share an active restoration operation.
    */
   restoreSession(): Promise<SessionOperationResult> {
+    if (this.#exclusiveOperation) {
+      return Promise.resolve(
+        Object.freeze({ kind: 'UNAVAILABLE' as const }),
+      );
+    }
+
     if (this.#operation !== null) {
       return this.joinOperation();
     }
@@ -137,6 +185,12 @@ export class AuthSessionService {
    * account, including when its access token has expired.
    */
   refreshSession(): Promise<SessionOperationResult> {
+    if (this.#exclusiveOperation) {
+      return Promise.resolve(
+        Object.freeze({ kind: 'UNAVAILABLE' as const }),
+      );
+    }
+
     if (this.#operation !== null) {
       return this.joinOperation();
     }
@@ -177,6 +231,10 @@ export class AuthSessionService {
    * Do not return credentials from a superseded operation.
    */
   async getValidAccessToken(): Promise<string | null> {
+    if (this.#exclusiveOperation) {
+      return null;
+    }
+
     const activeOperation = this.#operation;
 
     if (activeOperation !== null) {
@@ -324,9 +382,24 @@ export class AuthSessionService {
       this.#state.getSessionLifecycleId();
 
     try {
-      const response = await firstValueFrom(
-        this.#api.refresh(),
-      );
+      let response;
+
+      if (mode === 'RESTORE') {
+        response = await firstValueFrom(
+          this.#api.refresh(),
+        );
+      } else {
+        const signedEvidence =
+          this.#state.getAccessTokenForRefresh();
+
+        if (signedEvidence === null) {
+          throw new AuthResponseValidationError();
+        }
+
+        response = await firstValueFrom(
+          this.#api.refreshBound(signedEvidence),
+        );
+      }
 
       const receivedAt = Date.now();
 
