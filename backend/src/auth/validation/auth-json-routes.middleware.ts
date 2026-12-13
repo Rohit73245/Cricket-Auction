@@ -27,7 +27,8 @@ export function requiresStrictAuthJson(
     normalizedPath === '/api/v1/auth/reset-password' ||
     normalizedPath === '/api/v1/auth/google/challenge' ||
     normalizedPath === '/api/v1/auth/google/login' ||
-    normalizedPath === '/api/v1/auth/google/enrollment'
+    normalizedPath === '/api/v1/auth/google/enrollment' ||
+    normalizedPath === '/api/v1/auth/username-availability'
   );
 }
 

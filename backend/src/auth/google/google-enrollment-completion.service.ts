@@ -47,6 +47,7 @@ type EnrollmentRecord = {
   emailOwnership:
     | 'GOOGLE_AUTHORITATIVE'
     | 'LOCAL_VERIFICATION_REQUIRED';
+  fullName: string | null;
   createdAt: Date;
   expiresAt: Date;
 };
@@ -122,6 +123,13 @@ function validEnrollmentRecord(
       row.emailOwnership === 'GOOGLE_AUTHORITATIVE' ||
       row.emailOwnership === 'LOCAL_VERIFICATION_REQUIRED'
     ) &&
+    (
+      row.fullName === null ||
+      (
+        typeof row.fullName === 'string' &&
+        normalizeFullName(row.fullName) === row.fullName
+      )
+    ) &&
     validDate(row.createdAt) &&
     validDate(row.expiresAt) &&
     row.expiresAt.getTime() > row.createdAt.getTime() &&
@@ -129,6 +137,8 @@ function validEnrollmentRecord(
       <= 300000
   );
 }
+
+class InvalidEnrollmentFallbackName extends Error {}
 
 class EnrollmentExpiredDuringCompletion extends Error {}
 
@@ -190,11 +200,9 @@ export class GoogleEnrollmentCompletionService {
       throw invalidEnrollment();
     }
 
-    const fullName = normalizeFullName(rawFullName);
     const usernameNormalized = normalizeUsername(username);
 
     if (
-      fullName === null ||
       usernameNormalized === null ||
       !isValidUsername(username)
     ) {
@@ -235,6 +243,7 @@ export class GoogleEnrollmentCompletionService {
               "subject",
               "email",
               "emailOwnership"::text AS "emailOwnership",
+              "fullName",
               "createdAt",
               "expiresAt"
             FROM "AuthGoogleEnrollment"
@@ -290,6 +299,16 @@ export class GoogleEnrollmentCompletionService {
             return Object.freeze({
               status: 'INVALID_ENROLLMENT',
             });
+          }
+
+          // Prefer the verified server-side Google name.
+          // Client input is used only when no verified name exists.
+          const fullName =
+            enrollment.fullName ??
+            normalizeFullName(rawFullName);
+
+          if (fullName === null) {
+            throw new InvalidEnrollmentFallbackName();
           }
 
           const emailVerifiedAt =
@@ -404,6 +423,10 @@ export class GoogleEnrollmentCompletionService {
         },
       );
     } catch (error) {
+      if (error instanceof InvalidEnrollmentFallbackName) {
+        throw invalidRequest();
+      }
+
       if (
         error instanceof EnrollmentExpiredDuringCompletion
       ) {

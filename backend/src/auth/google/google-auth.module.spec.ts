@@ -191,6 +191,7 @@ describe('GoogleAuthModule', () => {
         subject: '123456789012345678901',
         email: 'player@example.com',
         emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: null,
       });
 
       expect(f.verifyIdToken).toHaveBeenCalledTimes(1);

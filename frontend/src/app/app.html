@@ -1,2 +1,6 @@
-<app-header />
+@if (minimalHeader()) {
+  <app-auth-header />
+} @else {
+  <app-header />
+}
 <router-outlet />

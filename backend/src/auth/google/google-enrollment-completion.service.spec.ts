@@ -85,6 +85,7 @@ function fixture(
     subject: SUBJECT,
     email: EMAIL,
     emailOwnership,
+    fullName: null as string | null,
     createdAt: new Date(NOW - 1000),
     expiresAt: new Date(NOW + 299000),
   };
@@ -462,6 +463,207 @@ describe('GoogleEnrollmentCompletionService', () => {
     });
   });
 
+
+  describe('verified Google enrollment name security', () => {
+    const ignoredClientNames: unknown[] = [
+      undefined,
+      null,
+      '',
+      ' ',
+      'Different Client Name',
+      'A',
+      123,
+      {},
+      'a'.repeat(101),
+      'Invalid\nName',
+      '\uD800',
+    ];
+
+    it.each(ignoredClientNames.map((value) => [value]))(
+      'preserves verified name regardless of client name %#',
+      async (value) => {
+        const f = fixture();
+
+        f.enrollment.fullName = 'Verified Google Player';
+        f.account.fullName = 'Verified Google Player';
+
+        const result = await f.service.complete(
+          f.generated.token,
+          f.generated.browserBinding,
+          value,
+          USERNAME,
+        );
+
+        expect(result.fullName).toBe('Verified Google Player');
+
+        expect(f.createUser).toHaveBeenCalledExactlyOnceWith({
+          data: {
+            fullName: 'Verified Google Player',
+            username: USERNAME,
+            usernameNormalized: USERNAME.toLowerCase(),
+            email: EMAIL,
+            passwordHash: null,
+            emailVerifiedAt: null,
+          },
+          select: OWN_ACCOUNT_SELECT,
+        });
+
+        expect(f.createIdentity).toHaveBeenCalledTimes(1);
+        expect(f.executeRaw).toHaveBeenCalledTimes(3);
+        expect(f.transaction).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      'AB',
+      'a'.repeat(100),
+      '😀'.repeat(100),
+      'रोहित भोसले',
+    ])('accepts valid canonical stored name %#', async (name) => {
+      const f = fixture('GOOGLE_AUTHORITATIVE');
+
+      f.enrollment.fullName = name;
+      f.account.fullName = name;
+
+      const result = await f.service.complete(
+        f.generated.token,
+        f.generated.browserBinding,
+        undefined,
+        USERNAME,
+      );
+
+      expect(result.fullName).toBe(name);
+      expect(result.emailVerified).toBe(true);
+
+      expect(f.createUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            fullName: name,
+            emailVerifiedAt: new Date(NOW),
+          }),
+        }),
+      );
+    });
+
+    const malformedStoredNames: unknown[] = [
+      undefined,
+      123,
+      '',
+      'A',
+      'a'.repeat(101),
+      ' Padded Name ',
+      'Invalid\nName',
+      '\uD800',
+    ];
+
+    it.each(malformedStoredNames.map((value) => [value]))(
+      'rejects malformed stored name without using fallback %#',
+      async (value) => {
+        const f = fixture();
+
+        f.queryRaw.mockReset().mockResolvedValueOnce([
+          { ...f.enrollment, fullName: value },
+        ]);
+
+        await expect(f.complete()).rejects.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+
+        expect(f.createUser).not.toHaveBeenCalled();
+        expect(f.createIdentity).not.toHaveBeenCalled();
+        expect(f.executeRaw).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('uses normalized fallback only for a null stored name', async () => {
+      const f = fixture();
+
+      f.enrollment.fullName = null;
+      f.account.fullName = 'Fallback Player';
+
+      const result = await f.service.complete(
+        f.generated.token,
+        f.generated.browserBinding,
+        '  Fallback Player  ',
+        USERNAME,
+      );
+
+      expect(result.fullName).toBe('Fallback Player');
+
+      expect(f.createUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            fullName: 'Fallback Player',
+          }),
+        }),
+      );
+    });
+
+    it('rejects expired enrollment before using a verified name', async () => {
+      const f = fixture();
+
+      f.enrollment.fullName = 'Verified Google Player';
+      f.enrollment.expiresAt = new Date(NOW);
+
+      await expect(f.complete()).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+
+      expect(f.createUser).not.toHaveBeenCalled();
+      expect(f.createIdentity).not.toHaveBeenCalled();
+      expect(f.executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects missing or incorrectly bound enrollment before name selection', async () => {
+      const f = fixture();
+
+      f.queryRaw.mockReset().mockResolvedValueOnce([]);
+
+      await expect(
+        f.service.complete(
+          f.generated.token,
+          f.generated.browserBinding,
+          undefined,
+          USERNAME,
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(f.createUser).not.toHaveBeenCalled();
+      expect(f.createIdentity).not.toHaveBeenCalled();
+      expect(f.executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects account response inconsistent with the verified name', async () => {
+      const f = fixture();
+
+      f.enrollment.fullName = 'Verified Google Player';
+
+      await expect(f.complete()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+
+      expect(f.createUser).toHaveBeenCalledTimes(1);
+      expect(f.createIdentity).not.toHaveBeenCalled();
+      expect(f.executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not classify unrelated infrastructure BadRequestException as invalid fallback', async () => {
+      const f = fixture();
+
+      f.createUser.mockRejectedValueOnce(
+        new BadRequestException('Private infrastructure error'),
+      );
+
+      await expect(f.complete()).rejects.toMatchObject({
+        message: UNAVAILABLE,
+        status: 503,
+      });
+
+      expect(f.createIdentity).not.toHaveBeenCalled();
+      expect(f.executeRaw).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('request validation', () => {
     const invalidSecrets: unknown[] = [
       undefined,
@@ -544,7 +746,7 @@ describe('GoogleEnrollmentCompletionService', () => {
     ];
 
     it.each(invalidNames.map((value) => [value]))(
-      'rejects invalid full name %#',
+      'rejects invalid fallback full name without mutations %#',
       async (value) => {
         const f = fixture();
 
@@ -557,7 +759,20 @@ describe('GoogleEnrollmentCompletionService', () => {
           ),
         ).rejects.toBeInstanceOf(BadRequestException);
 
-        expect(f.transaction).not.toHaveBeenCalled();
+        expect(f.transaction).toHaveBeenCalledTimes(1);
+        expect(f.queryRaw).toHaveBeenCalledTimes(2);
+        expect(f.createUser).not.toHaveBeenCalled();
+        expect(f.createIdentity).not.toHaveBeenCalled();
+        expect(f.executeRaw).toHaveBeenCalledTimes(2);
+
+        const statements = f.executeRaw.mock.calls.map(
+          (call) => String(call[0]).replace(/\s+/g, ' ').trim(),
+        );
+
+        expect(statements).toEqual([
+          "SET LOCAL lock_timeout = '3s'",
+          "SET LOCAL statement_timeout = '5s'",
+        ]);
       },
     );
 

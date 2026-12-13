@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import {
   normalizeEmail,
+  normalizeFullName,
 } from '../validation/account-validation.policy.js';
 
 export const GOOGLE_CREDENTIAL_POLICY = Object.freeze({
@@ -20,6 +21,7 @@ export type VerifiedGoogleIdentity = Readonly<{
   subject: string;
   email: string;
   emailOwnership: GoogleEmailOwnership;
+  fullName: string | null;
 }>;
 
 /**
@@ -233,6 +235,7 @@ export function validateVerifiedGoogleClaims(
   return Object.freeze({
     subject: claims.sub,
     email,
+    fullName: normalizeFullName(claims.name),
     emailOwnership: classifyGoogleEmailOwnership(
       email,
       claims.hd,

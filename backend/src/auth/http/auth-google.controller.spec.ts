@@ -67,6 +67,7 @@ const TIMING = Object.freeze({
 });
 
 const ENROLLMENT = Object.freeze({
+  fullName: 'Google Test User',
   token: TOKEN,
   browserBinding: ENROLLMENT_BINDING,
   expiresAt: '2026-12-11T12:05:00.000Z',
@@ -201,6 +202,46 @@ describe('Google authentication HTTP controller', () => {
     expect(f.removeHeader).not.toHaveBeenCalled();
   });
 
+
+  it.each([
+    null,
+    'AB',
+    'José Álvarez',
+    'रोहित भोसले',
+    '界'.repeat(100),
+    '😀'.repeat(100),
+  ])('returns the canonical enrollment name %#', async fullName => {
+    const f = fixture();
+
+    f.authenticate.mockResolvedValue({
+      status: 'REGISTRATION_REQUIRED',
+      enrollment: {
+        ...ENROLLMENT,
+        fullName,
+      },
+    });
+
+    const result = await f.run();
+
+    expect(result).toEqual({
+      status: 'REGISTRATION_REQUIRED',
+      token: TOKEN,
+      expiresAt: ENROLLMENT.expiresAt,
+      fullName,
+    });
+
+    expect(Object.isFrozen(result)).toBe(true);
+
+    expect(f.setEnrollment).toHaveBeenCalledExactlyOnceWith(
+      f.response,
+      ENROLLMENT_BINDING,
+      TIMING,
+    );
+
+    expect(f.setRefresh).not.toHaveBeenCalled();
+    expect(f.revokeSession).not.toHaveBeenCalled();
+  });
+
   it('returns only public enrollment fields', async () => {
     const f = fixture();
 
@@ -212,6 +253,7 @@ describe('Google authentication HTTP controller', () => {
       status: 'REGISTRATION_REQUIRED',
       token: TOKEN,
       expiresAt: ENROLLMENT.expiresAt,
+      fullName: ENROLLMENT.fullName,
     });
 
     expect(Object.isFrozen(result)).toBe(true);
@@ -503,6 +545,18 @@ describe('Google authentication HTTP controller', () => {
     { expiresAt: 'invalid' },
     { expiresAt: '2026-12-11' },
     { expiresAt: null },
+    { fullName: undefined },
+    { fullName: '' },
+    { fullName: ' ' },
+    { fullName: 'A' },
+    { fullName: 'A'.repeat(101) },
+    { fullName: '  Google Test User  ' },
+    { fullName: 'Invalid\nName' },
+    { fullName: 'Invalid\u0000Name' },
+    { fullName: 123 },
+    { fullName: true },
+    { fullName: {} },
+    { fullName: [] },
   ])('rejects malformed enrollment result %#', async patch => {
     const f = fixture();
 

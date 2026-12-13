@@ -16,6 +16,10 @@ import {
   AccountUpdateService,
 } from './account-update.service.js';
 
+import {
+  UsernameAvailabilityService,
+} from './username-availability.service.js';
+
 @Module({
   imports: [
     PrismaModule,
@@ -25,11 +29,13 @@ import {
     AccountLookupService,
     AccountCreationService,
     AccountUpdateService,
+    UsernameAvailabilityService,
   ],
   exports: [
     AccountLookupService,
     AccountCreationService,
     AccountUpdateService,
+    UsernameAvailabilityService,
   ],
 })
 export class AccountModule {}

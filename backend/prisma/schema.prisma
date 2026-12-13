@@ -443,6 +443,7 @@ model AuthGoogleEnrollment {
   subject            String                         @db.VarChar(255)
   email              String                         @db.VarChar(254)
   emailOwnership     GoogleEnrollmentEmailOwnership
+  fullName           String?                        @db.VarChar(100)
   createdAt          DateTime                       @default(now())
   expiresAt          DateTime
   consumedAt         DateTime?

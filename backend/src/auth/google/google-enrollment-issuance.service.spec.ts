@@ -33,6 +33,7 @@ const IDENTITY: VerifiedGoogleIdentity = Object.freeze({
   subject: 'google-subject-123456789',
   email: 'player@example.com',
   emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+  fullName: null,
 });
 
 const UNAVAILABLE =
@@ -91,6 +92,81 @@ function fixture() {
 }
 
 describe('GoogleEnrollmentIssuanceService', () => {
+
+  describe('verified Google full-name persistence', () => {
+    it.each([
+      'Cricket Player',
+      'Rohit Bhosale',
+      'José Álvarez',
+      'रोहित भोसले',
+      '李小龍',
+      '界'.repeat(100),
+      '😀'.repeat(100),
+    ])('persists canonical verified name %s', async (fullName) => {
+      const f = fixture();
+
+      const result = await f.service.issue({
+        ...IDENTITY,
+        fullName,
+      });
+
+      expect(f.create).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ fullName }),
+        }),
+      );
+
+      expect(result.fullName).toBe(fullName);
+    });
+
+    it('persists null when Google provides no valid name', async () => {
+      const f = fixture();
+
+      await f.service.issue({
+        ...IDENTITY,
+        fullName: null,
+      });
+
+      expect(f.create).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ fullName: null }),
+        }),
+      );
+    });
+
+    it.each([
+      undefined,
+      '',
+      ' ',
+      'A',
+      ' Leading Space',
+      'Trailing Space ',
+      'A\nB',
+      'A\tB',
+      'A\u0000B',
+      '\uD800A',
+      'A'.repeat(101),
+      '界'.repeat(101),
+      123,
+      true,
+      {},
+      [],
+    ])('rejects invalid internal name %#', async (fullName) => {
+      const f = fixture();
+
+      await expect(
+        f.service.issue({
+          ...IDENTITY,
+          fullName,
+        } as VerifiedGoogleIdentity),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(f.generate).not.toHaveBeenCalled();
+      expect(f.transaction).not.toHaveBeenCalled();
+      expect(f.create).not.toHaveBeenCalled();
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -120,6 +196,7 @@ describe('GoogleEnrollmentIssuanceService', () => {
       expect(Object.keys(result).sort()).toEqual([
         'browserBinding',
         'expiresAt',
+        'fullName',
         'timing',
         'token',
       ]);
@@ -137,6 +214,7 @@ describe('GoogleEnrollmentIssuanceService', () => {
           subject: IDENTITY.subject,
           email: IDENTITY.email,
           emailOwnership: IDENTITY.emailOwnership,
+          fullName: IDENTITY.fullName,
           createdAt: new Date(NOW),
           expiresAt: new Date(NOW + 300000),
           consumedAt: null,

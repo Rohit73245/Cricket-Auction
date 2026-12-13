@@ -1,0 +1,113 @@
+<section class="completion-card" aria-labelledby="completion-title">
+  <h1 id="completion-title">Complete your account</h1>
+  <p class="subtitle">Choose your unique username</p>
+
+  @if (enrollment(); as account) {
+    <div class="google-account">
+      <span class="account-avatar" aria-hidden="true">
+        {{ (account.fullName || 'G').charAt(0).toUpperCase() }}
+      </span>
+
+      <div class="account-identity">
+        <strong>{{ account.fullName || 'Google account' }}</strong>
+        <span>Google account</span>
+      </div>
+
+      <svg class="google-logo" viewBox="0 0 48 48"
+           aria-hidden="true">
+        <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.2h6.7c3.9-3.6 6-8.9 6-15.1z"/>
+        <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.6-4.4l-6.7-5.2c-1.9 1.3-4.3 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.7v5.3A20 20 0 0 0 24 44z"/>
+        <path fill="#FBBC05" d="M12.6 28a12 12 0 0 1 0-8V14.7H5.7a20 20 0 0 0 0 18.6z"/>
+        <path fill="#EA4335" d="M24 11.6c3 0 5.7 1 7.8 3.1l5.9-5.9A19.2 19.2 0 0 0 24 4 20 20 0 0 0 5.7 14.7l6.9 5.3c1.6-4.8 6.1-8.4 11.4-8.4z"/>
+      </svg>
+    </div>
+
+    <form (ngSubmit)="submit()" novalidate>
+      <fieldset [disabled]="locked()">
+        @if (requiresFullName()) {
+          <div class="field">
+            <label for="google-full-name">Full name</label>
+            <input
+              id="google-full-name"
+              name="fullName"
+              autocomplete="name"
+              [ngModel]="fallbackFullName()"
+              (ngModelChange)="updateFullName($event)"
+              [attr.aria-invalid]="!!fullNameError()"
+              aria-describedby="google-full-name-error"
+            />
+            <p id="google-full-name-error" class="error">
+              {{ fullNameError() }}
+            </p>
+          </div>
+        }
+
+        <div class="field">
+          <label for="google-username">Username</label>
+
+          <div class="username-input">
+            <input
+              id="google-username"
+              name="username"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              [ngModel]="username()"
+              (ngModelChange)="updateUsername($event)"
+              [attr.aria-invalid]="!!usernameError()"
+              [class.available]="usernameAvailability().status === 'AVAILABLE'"
+              aria-describedby="google-username-feedback google-username-help"
+            />
+
+            @if (usernameAvailability().status === 'AVAILABLE') {
+              <span class="availability-check" aria-hidden="true">✓</span>
+            }
+          </div>
+
+          <div id="google-username-feedback" aria-live="polite">
+            @if (usernameError()) {
+              <p class="error">{{ usernameError() }}</p>
+            } @else {
+              @switch (usernameAvailability().status) {
+                @case ('AVAILABLE') {
+                  <p class="success">Username available</p>
+                }
+                @case ('UNAVAILABLE') {
+                  <p class="error">This username is already taken.</p>
+                }
+                @case ('CHECKING') {
+                  <p class="helper">Checking username...</p>
+                }
+                @case ('RATE_LIMITED') {
+                  <p class="helper">Too many checks. Please try again later.</p>
+                }
+                @case ('ERROR') {
+                  <p class="helper">Username availability could not be checked.</p>
+                }
+              }
+            }
+          </div>
+
+          <p class="helper" id="google-username-help">
+            3–20 characters. Letters, numbers, underscores, dots and hyphens.
+          </p>
+        </div>
+
+        <button class="primary-button" type="submit">
+          {{ submitting() ? 'Completing registration...' : 'Complete registration' }}
+        </button>
+      </fieldset>
+    </form>
+  } @else if (!completed()) {
+    <p class="helper">Google registration is no longer available.</p>
+    <button class="primary-button" type="button"
+            [disabled]="submitting()"
+            (click)="requestRestart()">
+      Retry Google sign-in
+    </button>
+  }
+
+  @if (message()) {
+    <p class="error form-message" role="alert">{{ message() }}</p>
+  }
+</section>

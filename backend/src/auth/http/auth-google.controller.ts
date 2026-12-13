@@ -75,6 +75,8 @@ import {
 
 import { isCanonicalRefreshToken } from '../session/refresh-token.policy.js';
 
+import { normalizeFullName } from '../validation/account-validation.policy.js';
+
 export type GoogleAuthenticationHttpResponse =
   | Readonly<
       LoginHttpResponse & {
@@ -85,6 +87,7 @@ export type GoogleAuthenticationHttpResponse =
       status: 'REGISTRATION_REQUIRED';
       token: string;
       expiresAt: string;
+      fullName: string | null;
     }>;
 
 function unavailable(): ServiceUnavailableException {
@@ -283,7 +286,15 @@ export class AuthGoogleController {
           !isValidGoogleNonce(enrollment.token) ||
           !isValidGoogleNonce(enrollment.browserBinding) ||
           enrollment.token === enrollment.browserBinding ||
-          !isCanonicalDate(enrollment.expiresAt)
+          !isCanonicalDate(enrollment.expiresAt) ||
+          (
+            enrollment.fullName !== null &&
+            (
+              typeof enrollment.fullName !== 'string' ||
+              normalizeFullName(enrollment.fullName) !==
+                enrollment.fullName
+            )
+          )
         ) {
           throw unavailable();
         }
@@ -293,6 +304,7 @@ export class AuthGoogleController {
             status: 'REGISTRATION_REQUIRED' as const,
             token: enrollment.token,
             expiresAt: enrollment.expiresAt,
+            fullName: enrollment.fullName,
           });
 
         this.enrollmentCookies.set(

@@ -112,6 +112,7 @@ export const AUTH_API_BASE_URL =
 
 export const AUTH_API_ENDPOINTS = Object.freeze({
   register: 'register',
+  usernameAvailability: 'username-availability',
   login: 'login',
   refresh: 'refresh',
   logout: 'logout',

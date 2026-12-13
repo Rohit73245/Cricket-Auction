@@ -1,0 +1,314 @@
+<main class="registration-page">
+  @if (googleResultKind() === 'REGISTRATION_REQUIRED') {
+    <app-google-username-completion
+      [expectedEnrollmentIdentity]="enrollmentIdentity()"
+      (authenticated)="handleEnrollmentAuthenticated()"
+      (restartRequested)="restartGoogleEnrollment()"
+    />
+  } @else if (googleResultKind() === 'AUTHENTICATED') {
+    <section class="registration-card" aria-live="polite">
+      <header class="registration-heading">
+        <h1>Signed in successfully</h1>
+      </header>
+    </section>
+  } @else {
+  <section
+    class="registration-card"
+    aria-labelledby="registration-heading"
+  >
+    <header class="registration-heading">
+      <h1 id="registration-heading">
+        Create your account
+      </h1>
+
+      <p>Join the Cricket Auction experience</p>
+    </header>
+
+    <form
+      novalidate
+      (ngSubmit)="submit()"
+      [attr.aria-busy]="submitting()"
+    >
+      <fieldset [disabled]="locked()">
+        <div class="registration-field">
+          <label for="register-full-name">
+            Full name
+          </label>
+
+          <input
+            id="register-full-name"
+            name="fullName"
+            type="text"
+            autocomplete="name"
+            placeholder="Enter full name"
+            required
+            [ngModel]="form().fullName"
+            (ngModelChange)="update('fullName', $event)"
+            (blur)="markTouched('fullName')"
+            [attr.aria-invalid]="!!fieldError('fullName')"
+            aria-describedby="register-full-name-error"
+          />
+
+          <div
+            id="register-full-name-error"
+            class="field-error"
+          >{{ fieldError('fullName') }}</div>
+        </div>
+
+        <div class="registration-field">
+          <label for="register-username">
+            Username
+          </label>
+
+          <div class="input-wrapper">
+            <input
+              id="register-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="Enter username"
+              required
+              [ngModel]="form().username"
+              (ngModelChange)="update('username', $event)"
+              (blur)="markTouched('username')"
+              [attr.aria-invalid]="!!fieldError('username') || usernameAvailability().status === 'UNAVAILABLE'"
+              aria-describedby="register-username-error register-username-feedback"
+            />
+
+            @if (usernameAvailability().status === 'AVAILABLE') {
+              <svg
+                class="availability-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9"/>
+                <path d="m8 12 3 3 5-6"/>
+              </svg>
+            }
+          </div>
+
+          <div
+            id="register-username-error"
+            class="field-error"
+          >{{ fieldError('username') }}</div>
+
+          <div
+            id="register-username-feedback"
+            class="username-feedback"
+            [class.available]="usernameAvailability().status === 'AVAILABLE'"
+            [class.unavailable]="usernameAvailability().status === 'UNAVAILABLE'"
+            aria-live="polite"
+          >{{ usernameFeedback() }}</div>
+        </div>
+
+        <div class="registration-field">
+          <label for="register-email">
+            Email address
+          </label>
+
+          <input
+            id="register-email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="Enter email"
+            required
+            [ngModel]="form().email"
+            (ngModelChange)="update('email', $event)"
+            (blur)="markTouched('email')"
+            [attr.aria-invalid]="!!fieldError('email')"
+            aria-describedby="register-email-error"
+          />
+
+          <div
+            id="register-email-error"
+            class="field-error"
+          >{{ fieldError('email') }}</div>
+        </div>
+
+        <div class="registration-field">
+          <label for="register-password">
+            Password
+          </label>
+
+          <div class="input-wrapper">
+            <input
+              id="register-password"
+              name="password"
+              [type]="passwordVisible() ? 'text' : 'password'"
+              autocomplete="new-password"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="Enter password"
+              required
+              [ngModel]="form().password"
+              (ngModelChange)="update('password', $event)"
+              (blur)="markTouched('password')"
+              [attr.aria-invalid]="!!fieldError('password')"
+              aria-describedby="register-password-error"
+            />
+
+            <button
+              class="visibility-button"
+              type="button"
+              [attr.aria-label]="passwordVisible() ? 'Hide password' : 'Show password'"
+              [attr.aria-pressed]="passwordVisible()"
+              (click)="togglePassword()"
+            >
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+                @if (passwordVisible()) {
+                  <path d="m3 3 18 18"/>
+                }
+              </svg>
+            </button>
+          </div>
+
+          <div
+            id="register-password-error"
+            class="field-error"
+          >{{ fieldError('password') }}</div>
+        </div>
+
+        <div class="registration-field">
+          <label for="register-confirm-password">
+            Confirm password
+          </label>
+
+          <div class="input-wrapper">
+            <input
+              id="register-confirm-password"
+              name="confirmPassword"
+              [type]="confirmationVisible() ? 'text' : 'password'"
+              autocomplete="new-password"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="Confirm password"
+              required
+              [ngModel]="form().confirmPassword"
+              (ngModelChange)="update('confirmPassword', $event)"
+              (blur)="markTouched('confirmPassword')"
+              [attr.aria-invalid]="!!fieldError('confirmPassword')"
+              aria-describedby="register-confirm-password-error"
+            />
+
+            <button
+              class="visibility-button"
+              type="button"
+              [attr.aria-label]="confirmationVisible() ? 'Hide confirmation password' : 'Show confirmation password'"
+              [attr.aria-pressed]="confirmationVisible()"
+              (click)="toggleConfirmation()"
+            >
+              <svg
+                width="19"
+                height="19"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+                @if (confirmationVisible()) {
+                  <path d="m3 3 18 18"/>
+                }
+              </svg>
+            </button>
+          </div>
+
+          <div
+            id="register-confirm-password-error"
+            class="field-error"
+          >{{ fieldError('confirmPassword') }}</div>
+        </div>
+
+        <button
+          class="create-account-button"
+          type="submit"
+        >
+          {{ submitting() ? 'Creating account…' : 'Create account' }}
+        </button>
+      </fieldset>
+    </form>
+
+    @if (message()) {
+      <p
+        class="registration-message"
+        [class.success-message]="registered()"
+        role="status"
+        aria-live="polite"
+      >{{ message() }}</p>
+    }
+
+    <div class="registration-divider">
+      <span>OR</span>
+    </div>
+
+    <div
+      appGoogleButton
+      #googleButton="appGoogleButton"
+      [googleButtonEnabled]="googleButtonAllowed()"
+      (googleResult)="handleGoogleResult($event)"
+      style="width: 100%;"
+    ></div>
+
+    @if (googleButton.retryAvailable()) {
+      <button
+        class="google-button"
+        type="button"
+        (click)="googleButton.retry()"
+      >
+        Retry Google sign-in
+      </button>
+    } @else if (googleStatus() !== 'READY') {
+    <button
+      class="google-button"
+      type="button"
+      disabled
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 48 48"
+        aria-hidden="true"
+      >
+        <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.2 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
+        <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.2 5.48-4.74 7.18l7.73 6C44.44 38.04 46.98 31.9 46.98 24.55Z"/>
+        <path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.78-4.59l-7.98-6.19A23.91 23.91 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19Z"/>
+        <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.17 2.3-6.26 0-11.57-4.22-13.46-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
+      </svg>
+
+      Continue with Google
+    </button>
+    }
+
+    <p class="login-prompt">
+      Already have an account?
+      <span class="login-link">Login</span>
+    </p>
+  </section>
+  }
+</main>

@@ -134,6 +134,7 @@ describe('GoogleCredentialVerificationService', () => {
         subject: '123456789012345678901',
         email: 'player@example.com',
         emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: null,
       });
 
       expect(Object.isFrozen(result)).toBe(true);
@@ -223,6 +224,7 @@ describe('GoogleCredentialVerificationService', () => {
       expect(Object.keys(result).sort()).toEqual([
         'email',
         'emailOwnership',
+        'fullName',
         'subject',
       ]);
     });
@@ -556,5 +558,142 @@ describe('GoogleCredentialVerificationService', () => {
 
     expect(first).toEqual(second);
     expect(f.verifyIdToken).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe('Google credential verification - full name', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const validNames: Array<[string, string]> = [
+    ['Synthetic Player', 'Synthetic Player'],
+    ['  Synthetic Player  ', 'Synthetic Player'],
+    ['रोहित भोसले', 'रोहित भोसले'],
+    ['𐐀'.repeat(100), '𐐀'.repeat(100)],
+  ];
+
+  it.each(validNames)(
+    'returns the normalized verified name %#',
+    async (name, expected) => {
+      const f = fixture(CLIENT_ID, claims({ name }));
+
+      const result = await f.service.verify(
+        CREDENTIAL,
+        NONCE,
+      );
+
+      expect(result.fullName).toBe(expected);
+      expect(Object.isFrozen(result)).toBe(true);
+
+      expect(f.verifyIdToken).toHaveBeenCalledTimes(1);
+
+      expect(f.verifyIdToken).toHaveBeenCalledWith({
+        idToken: CREDENTIAL,
+        audience: CLIENT_ID,
+      });
+
+      expect(f.getPayload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  const invalidNames: unknown[] = [
+    undefined,
+    null,
+    '',
+    ' ',
+    'A',
+    123,
+    {},
+    [],
+    'A'.repeat(101),
+    'Synthetic\nPlayer',
+    'Synthetic\uD800Player',
+  ];
+
+  it.each(invalidNames.map((name) => ({ name })))(
+    'preserves verified identity with nullable name %#',
+    async ({ name }) => {
+      const f = fixture(CLIENT_ID, claims({ name }));
+
+      const result = await f.service.verify(
+        CREDENTIAL,
+        NONCE,
+      );
+
+      expect(result).toEqual({
+        subject: '123456789012345678901',
+        email: 'player@example.com',
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: null,
+      });
+
+      expect(Object.isFrozen(result)).toBe(true);
+    },
+  );
+
+  const invalidClaims: Array<Record<string, unknown>> = [
+    { aud: 'wrong-audience' },
+    { nonce: OTHER_NONCE },
+    { email_verified: false },
+    { exp: NOW },
+  ];
+
+  it.each(invalidClaims.map((overrides) => ({ overrides })))(
+    'rejects invalid verified claims despite valid name %#',
+    async ({ overrides }) => {
+      const f = fixture(CLIENT_ID, claims({
+        name: 'Synthetic Player',
+        ...overrides,
+      }));
+
+      await expectUnauthorized(
+        f.service.verify(CREDENTIAL, NONCE),
+      );
+    },
+  );
+
+  it('does not expose a name when Google verification fails', async () => {
+    const f = fixture(CLIENT_ID, claims({
+      name: 'Synthetic Player',
+    }));
+
+    f.verifyIdToken.mockRejectedValueOnce(
+      new Error('Synthetic verification failure'),
+    );
+
+    await expect(
+      f.service.verify(CREDENTIAL, NONCE),
+    ).rejects.toBeDefined();
+
+    expect(f.getPayload).not.toHaveBeenCalled();
+  });
+
+  it('does not expose unrelated claims with the name', async () => {
+    const f = fixture(CLIENT_ID, claims({
+      name: 'Synthetic Player',
+      fullName: 'Injected Name',
+      picture: 'ignored-picture',
+      given_name: 'Synthetic',
+      family_name: 'Player',
+      access_token: 'synthetic-secret',
+    }));
+
+    const result = await f.service.verify(
+      CREDENTIAL,
+      NONCE,
+    );
+
+    expect(result).toEqual({
+      subject: '123456789012345678901',
+      email: 'player@example.com',
+      emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+      fullName: 'Synthetic Player',
+    });
   });
 });

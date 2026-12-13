@@ -25,6 +25,7 @@ const ipCases = [
   ['refreshToken', 120, 60_000],
   ['logout', 120, 60_000],
     ['ownAccount', 120, 60_000],
+    ['usernameAvailability', 30, 60_000],
 ] as const;
 
 const individualCases = [
@@ -178,7 +179,7 @@ describe('Authentication rate limit policies', () => {
       },
     );
 
-    it('contains exactly ten IP policies', () => {
+    it('contains exactly eleven IP policies', () => {
       expect(
         Object.keys(AUTH_IP_RATE_LIMITS).sort(),
       ).toEqual(

@@ -70,6 +70,7 @@ function enrollment(token: unknown) {
     status: 'REGISTRATION_REQUIRED',
     token,
     expiresAt: EXPIRES_AT,
+    fullName: null,
   };
 }
 

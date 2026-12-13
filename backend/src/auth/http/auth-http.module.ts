@@ -63,6 +63,10 @@ import {
   AuthGoogleEnrollmentController,
 } from './auth-google-enrollment.controller.js';
 
+import {
+  AuthUsernameAvailabilityController,
+} from './auth-username-availability.controller.js';
+
 @Module({
   imports: [
     AuthConfigModule,
@@ -84,6 +88,7 @@ import {
     AuthGoogleChallengeController,
     AuthGoogleController,
     AuthGoogleEnrollmentController,
+    AuthUsernameAvailabilityController,
   ],
   providers: [AuthenticatedSessionService],
   exports: [AuthenticatedSessionService],

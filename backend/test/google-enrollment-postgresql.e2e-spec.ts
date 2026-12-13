@@ -123,7 +123,7 @@ describe('Google enrollments - actual PostgreSQL', () => {
         AND "rolled_back_at" IS NULL
     `;
 
-    expect(migrations).toEqual([{ count: 31 }]);
+    expect(migrations).toEqual([{ count: 32 }]);
 
     expect(await accountCounts(prisma))
       .toEqual([0, 0, 0, 0, 0]);
@@ -195,6 +195,7 @@ describe('Google enrollments - actual PostgreSQL', () => {
           : '@example.com'
       ),
       emailOwnership: ownership,
+      fullName: null as string | null,
     };
   }
 
@@ -286,6 +287,7 @@ describe('Google enrollments - actual PostgreSQL', () => {
     expect(Object.keys(issued).sort()).toEqual([
       'browserBinding',
       'expiresAt',
+      'fullName',
       'timing',
       'token',
     ]);
@@ -322,6 +324,208 @@ describe('Google enrollments - actual PostgreSQL', () => {
     expect(issued.expiresAt).toBe(
       row.expiresAt.toISOString(),
     );
+  });
+
+
+  describe('verified Google name persistence and completion', () => {
+    it.each([
+      'Cricket Player',
+      'José Álvarez',
+      'रोहित भोसले',
+      '李小龍',
+      '界'.repeat(100),
+      '😀'.repeat(100),
+    ])('persists the exact verified name %s', async fullName => {
+      const { issued, row } = await issue({
+        ...identity(),
+        fullName,
+      });
+
+      expect(issued.fullName).toBe(fullName);
+      expect(row.fullName).toBe(fullName);
+
+      const account = await completion.complete(
+        issued.token,
+        issued.browserBinding,
+        undefined,
+        username(),
+      );
+
+      expect(account.fullName).toBe(fullName);
+
+      const user = await database().user.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+
+      expect(user.fullName).toBe(fullName);
+
+      const consumed = await enrollment(row.id);
+
+      expect(consumed.fullName).toBe(fullName);
+      expect(consumed.consumedAt).not.toBeNull();
+    });
+
+    it('preserves the verified name against client substitution', async () => {
+      const fullName = 'Verified Cricket Player';
+
+      const { issued, row } = await issue({
+        ...identity(),
+        fullName,
+      });
+
+      const account = await completion.complete(
+        issued.token,
+        issued.browserBinding,
+        'Substituted Name',
+        username(),
+      );
+
+      expect(account.fullName).toBe(fullName);
+
+      const user = await database().user.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+
+      expect(user.fullName).toBe(fullName);
+      expect((await enrollment(row.id)).fullName).toBe(fullName);
+    });
+
+    it('persists null and accepts a normalized fallback name', async () => {
+      const { issued, row } = await issue();
+
+      expect(issued.fullName).toBeNull();
+      expect(row.fullName).toBeNull();
+
+      const account = await completion.complete(
+        issued.token,
+        issued.browserBinding,
+        '  Fallback Cricket Player  ',
+        username(),
+      );
+
+      expect(account.fullName).toBe('Fallback Cricket Player');
+
+      const user = await database().user.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+
+      expect(user.fullName).toBe('Fallback Cricket Player');
+      expect((await enrollment(row.id)).consumedAt).not.toBeNull();
+    });
+
+    it.each([
+      undefined,
+      null,
+      '',
+      ' ',
+      'A',
+      'A'.repeat(101),
+      'Invalid\nName',
+      123,
+    ])('rejects invalid fallback %s without consuming enrollment', async fullName => {
+      const { issued, row } = await issue();
+      const before = await accountCounts(database());
+
+      await expect(
+        completion.complete(
+          issued.token,
+          issued.browserBinding,
+          fullName,
+          username(),
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(await accountCounts(database())).toEqual(before);
+      expect(await enrollment(row.id)).toEqual(row);
+
+      const account = await completion.complete(
+        issued.token,
+        issued.browserBinding,
+        'Valid Retry Name',
+        username(),
+      );
+
+      expect(account.fullName).toBe('Valid Retry Name');
+      expect((await enrollment(row.id)).consumedAt).not.toBeNull();
+    });
+
+    it('rejects expired named enrollment without creating an account', async () => {
+      const { issued, row } = await issue({
+        ...identity(),
+        fullName: 'Verified Cricket Player',
+      });
+
+      await expire(row.id);
+
+      const before = await accountCounts(database());
+      const expired = await enrollment(row.id);
+
+      await expect(
+        completion.complete(
+          issued.token,
+          issued.browserBinding,
+          undefined,
+          username(),
+        ),
+      ).rejects.toMatchObject({ status: 401 });
+
+      expect(await accountCounts(database())).toEqual(before);
+      expect(await enrollment(row.id)).toEqual(expired);
+    });
+
+    it('permits exactly one concurrent named enrollment completion', async () => {
+      const fullName = 'Verified Concurrent Player';
+
+      const { issued, row } = await issue({
+        ...identity(),
+        fullName,
+      });
+
+      const before = await accountCounts(database());
+
+      const results = await Promise.allSettled(
+        Array.from({ length: 5 }, () =>
+          completion.complete(
+            issued.token,
+            issued.browserBinding,
+            undefined,
+            username(),
+          ),
+        ),
+      );
+
+      const successful = results.filter(
+        result => result.status === 'fulfilled',
+      );
+
+      const rejected = results.filter(
+        result => result.status === 'rejected',
+      );
+
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(4);
+
+      for (const result of successful) {
+        expect(result.value.fullName).toBe(fullName);
+      }
+
+      for (const result of rejected) {
+        expect(result.reason).toMatchObject({ status: 401 });
+      }
+
+      expect(await accountCounts(database())).toEqual([
+        before[0] + 1,
+        before[1],
+        before[2],
+        before[3] + 1,
+        before[4],
+      ]);
+
+      const consumed = await enrollment(row.id);
+
+      expect(consumed.fullName).toBe(fullName);
+      expect(consumed.consumedAt).not.toBeNull();
+    }, 20000);
   });
 
   it('issues independent concurrent enrollments', async () => {

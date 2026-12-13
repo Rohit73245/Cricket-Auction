@@ -17,6 +17,7 @@ import type {
 
 import {
   normalizeEmail,
+  normalizeFullName,
 } from '../validation/account-validation.policy.js';
 
 import {
@@ -38,6 +39,7 @@ export type IssuedGoogleEnrollment = Readonly<{
   browserBinding: string;
   expiresAt: string;
   timing: GoogleChallengeTiming;
+  fullName: string | null;
 }>;
 
 function unavailable(): ServiceUnavailableException {
@@ -99,6 +101,19 @@ export class GoogleEnrollmentIssuanceService {
     const subject = identity.subject;
     const email = normalizeEmail(identity.email);
     const emailOwnership = identity.emailOwnership;
+    const fullName = identity.fullName;
+
+    if (
+      fullName !== null &&
+      (
+        typeof fullName !== 'string' ||
+        normalizeFullName(fullName) !== fullName
+      )
+    ) {
+      throw new UnauthorizedException(
+        'Invalid Google enrollment identity.',
+      );
+    }
 
     if (
       email === null ||
@@ -182,6 +197,7 @@ export class GoogleEnrollmentIssuanceService {
                 subject,
                 email,
                 emailOwnership,
+                fullName,
                 createdAt,
                 expiresAt,
                 consumedAt: null,
@@ -246,6 +262,7 @@ export class GoogleEnrollmentIssuanceService {
       googleChallengeCookieMaxAge(result.timing);
 
       return Object.freeze({
+        fullName,
         token,
         browserBinding,
         expiresAt: result.expiresAt.toISOString(),

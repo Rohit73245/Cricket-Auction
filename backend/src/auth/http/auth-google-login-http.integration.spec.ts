@@ -114,6 +114,7 @@ describe('Google login HTTP integration', () => {
       status: 'REGISTRATION_REQUIRED',
       enrollment: {
         token: ENROLLMENT_TOKEN,
+        fullName: 'Google Test User',
         browserBinding: ENROLLMENT_BINDING,
         expiresAt,
         timing: {
@@ -212,6 +213,7 @@ describe('Google login HTTP integration', () => {
       status: 'REGISTRATION_REQUIRED',
       token: ENROLLMENT_TOKEN,
       expiresAt,
+      fullName: 'Google Test User',
     });
 
     expect(response.text).not.toContain(ENROLLMENT_BINDING);

@@ -2,6 +2,7 @@ import {
   IsString,
   Length,
   Matches,
+  ValidateIf,
 } from 'class-validator';
 
 export class GoogleAuthenticationDto {
@@ -22,8 +23,9 @@ export class GoogleEnrollmentDto {
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   token!: string;
 
+  @ValidateIf((_object, value) => value !== undefined)
   @IsString()
-  fullName!: string;
+  fullName?: string;
 
   @IsString()
   username!: string;

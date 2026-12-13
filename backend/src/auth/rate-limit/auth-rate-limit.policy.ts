@@ -13,7 +13,8 @@ export type AuthRateLimitOperation =
   | 'verifyEmail'
   | 'refreshToken'
   | 'logout'
-  | 'ownAccount';
+  | 'ownAccount'
+  | 'usernameAvailability';
 
 export interface AuthIpRateLimitPolicy {
   readonly limit: number;
@@ -86,6 +87,10 @@ export const AUTH_IP_RATE_LIMITS = Object.freeze({
 
   ownAccount: createIpPolicy(
     120,
+    ONE_MINUTE,
+  ),
+  usernameAvailability: createIpPolicy(
+    30,
     ONE_MINUTE,
   ),
 } satisfies Record<

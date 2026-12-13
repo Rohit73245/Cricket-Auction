@@ -252,6 +252,7 @@ describe('authentication API configuration', () => {
   describe('authentication endpoint inventory', () => {
     const expectedEndpoints = [
       ['register', 'register'],
+      ['usernameAvailability', 'username-availability'],
       ['login', 'login'],
       ['refresh', 'refresh'],
       ['logout', 'logout'],
@@ -265,14 +266,14 @@ describe('authentication API configuration', () => {
       ['googleEnrollment', 'google/enrollment'],
     ] as const;
 
-    it('contains exactly the twelve approved endpoints', () => {
+    it('contains exactly the thirteen approved endpoints', () => {
       expect(AUTH_API_ENDPOINTS).toEqual(
         Object.fromEntries(expectedEndpoints),
       );
 
       expect(
         Object.keys(AUTH_API_ENDPOINTS),
-      ).toHaveLength(12);
+      ).toHaveLength(13);
     });
 
     it('freezes the endpoint inventory', () => {

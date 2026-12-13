@@ -4,6 +4,11 @@ import { auctionSetupGuard } from './guards/auction-setup.guard';
 
 export const routes: Routes = [
   {
+    path: 'register',
+    loadComponent: () =>
+      import('./pages/register/register').then(m => m.Register)
+  },
+  {
     path: '',
     component: Home
   },

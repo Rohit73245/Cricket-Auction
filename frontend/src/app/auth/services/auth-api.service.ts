@@ -23,6 +23,8 @@ import {
 import type {
   RegisterRequest,
   RegisterResponse,
+  UsernameAvailabilityRequest,
+  UsernameAvailabilityResponse,
   LoginRequest,
   LoginResponse,
   RefreshResponse,
@@ -47,6 +49,7 @@ import type {
 import {
   parseAccessCredentialsResponse,
   parseOwnAccountResponse,
+  parseUsernameAvailabilityResponse,
   parseLogoutResponse,
   parseVerifyEmailResponse,
   parseResendVerificationResponse,
@@ -124,6 +127,27 @@ export class AuthApiService {
       },
     ).pipe(
       map(parser),
+    );
+  }
+
+  checkUsernameAvailability(
+    request: UsernameAvailabilityRequest,
+  ): Observable<UsernameAvailabilityResponse> {
+    const username = request?.username;
+
+    if (
+      typeof username !== 'string' ||
+      username.length < 3 ||
+      username.length > 20 ||
+      /[^A-Za-z0-9_.-]/u.test(username)
+    ) {
+      throw new AuthRequestValidationError();
+    }
+
+    return this.post(
+      'usernameAvailability',
+      { username },
+      parseUsernameAvailabilityResponse,
     );
   }
 
@@ -302,7 +326,9 @@ export class AuthApiService {
       'googleEnrollment',
       {
         token: request.token,
-        fullName: request.fullName,
+        ...(request.fullName === undefined
+          ? {}
+          : { fullName: request.fullName }),
         username: request.username,
       },
       parseGoogleEnrollmentResponse,

@@ -167,6 +167,148 @@ describe('Google authentication body validation', () => {
 });
 
 describe('Google enrollment body validation', () => {
+
+  describe('conditional enrollment full name', () => {
+    const minimal = Object.freeze({
+      token: TOKEN,
+      username: ENROLLMENT.username,
+    });
+
+    it('accepts enrollment without a full name', async () => {
+      const result = await enrollment.transform({ ...minimal });
+
+      expect(result).toBeInstanceOf(GoogleEnrollmentDto);
+      expect(result).toMatchObject(minimal);
+      expect((result as GoogleEnrollmentDto).fullName).toBeUndefined();
+    });
+
+    it('accepts a null-prototype minimal request', async () => {
+      const result = await enrollment.transform(
+        Object.assign(Object.create(null), minimal),
+      );
+
+      expect(result).toBeInstanceOf(GoogleEnrollmentDto);
+      expect(result).toMatchObject(minimal);
+      expect((result as GoogleEnrollmentDto).fullName).toBeUndefined();
+    });
+
+    it.each([
+      'AB',
+      'Google Test User',
+      '  Google Test User  ',
+      'José Álvarez',
+      'रोहित भोसले',
+      '李小龍',
+      '界'.repeat(100),
+      '😀'.repeat(100),
+    ])('accepts valid supplied fallback name %#', async (fullName) => {
+      const result = await enrollment.transform({
+        ...minimal,
+        fullName,
+      });
+
+      expect(result).toBeInstanceOf(GoogleEnrollmentDto);
+      expect(result).toMatchObject({
+        ...minimal,
+        fullName,
+      });
+    });
+
+    it.each([
+      undefined,
+      null,
+      '',
+      ' ',
+      'A',
+      'A'.repeat(101),
+      '界'.repeat(101),
+      '😀'.repeat(101),
+      'Invalid\nName',
+      'Invalid\tName',
+      'Invalid\u0000Name',
+      '\uD800A',
+      123,
+      true,
+      {},
+      [],
+    ])('rejects explicitly supplied invalid name %#', async (fullName) => {
+      await reject(enrollment, {
+        ...minimal,
+        fullName,
+      });
+    });
+
+    it.each([
+      'email',
+      'subject',
+      'emailVerified',
+      'userId',
+      'browserBinding',
+      'password',
+      'credential',
+      'refreshToken',
+      '__proto__',
+      'constructor',
+    ])('rejects unexpected minimal-request field %s', async (field) => {
+      await reject(enrollment, {
+        ...minimal,
+        [field]: 'unexpected',
+      });
+    });
+
+    it.each([
+      { username: ENROLLMENT.username },
+      { token: TOKEN },
+      { token: null, username: ENROLLMENT.username },
+      { token: TOKEN, username: null },
+      { token: TOKEN, username: 'ab' },
+      { token: TOKEN + '=', username: ENROLLMENT.username },
+    ])('rejects incomplete or invalid minimal request %#', async (body) => {
+      await reject(enrollment, body);
+    });
+
+    it('rejects a full-name accessor without invoking it', async () => {
+      const getter = vi.fn(() => ENROLLMENT.fullName);
+      const body = { ...minimal };
+
+      Object.defineProperty(body, 'fullName', {
+        enumerable: true,
+        get: getter,
+      });
+
+      await reject(enrollment, body);
+      expect(getter).not.toHaveBeenCalled();
+    });
+
+    it('rejects a nonenumerable full name', async () => {
+      const body = { ...minimal };
+
+      Object.defineProperty(body, 'fullName', {
+        enumerable: false,
+        value: ENROLLMENT.fullName,
+      });
+
+      await reject(enrollment, body);
+    });
+
+    it('rejects inherited enrollment properties', async () => {
+      await reject(
+        enrollment,
+        Object.assign(
+          Object.create({ fullName: ENROLLMENT.fullName }),
+          minimal,
+        ),
+      );
+    });
+
+    it('rejects symbol fields in a minimal request', async () => {
+      await reject(enrollment, {
+        ...minimal,
+        [Symbol('unexpected')]: true,
+      });
+    });
+  });
+
   it('accepts exactly the supported enrollment fields', async () => {
     const result = await enrollment.transform({
       ...ENROLLMENT,
@@ -244,7 +386,6 @@ describe('Google enrollment body validation', () => {
 
   it.each([
     'token',
-    'fullName',
     'username',
   ] as const)('rejects missing field %s', async (field) => {
     const body: Partial<typeof ENROLLMENT> = {

@@ -38,6 +38,10 @@ import {
 } from '../src/auth/account/account-lookup.service.js';
 
 import {
+  UsernameAvailabilityService,
+} from '../src/auth/account/username-availability.service.js';
+
+import {
   AccountUpdateService,
 } from '../src/auth/account/account-update.service.js';
 
@@ -63,6 +67,7 @@ let prisma: PrismaService;
 let creation: AccountCreationService;
 
 let lookup: AccountLookupService;
+let availability: UsernameAvailabilityService;
 
 let update: AccountUpdateService;
 
@@ -163,6 +168,7 @@ describe('Actual PostgreSQL account integration', () => {
 
     creation = module.get(AccountCreationService);
     lookup = module.get(AccountLookupService);
+    availability = module.get(UsernameAvailabilityService);
     update = module.get(AccountUpdateService);
     passwords = module.get(PasswordHashService);
 
@@ -606,5 +612,146 @@ describe('Actual PostgreSQL account integration', () => {
     expect(await prisma.authSession.count()).toBe(0);
     expect(await prisma.authIdentity.count()).toBe(0);
     expect(await prisma.authToken.count()).toBe(0);
+  });
+
+  describe('Actual PostgreSQL username availability', () => {
+    function uniqueUsername(): string {
+      return `Avail_${randomBytes(5).toString('hex')}`;
+    }
+
+    it('reports an unused username as available', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      await expect(
+        availability.check(username),
+      ).resolves.toEqual({ available: true });
+    });
+
+    it('reports a registered username as unavailable', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      await createAccount(registration(username));
+
+      await expect(
+        availability.check(username),
+      ).resolves.toEqual({ available: false });
+    });
+
+    it('checks occupied usernames case-insensitively', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      await createAccount(registration(username));
+
+      for (const candidate of [
+        username,
+        username.toLowerCase(),
+        username.toUpperCase(),
+      ]) {
+        await expect(
+          availability.check(candidate),
+        ).resolves.toEqual({ available: false });
+      }
+    });
+
+    it('reflects account creation without cached availability', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      await expect(
+        availability.check(username),
+      ).resolves.toEqual({ available: true });
+
+      await createAccount(registration(username));
+
+      await expect(
+        availability.check(username),
+      ).resolves.toEqual({ available: false });
+    });
+
+    it('does not reserve an available username', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      for (let index = 0; index < 3; index++) {
+        await expect(
+          availability.check(username),
+        ).resolves.toEqual({ available: true });
+      }
+
+      const account = await createAccount(
+        registration(username),
+      );
+
+      expect(account.username).toBe(username);
+    });
+
+    it('returns consistent results for concurrent lookups', async () => {
+      requireVerifiedDatabase();
+
+      const occupied = uniqueUsername();
+      const unused = uniqueUsername();
+
+      await createAccount(registration(occupied));
+
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, index) =>
+          availability.check(
+            index % 2 === 0 ? occupied : unused,
+          ),
+        ),
+      );
+
+      expect(results).toEqual(
+        Array.from({ length: 12 }, (_, index) => ({
+          available: index % 2 !== 0,
+        })),
+      );
+    });
+
+    it('does not modify account or authentication records', async () => {
+      requireVerifiedDatabase();
+
+      const username = uniqueUsername();
+
+      const account = await createAccount(
+        registration(username),
+      );
+
+      const before = await prisma.user.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+
+      const countsBefore = await Promise.all([
+        prisma.user.count(),
+        prisma.authSession.count(),
+        prisma.authIdentity.count(),
+        prisma.authToken.count(),
+      ]);
+
+      await availability.check(username);
+      await availability.check(uniqueUsername());
+
+      const after = await prisma.user.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+
+      const countsAfter = await Promise.all([
+        prisma.user.count(),
+        prisma.authSession.count(),
+        prisma.authIdentity.count(),
+        prisma.authToken.count(),
+      ]);
+
+      expect(after).toEqual(before);
+      expect(countsAfter).toEqual(countsBefore);
+    });
   });
 });

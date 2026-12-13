@@ -1,3 +1,9 @@
+import type { UsernameAvailabilityResponse } from './auth.models';
+
+import {
+  isValidRegistrationFullName,
+} from '../validation/registration-validation.policy';
+
 import type {
   AccessCredentialsResponse,
   ForgotPasswordResponse,
@@ -19,6 +25,48 @@ export class AuthResponseValidationError extends Error {
     super('Invalid authentication response.');
     this.name = 'AuthResponseValidationError';
   }
+}
+
+/**
+ * Recovery credentials are associated privately with validation
+ * errors. They are never exposed as exception properties.
+ *
+ * A recovered credential is exclusively for session compensation,
+ * never for establishing an authenticated session.
+ */
+const enrollmentRecoveryCredentials =
+  new WeakMap<AuthResponseValidationError, string>();
+
+function invalidEnrollmentAccount(
+  accessToken: string,
+): never {
+  const error = new AuthResponseValidationError();
+
+  enrollmentRecoveryCredentials.set(
+    error,
+    accessToken,
+  );
+
+  throw error;
+}
+
+/**
+ * Consume a validated enrollment recovery credential once.
+ * The caller must use it only for session-bound logout.
+ */
+export function takeEnrollmentRecoveryCredential(
+  error: unknown,
+): string | null {
+  if (!(error instanceof AuthResponseValidationError)) {
+    return null;
+  }
+
+  const credential =
+    enrollmentRecoveryCredentials.get(error) ?? null;
+
+  enrollmentRecoveryCredentials.delete(error);
+
+  return credential;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -65,7 +113,11 @@ function exactRecord(
       key,
     );
 
-    if (!descriptor || !('value' in descriptor)) {
+    if (
+      !descriptor ||
+      !descriptor.enumerable ||
+      !('value' in descriptor)
+    ) {
       return invalid();
     }
   }
@@ -151,7 +203,7 @@ function readAccessCredentials(
 
 
   if (
-    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$(?![\s\S])/.test(
       accessToken,
     )
   ) {
@@ -295,7 +347,11 @@ export function parseGoogleAuthenticationResponse(
     'status',
   );
 
-  if (!status || !('value' in status)) {
+  if (
+    !status ||
+    !status.enumerable ||
+    !('value' in status)
+  ) {
     return invalid();
   }
 
@@ -316,12 +372,26 @@ export function parseGoogleAuthenticationResponse(
       'status',
       'token',
       'expiresAt',
+      'fullName',
     ]);
+
+    const fullName = record['fullName'];
+
+    if (
+      fullName !== null &&
+      (
+        !isValidRegistrationFullName(fullName) ||
+        fullName.trim() !== fullName
+      )
+    ) {
+      return invalid();
+    }
 
     return {
       status: 'REGISTRATION_REQUIRED',
       token: googleSecret(record['token']),
       expiresAt: isoTimestamp(record['expiresAt']),
+      fullName,
     };
   }
 
@@ -343,12 +413,26 @@ export function parseGoogleEnrollmentResponse(
 
   const credentials = readAccessCredentials(record);
 
-  const account = parseOwnAccountResponse(
-    record['account'],
-  );
+  let account: OwnAccountResponse;
+
+  try {
+    account = parseOwnAccountResponse(
+      record['account'],
+    );
+  } catch (error) {
+    if (error instanceof AuthResponseValidationError) {
+      return invalidEnrollmentAccount(
+        credentials.accessToken,
+      );
+    }
+
+    throw error;
+  }
 
   if (account.id !== credentials.userId) {
-    return invalid();
+    return invalidEnrollmentAccount(
+      credentials.accessToken,
+    );
   }
 
   return {
@@ -367,4 +451,58 @@ export function parseLogoutResponse(
   if (value !== null) {
     return invalid();
   }
+}
+
+/**
+ * Accept only an exact public availability response.
+ */
+export function parseUsernameAvailabilityResponse(
+  value: unknown,
+): UsernameAvailabilityResponse {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Array.isArray(value)
+  ) {
+    throw new AuthResponseValidationError();
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+
+  if (
+    prototype !== Object.prototype &&
+    prototype !== null
+  ) {
+    throw new AuthResponseValidationError();
+  }
+
+  const keys = Reflect.ownKeys(value);
+
+  if (
+    keys.length !== 1 ||
+    keys[0] !== 'available'
+  ) {
+    throw new AuthResponseValidationError();
+  }
+
+  const descriptor = Object.getOwnPropertyDescriptor(
+    value,
+    'available',
+  );
+
+  if (
+    !descriptor ||
+    !descriptor.enumerable ||
+    !Object.prototype.hasOwnProperty.call(
+      descriptor,
+      'value',
+    ) ||
+    typeof descriptor.value !== 'boolean'
+  ) {
+    throw new AuthResponseValidationError();
+  }
+
+  return Object.freeze({
+    available: descriptor.value,
+  });
 }

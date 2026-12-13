@@ -31,6 +31,7 @@ const IDENTITY: VerifiedGoogleIdentity = Object.freeze({
   subject: 'google-test-subject',
   email: 'google-test@gmail.com',
   emailOwnership: 'GOOGLE_AUTHORITATIVE',
+  fullName: null,
 });
 
 const SESSION = Object.freeze({
@@ -48,6 +49,7 @@ const ACCESS = Object.freeze({
 });
 
 const ENROLLMENT = Object.freeze({
+  fullName: null,
   token: Buffer.alloc(32, 4).toString('base64url'),
   browserBinding: Buffer.alloc(32, 5).toString('base64url'),
   expiresAt: '2026-12-11T00:05:00.000Z',
@@ -447,6 +449,7 @@ describe('GoogleAuthenticationWorkflowService', () => {
       ...IDENTITY,
       email: 'user@example.com',
       emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+      fullName: null,
     };
 
     f.credentials.verify.mockResolvedValueOnce(

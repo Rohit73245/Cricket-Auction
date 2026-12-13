@@ -179,6 +179,7 @@ describe('Google credential policy', () => {
         subject: '123456789012345678901',
         email: 'player@example.com',
         emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: 'Synthetic Player',
       });
 
       expect(Object.isFrozen(result)).toBe(true);
@@ -259,6 +260,7 @@ describe('Google credential policy', () => {
         expect(Object.keys(result!).sort()).toEqual([
           'email',
           'emailOwnership',
+          'fullName',
           'subject',
         ]);
       });
@@ -441,6 +443,171 @@ describe('Google credential policy', () => {
       nonceLength: 43,
       clockSkewSeconds: 60,
       maxTokenLifetimeSeconds: 3600,
+    });
+  });
+});
+
+
+describe('Verified Google full-name extraction', () => {
+  const validNames: Array<[string, string]> = [
+    ['Synthetic Player', 'Synthetic Player'],
+    ['  Synthetic Player  ', 'Synthetic Player'],
+    ['रोहित भोसले', 'रोहित भोसले'],
+    ['José García', 'José García'],
+    ['山田 太郎', '山田 太郎'],
+    ["Anne-Marie O'Connor", "Anne-Marie O'Connor"],
+    ['A  B', 'A  B'],
+    ['AB', 'AB'],
+    ['A'.repeat(100), 'A'.repeat(100)],
+    ['𐐀'.repeat(100), '𐐀'.repeat(100)],
+    ['\u00a0Synthetic Player\u00a0', 'Synthetic Player'],
+  ];
+
+  it.each(validNames)(
+    'preserves or normalizes valid name %#',
+    (input, expected) => {
+      const result = validate(claims({ name: input }));
+
+      expect(result).toEqual({
+        subject: '123456789012345678901',
+        email: 'player@example.com',
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: expected,
+      });
+
+      expect(Object.isFrozen(result)).toBe(true);
+    },
+  );
+
+  const invalidNames: unknown[] = [
+    undefined,
+    null,
+    true,
+    false,
+    123,
+    {},
+    [],
+    ['Synthetic Player'],
+    '',
+    '   ',
+    '\u00a0',
+    'A',
+    ' A ',
+    'A'.repeat(101),
+    '𐐀'.repeat(101),
+    'Synthetic\0Player',
+    'Synthetic\nPlayer',
+    'Synthetic\rPlayer',
+    'Synthetic\tPlayer',
+    '\tSynthetic Player',
+    'Synthetic Player\n',
+    'Synthetic\u007fPlayer',
+    'Synthetic\u0085Player',
+    'Synthetic\uD800Player',
+    'Synthetic\uDC00Player',
+  ];
+
+  it.each(invalidNames.map((name) => ({ name })))(
+    'uses nullable fallback for invalid name %#',
+    ({ name }) => {
+      const result = validate(claims({ name }));
+
+      expect(result).toEqual({
+        subject: '123456789012345678901',
+        email: 'player@example.com',
+        emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
+        fullName: null,
+      });
+
+      expect(Object.isFrozen(result)).toBe(true);
+    },
+  );
+
+  it('uses null when the name claim is absent', () => {
+    const payload = claims();
+
+    expect(
+      Object.prototype.hasOwnProperty.call(payload, 'name'),
+    ).toBe(false);
+
+    expect(validate(payload)?.fullName).toBeNull();
+  });
+
+  it('does not trust an injected fullName property', () => {
+    const result = validate(claims({
+      fullName: 'Injected Name',
+    }));
+
+    expect(result).not.toBeNull();
+    expect(result?.fullName).toBeNull();
+  });
+
+  it('uses the verified name rather than injected fullName', () => {
+    const result = validate(claims({
+      name: 'Verified Name',
+      fullName: 'Injected Name',
+    }));
+
+    expect(result?.fullName).toBe('Verified Name');
+  });
+
+  it('does not construct a name from other claims', () => {
+    const result = validate(claims({
+      given_name: 'Synthetic',
+      family_name: 'Player',
+      nickname: 'Player',
+    }));
+
+    expect(result).not.toBeNull();
+    expect(result?.fullName).toBeNull();
+  });
+
+  const invalidIdentityClaims: Array<Record<string, unknown>> = [
+    { iss: 'https://example.com' },
+    { aud: 'wrong-audience' },
+    { azp: 'wrong-presenter' },
+    { sub: '' },
+    { email_verified: false },
+    { email: 'invalid-email' },
+    { nonce: OTHER_NONCE },
+    { exp: NOW },
+    { iat: NOW + 61 },
+  ];
+
+  it.each(invalidIdentityClaims.map((overrides) => ({ overrides })))(
+    'rejects invalid identity despite valid name %#',
+    ({ overrides }) => {
+      expect(validate(claims({
+        name: 'Valid Name',
+        ...overrides,
+      }))).toBeNull();
+    },
+  );
+
+  it('does not mutate the original name claim', () => {
+    const payload = claims({
+      name: '  Synthetic Player  ',
+    });
+
+    const original = { ...payload };
+
+    expect(validate(payload)?.fullName)
+      .toBe('Synthetic Player');
+
+    expect(payload).toEqual(original);
+  });
+
+  it('does not change authoritative email classification', () => {
+    const result = validate(claims({
+      email: 'Player@GMAIL.COM',
+      name: 'Synthetic Player',
+    }));
+
+    expect(result).toEqual({
+      subject: '123456789012345678901',
+      email: 'player@gmail.com',
+      emailOwnership: 'GOOGLE_AUTHORITATIVE',
+      fullName: 'Synthetic Player',
     });
   });
 });

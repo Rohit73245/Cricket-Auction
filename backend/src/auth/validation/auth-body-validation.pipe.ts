@@ -10,6 +10,10 @@ import { RegisterDto } from '../dto/register.dto.js';
 import { LoginDto } from '../dto/login.dto.js';
 
 import {
+  UsernameAvailabilityDto,
+} from '../dto/username-availability.dto.js';
+
+import {
   VerifyEmailDto,
   ResendVerificationDto,
 } from '../dto/email-verification.dto.js';
@@ -41,7 +45,8 @@ export type AuthBodyKind =
   | 'FORGOT_PASSWORD'
   | 'RESET_PASSWORD'
   | 'GOOGLE_AUTHENTICATION'
-  | 'GOOGLE_ENROLLMENT';
+  | 'GOOGLE_ENROLLMENT'
+  | 'USERNAME_AVAILABILITY';
 
 type AuthRequestDto =
   | RegisterDto
@@ -51,7 +56,11 @@ type AuthRequestDto =
   | ForgotPasswordDto
   | ResetPasswordDto
   | GoogleAuthenticationDto
-  | GoogleEnrollmentDto;
+  | GoogleEnrollmentDto
+  | UsernameAvailabilityDto;
+
+const USERNAME_AVAILABILITY_FIELDS =
+  Object.freeze(['username']);
 
 const GOOGLE_AUTHENTICATION_FIELDS = Object.freeze([
   'credential',
@@ -61,6 +70,11 @@ const GOOGLE_AUTHENTICATION_FIELDS = Object.freeze([
 const GOOGLE_ENROLLMENT_FIELDS = Object.freeze([
   'token',
   'fullName',
+  'username',
+]);
+
+const GOOGLE_ENROLLMENT_REQUIRED_FIELDS = Object.freeze([
+  'token',
   'username',
 ]);
 
@@ -112,7 +126,8 @@ export class AuthBodyValidationPipe
       kind !== 'FORGOT_PASSWORD' &&
       kind !== 'RESET_PASSWORD' &&
       kind !== 'GOOGLE_AUTHENTICATION' &&
-      kind !== 'GOOGLE_ENROLLMENT'
+      kind !== 'GOOGLE_ENROLLMENT' &&
+      kind !== 'USERNAME_AVAILABILITY'
     ) {
       throw new Error(
         'Unsupported authentication body type.',
@@ -123,7 +138,7 @@ export class AuthBodyValidationPipe
   async transform(
     input: unknown,
   ): Promise<AuthRequestDto> {
-    const fields = {
+    let fields = {
       REGISTER: REGISTER_FIELDS,
       LOGIN: LOGIN_FIELDS,
       VERIFY_EMAIL: VERIFY_EMAIL_FIELDS,
@@ -132,6 +147,7 @@ export class AuthBodyValidationPipe
       RESET_PASSWORD: RESET_PASSWORD_FIELDS,
       GOOGLE_AUTHENTICATION: GOOGLE_AUTHENTICATION_FIELDS,
       GOOGLE_ENROLLMENT: GOOGLE_ENROLLMENT_FIELDS,
+      USERNAME_AVAILABILITY: USERNAME_AVAILABILITY_FIELDS,
     }[this.kind];
 
     if (
@@ -152,6 +168,13 @@ export class AuthBodyValidationPipe
     }
 
     const keys = Reflect.ownKeys(input);
+
+    if (
+      this.kind === 'GOOGLE_ENROLLMENT' &&
+      !Object.hasOwn(input, 'fullName')
+    ) {
+      fields = GOOGLE_ENROLLMENT_REQUIRED_FIELDS;
+    }
 
     if (
       keys.length !== fields.length ||
@@ -193,8 +216,21 @@ export class AuthBodyValidationPipe
       this.kind === 'GOOGLE_ENROLLMENT' &&
       (
         !isValidGoogleNonce(safeBody.token) ||
-        normalizeFullName(safeBody.fullName) === null ||
+        (
+          Object.hasOwn(safeBody, 'fullName') &&
+          normalizeFullName(safeBody.fullName) === null
+        ) ||
         !isValidUsername(safeBody.username)
+      )
+    ) {
+      throw invalidRequest();
+    }
+
+    if (
+      this.kind === 'USERNAME_AVAILABILITY' &&
+      (
+        !isValidUsername(safeBody.username) ||
+        /[^A-Za-z0-9_.-]/u.test(safeBody.username)
       )
     ) {
       throw invalidRequest();
@@ -254,6 +290,14 @@ export class AuthBodyValidationPipe
       case 'GOOGLE_ENROLLMENT':
         dto = plainToInstance(
           GoogleEnrollmentDto,
+          safeBody,
+          options,
+        );
+        break;
+
+      case 'USERNAME_AVAILABILITY':
+        dto = plainToInstance(
+          UsernameAvailabilityDto,
           safeBody,
           options,
         );

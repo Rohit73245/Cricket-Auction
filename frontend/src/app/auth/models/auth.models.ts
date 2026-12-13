@@ -111,6 +111,7 @@ export interface GoogleRegistrationRequiredResponse {
   readonly status: 'REGISTRATION_REQUIRED';
   readonly token: string;
   readonly expiresAt: string;
+  readonly fullName: string | null;
 }
 
 export type GoogleAuthenticationResponse =
@@ -119,11 +120,23 @@ export type GoogleAuthenticationResponse =
 
 export interface GoogleEnrollmentRequest {
   readonly token: string;
-  readonly fullName: string;
+  readonly fullName?: string;
   readonly username: string;
 }
 
 export interface GoogleEnrollmentResponse
   extends GoogleAuthenticatedResponse {
   readonly account: OwnAccountResponse;
+}
+
+/**
+ * Public username availability contracts.
+ * Availability is advisory and does not reserve a username.
+ */
+export interface UsernameAvailabilityRequest {
+  readonly username: string;
+}
+
+export interface UsernameAvailabilityResponse {
+  readonly available: boolean;
 }

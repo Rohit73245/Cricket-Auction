@@ -55,6 +55,7 @@ const registrationRequired = {
   status: 'REGISTRATION_REQUIRED',
   token: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA',
   expiresAt: TIMESTAMP,
+  fullName: 'Fixture User',
 } as const;
 
 const enrollment = {
@@ -712,5 +713,287 @@ describe('authentication response validation', () => {
         );
       }
     });
+  });
+});
+
+
+describe('Google verified full-name response contract', () => {
+  it.each([
+    null,
+    'AB',
+    'Fixture User',
+    'रोहित भोसले',
+    'José García',
+    '山田 太郎',
+    "Anne-Marie O'Connor",
+    'A'.repeat(100),
+    '😀'.repeat(100),
+  ])('accepts canonical full name %#', (fullName) => {
+    const value = {
+      ...registrationRequired,
+      fullName,
+    };
+
+    expect(
+      parseGoogleAuthenticationResponse(value),
+    ).toEqual(value);
+  });
+
+  it.each([
+    undefined,
+    '',
+    ' ',
+    'A',
+    '😀',
+    ' Fixture User',
+    'Fixture User ',
+    '\tFixture User',
+    'Fixture\nUser',
+    'Fixture\rUser',
+    'Fixture\u0000User',
+    'Fixture\u007fUser',
+    '\uD800Name',
+    'Name\uDC00',
+    'A'.repeat(101),
+    '😀'.repeat(101),
+    123,
+    true,
+    false,
+    {},
+    [],
+    ['Fixture User'],
+    new String('Fixture User'),
+  ].map((value) => [value]))(
+    'rejects malformed or noncanonical full name %#',
+    (fullName) => {
+      expectInvalid(
+        parseGoogleAuthenticationResponse,
+        {
+          ...registrationRequired,
+          fullName,
+        },
+      );
+    },
+  );
+
+  it('rejects an omitted full-name field', () => {
+    const value: Record<string, unknown> = {
+      ...registrationRequired,
+    };
+
+    delete value['fullName'];
+
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      value,
+    );
+  });
+
+  it('rejects a full-name accessor without invoking it', () => {
+    let invoked = false;
+
+    const value = { ...registrationRequired };
+
+    Object.defineProperty(value, 'fullName', {
+      get() {
+        invoked = true;
+        return 'Fixture User';
+      },
+    });
+
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      value,
+    );
+
+    expect(invoked).toBe(false);
+  });
+
+  it('rejects inherited full-name data', () => {
+    const value: Record<string, unknown> = {
+      ...registrationRequired,
+    };
+
+    delete value['fullName'];
+
+    Object.setPrototypeOf(value, {
+      fullName: 'Fixture User',
+    });
+
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      value,
+    );
+  });
+
+  it('rejects a non-enumerable full-name field', () => {
+    const value = { ...registrationRequired };
+
+    Object.defineProperty(value, 'fullName', {
+      enumerable: false,
+    });
+
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      value,
+    );
+  });
+
+  it('accepts a null-prototype response record', () => {
+    const value = Object.assign(
+      Object.create(null),
+      registrationRequired,
+    );
+
+    expect(
+      parseGoogleAuthenticationResponse(value),
+    ).toEqual(registrationRequired);
+  });
+
+  it.each([
+    'email',
+    'subject',
+    'browserBinding',
+    'refreshToken',
+    'passwordHash',
+    'accessToken',
+    'givenName',
+    'role',
+  ])('rejects additional field %s', (key) => {
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      {
+        ...registrationRequired,
+        [key]: 'synthetic-private-value',
+      },
+    );
+  });
+
+  it('rejects name data in the authenticated variant', () => {
+    expectInvalid(
+      parseGoogleAuthenticationResponse,
+      {
+        ...authenticated,
+        fullName: 'Fixture User',
+      },
+    );
+  });
+
+  it('does not expose rejected name or token data', () => {
+    const marker = 'synthetic-private-name-marker';
+
+    let caught: unknown;
+
+    try {
+      parseGoogleAuthenticationResponse({
+        ...registrationRequired,
+        fullName: marker + '\u0000',
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(
+      AuthResponseValidationError,
+    );
+
+    expect(String(caught)).not.toContain(marker);
+
+    expect(String(caught)).not.toContain(
+      registrationRequired.token,
+    );
+
+    expect(JSON.stringify(caught)).not.toContain(marker);
+
+    expect(JSON.stringify(caught)).not.toContain(
+      registrationRequired.token,
+    );
+  });
+});
+
+
+describe('Enumerable authentication response properties', () => {
+  it.each(Object.keys(credentials))(
+    'rejects a hidden required credential property %s',
+    (key) => {
+      const value = { ...credentials };
+
+      Object.defineProperty(value, key, {
+        enumerable: false,
+      });
+
+      expectInvalid(
+        parseAccessCredentialsResponse,
+        value,
+      );
+    },
+  );
+
+  it.each(Object.keys(registrationRequired))(
+    'rejects a hidden Google registration property %s',
+    (key) => {
+      const value = { ...registrationRequired };
+
+      Object.defineProperty(value, key, {
+        enumerable: false,
+      });
+
+      expectInvalid(
+        parseGoogleAuthenticationResponse,
+        value,
+      );
+    },
+  );
+
+  it.each(Object.keys(authenticated))(
+    'rejects a hidden Google authenticated property %s',
+    (key) => {
+      const value = { ...authenticated };
+
+      Object.defineProperty(value, key, {
+        enumerable: false,
+      });
+
+      expectInvalid(
+        parseGoogleAuthenticationResponse,
+        value,
+      );
+    },
+  );
+
+  it('accepts frozen enumerable credentials', () => {
+    const value = Object.freeze({ ...credentials });
+
+    expect(
+      parseAccessCredentialsResponse(value),
+    ).toEqual(credentials);
+  });
+
+  it('accepts a frozen Google registration response', () => {
+    const value = Object.freeze({
+      ...registrationRequired,
+    });
+
+    expect(
+      parseGoogleAuthenticationResponse(value),
+    ).toEqual(registrationRequired);
+  });
+
+  it('accepts a frozen Google authenticated response', () => {
+    const value = Object.freeze({ ...authenticated });
+
+    expect(
+      parseGoogleAuthenticationResponse(value),
+    ).toEqual(authenticated);
+  });
+
+  it('accepts a normal JSON registration response', () => {
+    const value = JSON.parse(
+      JSON.stringify(registrationRequired),
+    );
+
+    expect(
+      parseGoogleAuthenticationResponse(value),
+    ).toEqual(registrationRequired);
   });
 });

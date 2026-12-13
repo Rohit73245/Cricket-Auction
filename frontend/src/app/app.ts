@@ -1,14 +1,48 @@
-import { Component, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  NavigationEnd,
+  Router,
+  RouterOutlet,
+} from '@angular/router';
 import { AppHeader } from './components/app-header/app-header';
 import { ThemeService } from './services/theme';
+import { AuthHeader } from './components/auth-header/auth-header';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, AppHeader],
+  imports: [RouterOutlet, AppHeader, AuthHeader],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
   readonly themeService = inject(ThemeService);
+
+  private readonly router = inject(Router);
+
+  readonly minimalHeader = signal(
+    this.isRegistrationRoute(this.router.url),
+  );
+
+  constructor() {
+    this.router.events
+      .pipe(takeUntilDestroyed())
+      .subscribe(event => {
+        if (event instanceof NavigationEnd) {
+          this.minimalHeader.set(
+            this.isRegistrationRoute(event.urlAfterRedirects),
+          );
+        }
+      });
+  }
+
+  private isRegistrationRoute(url: string): boolean {
+    const tree = this.router.parseUrl(url);
+
+    const segments =
+      tree.root.children['primary']?.segments ?? [];
+
+    return segments.length === 1 &&
+      segments[0].path === 'register';
+  }
 }

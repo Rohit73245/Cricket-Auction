@@ -116,6 +116,7 @@ const GOOGLE_REGISTRATION_REQUIRED = {
   status: 'REGISTRATION_REQUIRED' as const,
   token: 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA',
   expiresAt: TIMESTAMP,
+  fullName: ACCOUNT.fullName,
 };
 
 const GOOGLE_ENROLLED = {
@@ -975,5 +976,215 @@ describe('AuthApiService destination configuration', () => {
     http.expectNone(() => true);
 
     http.verify();
+  });
+});
+
+
+describe('Google optional full-name HTTP contract', () => {
+  let service: AuthApiService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: AUTH_API_BASE_URL,
+          useValue: BASE,
+        },
+      ],
+    });
+
+    service = TestBed.inject(AuthApiService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    TestBed.resetTestingModule();
+  });
+
+  it('omits the full-name property when not supplied', async () => {
+    const input = {
+      token: GOOGLE_ENROLLMENT_REQUEST.token,
+      username: GOOGLE_ENROLLMENT_REQUEST.username,
+    };
+
+    const result = firstValueFrom(
+      service.googleEnrollment(input),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/enrollment`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(input);
+
+    expect(
+      Object.hasOwn(request.request.body, 'fullName'),
+    ).toBe(false);
+
+    expect(request.request.withCredentials).toBe(true);
+
+    expect(
+      request.request.headers.has('Authorization'),
+    ).toBe(false);
+
+    request.flush(GOOGLE_ENROLLED);
+
+    await expect(result).resolves.toEqual(
+      GOOGLE_ENROLLED,
+    );
+  });
+
+  it('preserves the supplied fallback name', async () => {
+    const input = {
+      ...GOOGLE_ENROLLMENT_REQUEST,
+      fullName: 'रोहित भोसले',
+    };
+
+    const result = firstValueFrom(
+      service.googleEnrollment(input),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/enrollment`,
+    );
+
+    expect(request.request.body).toEqual(input);
+
+    expect(
+      Object.hasOwn(request.request.body, 'fullName'),
+    ).toBe(true);
+
+    request.flush(GOOGLE_ENROLLED);
+
+    await expect(result).resolves.toEqual(
+      GOOGLE_ENROLLED,
+    );
+  });
+
+  it('isolates extra fields when the name is omitted', async () => {
+    const input = {
+      token: GOOGLE_ENROLLMENT_REQUEST.token,
+      username: GOOGLE_ENROLLMENT_REQUEST.username,
+      email: ACCOUNT.email,
+      role: 'synthetic-admin',
+      browserBinding: 'synthetic-private-value',
+      emailVerified: true,
+    };
+
+    const result = firstValueFrom(
+      service.googleEnrollment(input),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/enrollment`,
+    );
+
+    expect(request.request.body).toEqual({
+      token: input.token,
+      username: input.username,
+    });
+
+    request.flush(GOOGLE_ENROLLED);
+
+    await result;
+  });
+
+  it.each([
+    ACCOUNT.fullName,
+    null,
+  ])('accepts registration response name %#', async (fullName) => {
+    const result = firstValueFrom(
+      service.googleLogin(GOOGLE_LOGIN_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/login`,
+    );
+
+    const response = {
+      ...GOOGLE_REGISTRATION_REQUIRED,
+      fullName,
+    };
+
+    request.flush(response);
+
+    await expect(result).resolves.toEqual(response);
+  });
+
+  it('rejects the outdated response without full name', async () => {
+    const result = firstValueFrom(
+      service.googleLogin(GOOGLE_LOGIN_REQUEST),
+    );
+
+    const assertion = expect(result).rejects.toBeInstanceOf(
+      AuthResponseValidationError,
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/login`,
+    );
+
+    request.flush({
+      status: 'REGISTRATION_REQUIRED',
+      token: GOOGLE_REGISTRATION_REQUIRED.token,
+      expiresAt: TIMESTAMP,
+    });
+
+    await assertion;
+
+    http.expectNone(`${BASE}/google/login`);
+  });
+
+  it.each([
+    '',
+    ' Fixture User ',
+    123,
+    'A'.repeat(101),
+  ])('rejects malformed response name %#', async (fullName) => {
+    const result = firstValueFrom(
+      service.googleLogin(GOOGLE_LOGIN_REQUEST),
+    );
+
+    const assertion = expect(result).rejects.toBeInstanceOf(
+      AuthResponseValidationError,
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/login`,
+    );
+
+    request.flush({
+      ...GOOGLE_REGISTRATION_REQUIRED,
+      fullName,
+    });
+
+    await assertion;
+
+    http.expectNone(`${BASE}/google/login`);
+  });
+
+  it('does not persist Google enrollment credentials', async () => {
+    const beforeLocal = JSON.stringify(localStorage);
+    const beforeSession = JSON.stringify(sessionStorage);
+
+    const result = firstValueFrom(
+      service.googleLogin(GOOGLE_LOGIN_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/google/login`,
+    );
+
+    request.flush(GOOGLE_REGISTRATION_REQUIRED);
+
+    await result;
+
+    expect(JSON.stringify(localStorage)).toBe(beforeLocal);
+    expect(JSON.stringify(sessionStorage)).toBe(beforeSession);
   });
 });
