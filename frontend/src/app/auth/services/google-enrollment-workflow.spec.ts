@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
@@ -177,7 +178,12 @@ describe('Google enrollment completion workflow', () => {
     expect(await complete()).toEqual({
       kind: 'AUTHENTICATED',
       account: ACCOUNT,
+      sessionLifecycleId: state.getSessionLifecycleId(),
     });
+
+    expect(Number.isSafeInteger(
+      state.getSessionLifecycleId(),
+    )).toBe(true);
 
     expect(state.status()).toBe('AUTHENTICATED');
     expect(workflow.getPendingEnrollment()).toBeNull();
@@ -456,6 +462,7 @@ describe('Google enrollment completion workflow', () => {
     expect(await complete()).toEqual({
       kind: 'SESSION_CLEANUP_UNCONFIRMED',
     });
+    expect(TestBed.inject(AuthRecoveryService).required()).toBe(true);
 
     expect(state.status()).toBe('ANONYMOUS');
   });
@@ -965,5 +972,88 @@ describe('Google enrollment completion workflow', () => {
     });
   });
 
+
+
+  it('retains its original lifecycle ID after session clearing', async () => {
+    await prepareEnrollment();
+
+    const result = await complete();
+
+    expect(result.kind).toBe('AUTHENTICATED');
+
+    if (result.kind !== 'AUTHENTICATED') {
+      throw new Error('Expected successful authentication');
+    }
+
+    const originalLifecycleId = result.sessionLifecycleId;
+
+    expect(Number.isSafeInteger(originalLifecycleId))
+      .toBe(true);
+
+    expect(originalLifecycleId)
+      .toBe(state.getSessionLifecycleId());
+
+    state.clearSession();
+
+    expect(state.getSessionLifecycleId()).toBeNull();
+
+    expect(result.sessionLifecycleId)
+      .toBe(originalLifecycleId);
+  });
+
+  it('retains its original lifecycle ID after same-account session replacement', async () => {
+    await prepareEnrollment();
+
+    const result = await complete();
+
+    if (result.kind !== 'AUTHENTICATED') {
+      throw new Error('Expected successful authentication');
+    }
+
+    const originalLifecycleId = result.sessionLifecycleId;
+
+    state.clearSession();
+
+    const generation = state.beginAuthentication();
+
+    expect(
+      state.establishSession(
+        generation,
+        CREDENTIALS,
+        ACCOUNT,
+        NOW,
+      ),
+    ).toBe(true);
+
+    expect(state.getSessionLifecycleId())
+      .not.toBe(originalLifecycleId);
+
+    expect(result.sessionLifecycleId)
+      .toBe(originalLifecycleId);
+
+    expect(state.account()).toEqual(result.account);
+  });
+
+  it('does not expose credentials in the authenticated result', async () => {
+    await prepareEnrollment();
+
+    const result = await complete();
+
+    if (result.kind !== 'AUTHENTICATED') {
+      throw new Error('Expected successful authentication');
+    }
+
+    expect(Object.keys(result).sort()).toEqual([
+      'account',
+      'kind',
+      'sessionLifecycleId',
+    ]);
+
+    expect(result.account).toEqual(ACCOUNT);
+
+    expect(Object.isFrozen(result)).toBe(true);
+
+    expect(Object.isFrozen(result.account)).toBe(true);
+  });
 
 });

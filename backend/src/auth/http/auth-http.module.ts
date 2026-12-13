@@ -30,6 +30,10 @@ import {
 } from './auth-logout.controller.js';
 
 import {
+  AuthSessionRecoveryController,
+} from './auth-session-recovery.controller.js';
+
+import {
   AuthenticatedSessionService,
 } from './authenticated-session.service.js';
 
@@ -82,6 +86,7 @@ import {
     AuthController,
     AuthRefreshController,
     AuthLogoutController,
+    AuthSessionRecoveryController,
     AuthAccountController,
     AuthEmailController,
     AuthPasswordRecoveryController,

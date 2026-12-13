@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import { TestBed } from '@angular/core/testing';
 
 import {
@@ -721,6 +722,7 @@ describe('GoogleButtonCoordinatorService', () => {
 
     const result = {
       kind: 'AUTHENTICATED',
+      sessionLifecycleId: 1,
       account: {
         id: '11111111-1111-4111-8111-111111111111',
         username: 'fixture.user',
@@ -1050,6 +1052,135 @@ describe('GoogleButtonCoordinatorService', () => {
       expect(workflow.cancel).not.toHaveBeenCalled();
 
       expect(onResult).toHaveBeenCalledTimes(1);
+    });
+  });
+
+
+  describe('shared authentication recovery restriction', () => {
+    it('blocks mounting before any startup or SDK work', async () => {
+      setup();
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      expect(await mount()).toBe(false);
+      expect(startup.initialize).not.toHaveBeenCalled();
+      expect(loader.load).not.toHaveBeenCalled();
+      expect(workflow.requestChallenge).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+    });
+
+    it('blocks SDK loading when recovery begins during startup', async () => {
+      setup();
+
+      const pending = deferred<{ kind: 'ANONYMOUS' }>();
+
+      startup.initialize.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      expect(coordinator.status()).toBe('PREPARING');
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      pending.resolve({ kind: 'ANONYMOUS' });
+
+      expect(await operation).toBe(false);
+      expect(loader.load).not.toHaveBeenCalled();
+      expect(workflow.requestChallenge).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+    });
+
+    it('blocks challenge preparation when recovery begins during SDK loading', async () => {
+      setup();
+
+      const pending = deferred<{
+        kind: 'READY';
+        api: GoogleIdentityApi;
+      }>();
+
+      loader.load.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      await Promise.resolve();
+
+      expect(loader.load).toHaveBeenCalledTimes(1);
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      pending.resolve({ kind: 'READY', api });
+
+      expect(await operation).toBe(false);
+      expect(workflow.requestChallenge).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+    });
+
+    it('rejects a challenge completed after recovery becomes required', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      expect(workflow.requestChallenge).toHaveBeenCalledTimes(1);
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      pending.resolve({
+        kind: 'CHALLENGE_READY',
+        nonce: NONCE,
+        expiresAt: new Date(NOW + 300_000).toISOString(),
+      });
+
+      expect(await operation).toBe(false);
+      expect(api.initialize).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+      expect(coordinator.status()).toBe('UNAVAILABLE');
+    });
+
+    it('rejects rerendering after recovery becomes required', async () => {
+      setup();
+
+      expect(await mount()).toBe(true);
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      expect(
+        coordinator.rerender(parent, 'dark', 320),
+      ).toBe(false);
+
+      expect(coordinator.status()).toBe('UNAVAILABLE');
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+    });
+
+    it('rejects an already-rendered Google credential callback during recovery', async () => {
+      setup();
+
+      expect(await mount()).toBe(true);
+
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      callback();
+
+      await Promise.resolve();
+
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+      expect(onResult).not.toHaveBeenCalled();
+      expect(coordinator.status()).toBe('UNAVAILABLE');
+
+      expect(await mount()).toBe(false);
+      expect(TestBed.inject(AuthRecoveryService).required()).toBe(true);
     });
   });
 

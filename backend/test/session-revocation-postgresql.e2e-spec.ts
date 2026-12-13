@@ -794,6 +794,113 @@ describe('Session revocation PostgreSQL integration', () => {
       .toBeNull();
   });
 
+  describe('Dedicated recovery PostgreSQL persistence', () => {
+    it('revokes only the target session and preserves sibling and unrelated sessions', async () => {
+      const { account, credentials } = await createSession();
+
+      const sibling = await createAdditionalSession(account);
+
+      const { credentials: unrelated } = await createSession();
+
+      const targetBefore = await snapshotSession(credentials);
+      const siblingBefore = await snapshotSession(sibling);
+      const unrelatedBefore = await snapshotSession(unrelated);
+
+      const sessionCount = await prisma.authSession.count();
+
+      const historyCount =
+        await prisma.authRefreshTokenHistory.count();
+
+      expect(targetBefore.session.revokedAt).toBeNull();
+
+      await expect(
+        revocation.revokeSession(
+          credentials.userId,
+          credentials.sessionId,
+        ),
+      ).resolves.toEqual({ kind: 'REVOKED' });
+
+      const targetAfter = await snapshotSession(credentials);
+
+      expect(targetAfter.session.revokedAt)
+        .toBeInstanceOf(Date);
+
+      expect(await snapshotSession(sibling))
+        .toEqual(siblingBefore);
+
+      expect(await snapshotSession(unrelated))
+        .toEqual(unrelatedBefore);
+
+      expect(await prisma.authSession.count())
+        .toBe(sessionCount);
+
+      expect(await prisma.authRefreshTokenHistory.count())
+        .toBe(historyCount);
+
+      expect(targetAfter.session.refreshTokenHash)
+        .toBe(targetBefore.session.refreshTokenHash);
+
+      expect(targetAfter.session.expiresAt)
+        .toEqual(targetBefore.session.expiresAt);
+    }, 15000);
+
+    it('preserves confirmed revocation on repeated recovery', async () => {
+      const { account, credentials } = await createSession();
+
+      const sibling = await createAdditionalSession(account);
+
+      const siblingBefore = await snapshotSession(sibling);
+
+      await expect(
+        revocation.revokeSession(
+          credentials.userId,
+          credentials.sessionId,
+        ),
+      ).resolves.toEqual({ kind: 'REVOKED' });
+
+      const confirmed = await snapshotSession(credentials);
+
+      expect(confirmed.session.revokedAt)
+        .toBeInstanceOf(Date);
+
+      await expect(
+        revocation.revokeSession(
+          credentials.userId,
+          credentials.sessionId,
+        ),
+      ).resolves.toEqual({ kind: 'ALREADY_REVOKED' });
+
+      expect(await snapshotSession(credentials))
+        .toEqual(confirmed);
+
+      expect(await snapshotSession(sibling))
+        .toEqual(siblingBefore);
+    }, 15000);
+
+    it('does not revoke another account session when identity does not match', async () => {
+      const { credentials } = await createSession();
+
+      const { credentials: unrelated } = await createSession();
+
+      const targetBefore = await snapshotSession(credentials);
+
+      const unrelatedBefore = await snapshotSession(unrelated);
+
+      await expect(
+        revocation.revokeSession(
+          credentials.userId,
+          unrelated.sessionId,
+        ),
+      ).rejects.toBeInstanceOf(HttpException);
+
+      expect(await snapshotSession(credentials))
+        .toEqual(targetBefore);
+
+      expect(await snapshotSession(unrelated))
+        .toEqual(unrelatedBefore);
+    }, 15000);
+  });
+
   describe('Restricted logout PostgreSQL persistence', () => {
     function revokeWithToken(
       credentials: CreatedSessionCredentials,

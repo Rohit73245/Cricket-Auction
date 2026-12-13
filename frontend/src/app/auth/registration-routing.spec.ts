@@ -24,6 +24,7 @@ import { App } from '../app';
 import { routes } from '../app.routes';
 
 import { Register } from '../pages/register/register';
+import { Login } from '../pages/login/login';
 
 import {
   AuthHeader,
@@ -43,6 +44,10 @@ describe('Registration routing and header integration', () => {
         provideRouter([
           {
             path: '',
+            component: TestRoute,
+          },
+          {
+            path: 'login',
             component: TestRoute,
           },
           {
@@ -68,6 +73,18 @@ describe('Registration routing and header integration', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+  });
+
+  it('defines exactly one lazy login route', async () => {
+    const matching = routes.filter(
+      route => route.path === 'login',
+    );
+
+    expect(matching).toHaveLength(1);
+
+    expect(
+      await matching[0].loadComponent!(),
+    ).toBe(Login);
   });
 
   it('defines exactly one registration route', () => {
@@ -142,6 +159,8 @@ describe('Registration routing and header integration', () => {
     '/register',
     '/register?source=test',
     '/register#form',
+    '/login',
+    '/login?returnUrl=%2Fplayer-stats',
   ])(
     'uses the minimal authentication header on %s',
     async url => {

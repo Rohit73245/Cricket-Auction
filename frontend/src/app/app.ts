@@ -43,6 +43,6 @@ export class App {
       tree.root.children['primary']?.segments ?? [];
 
     return segments.length === 1 &&
-      segments[0].path === 'register';
+      (segments[0].path === 'register' || segments[0].path === 'login');
   }
 }

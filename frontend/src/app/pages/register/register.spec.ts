@@ -1,3 +1,13 @@
+import { AuthRecoveryService } from '../../auth/services/auth-recovery.service';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+} from '@angular/router';
+
+import {
+  AuthNavigationService,
+} from '../../auth/navigation/auth-navigation.service';
+
 import type { GoogleButtonMount } from '../../auth/services/google-button-coordinator.service';
 import { AuthStateService } from '../../auth/state/auth-state.service';
 import { GoogleButtonCoordinatorService } from '../../auth/services/google-button-coordinator.service';
@@ -45,6 +55,11 @@ const VALID_REQUEST: RegisterRequest = {
 };
 
 describe('Registration component', () => {
+  let mockEnrollmentLifecycleId = 1;
+
+  let navigate: ReturnType<typeof vi.fn>;
+  let returnUrl: string | null;
+
   let fixture: ComponentFixture<Register>;
   let component: Register;
 
@@ -125,6 +140,10 @@ describe('Registration component', () => {
   }
 
   beforeEach(async () => {
+    mockEnrollmentLifecycleId = 1;
+
+    navigate = vi.fn().mockResolvedValue('NAVIGATED');
+    returnUrl = '/player-stats';
     googleStatus = signal('IDLE');
 
     mountedGoogleButton = undefined;
@@ -154,7 +173,11 @@ describe('Registration component', () => {
       completeEnrollment: vi.fn().mockImplementation(async () => {
         pendingEnrollment = null;
         pendingIdentity = null;
-        return { kind: 'AUTHENTICATED' };
+        authStatus.set('AUTHENTICATED');
+        return {
+          kind: 'AUTHENTICATED',
+          sessionLifecycleId: 1,
+        };
       }),
     };
 
@@ -192,6 +215,26 @@ describe('Registration component', () => {
 
       providers: [
         {
+          provide: AuthNavigationService,
+          useValue: {
+            navigateAfterAuthentication: navigate,
+          },
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              get queryParamMap() {
+                return convertToParamMap(
+                  returnUrl === null
+                    ? {}
+                    : { returnUrl },
+                );
+              },
+            },
+          },
+        },
+        {
           provide: GoogleButtonCoordinatorService,
           useValue: {
             status: googleStatus.asReadonly(),
@@ -208,6 +251,12 @@ describe('Registration component', () => {
           provide: AuthStateService,
           useValue: {
             status: authStatus.asReadonly(),
+            isAuthenticated: () =>
+              authStatus() === 'AUTHENTICATED',
+            getSessionLifecycleId: () =>
+              authStatus() === 'AUTHENTICATED'
+                ? mockEnrollmentLifecycleId
+                : null,
           },
         },
         {
@@ -1595,6 +1644,7 @@ describe('Registration component', () => {
   describe('Google existing account result', () => {
     const authenticated = {
       kind: 'AUTHENTICATED' as const,
+      sessionLifecycleId: 1,
       account: {
         id: '11111111-1111-4111-8111-111111111111',
         fullName: 'Fixture Google User',
@@ -1609,6 +1659,8 @@ describe('Registration component', () => {
     it('accepts successful existing account authentication', () => {
       googleStatus.set('COMPLETED');
 
+      authStatus.set('AUTHENTICATED');
+
       component.handleGoogleResult(authenticated);
 
       expect(component.googleResultKind()).toBe(
@@ -1622,6 +1674,8 @@ describe('Registration component', () => {
       fill();
 
       googleStatus.set('COMPLETED');
+
+      authStatus.set('AUTHENTICATED');
 
       component.handleGoogleResult(authenticated);
 
@@ -1642,6 +1696,8 @@ describe('Registration component', () => {
 
       googleStatus.set('COMPLETED');
 
+      authStatus.set('AUTHENTICATED');
+
       component.handleGoogleResult(authenticated);
 
       expect(component.passwordVisible()).toBe(false);
@@ -1651,6 +1707,8 @@ describe('Registration component', () => {
     it('does not classify existing account authentication as registration', () => {
       googleStatus.set('COMPLETED');
 
+      authStatus.set('AUTHENTICATED');
+
       component.handleGoogleResult(authenticated);
 
       expect(component.registered()).toBe(false);
@@ -1659,6 +1717,8 @@ describe('Registration component', () => {
 
     it('preserves authentication completion after coordinator reset', async () => {
       googleStatus.set('COMPLETED');
+
+      authStatus.set('AUTHENTICATED');
 
       component.handleGoogleResult(authenticated);
 
@@ -1677,6 +1737,8 @@ describe('Registration component', () => {
 
     it('ignores duplicate authenticated results', () => {
       googleStatus.set('COMPLETED');
+
+      authStatus.set('AUTHENTICATED');
 
       component.handleGoogleResult(authenticated);
 
@@ -1716,6 +1778,8 @@ describe('Registration component', () => {
 
     it('does not replace accepted authentication with enrollment', () => {
       googleStatus.set('COMPLETED');
+
+      authStatus.set('AUTHENTICATED');
 
       component.handleGoogleResult(authenticated);
 
@@ -1813,6 +1877,89 @@ describe('Registration component', () => {
       expect(fixture.nativeElement.querySelector(
         '#google-username',
       )).not.toBeNull();
+    });
+
+    it('rejects enrollment completion for an anonymous session', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('ANONYMOUS');
+
+      component.handleEnrollmentAuthenticated(1);
+
+      expect(component.googleResultKind())
+        .toBe('REGISTRATION_REQUIRED');
+    });
+
+    it('rejects enrollment completion for a replacement session', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('AUTHENTICATED');
+      mockEnrollmentLifecycleId = 2;
+
+      component.handleEnrollmentAuthenticated(1);
+
+      expect(component.googleResultKind())
+        .toBe('REGISTRATION_REQUIRED');
+
+      expect(mockEnrollmentLifecycleId).toBe(2);
+      expect(authStatus()).toBe('AUTHENTICATED');
+    });
+
+    it('rejects a NaN enrollment lifecycle ID', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('AUTHENTICATED');
+
+      component.handleEnrollmentAuthenticated(NaN);
+
+      expect(component.googleResultKind())
+        .toBe('REGISTRATION_REQUIRED');
+    });
+
+    it('rejects a infinite enrollment lifecycle ID', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('AUTHENTICATED');
+
+      component.handleEnrollmentAuthenticated(Infinity);
+
+      expect(component.googleResultKind())
+        .toBe('REGISTRATION_REQUIRED');
+    });
+
+    it('rejects a fractional enrollment lifecycle ID', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('AUTHENTICATED');
+
+      component.handleEnrollmentAuthenticated(1.5);
+
+      expect(component.googleResultKind())
+        .toBe('REGISTRATION_REQUIRED');
+    });
+
+    it('accepts the matching authenticated enrollment lifecycle', async () => {
+      const completion = handoff();
+
+      completion.updateUsername('cricket_fan');
+
+      authStatus.set('AUTHENTICATED');
+      mockEnrollmentLifecycleId = 2;
+
+      component.handleEnrollmentAuthenticated(2);
+
+      expect(component.googleResultKind())
+        .toBe('AUTHENTICATED');
     });
 
     it('propagates successful enrollment to the parent', async () => {
@@ -1952,7 +2099,7 @@ describe('Registration component', () => {
 
       await completion.submit();
 
-      component.handleEnrollmentAuthenticated();
+      component.handleEnrollmentAuthenticated(1);
       component.restartGoogleEnrollment();
 
       fixture.detectChanges();
@@ -1968,8 +2115,12 @@ describe('Registration component', () => {
     it('bypasses Layout 02B for an existing Google account', () => {
       googleStatus.set('COMPLETED');
 
+      authStatus.set('AUTHENTICATED');
+      mockEnrollmentLifecycleId = 1;
+
       component.handleGoogleResult({
         kind: 'AUTHENTICATED',
+        sessionLifecycleId: 1,
         account: {
           id: '11111111-1111-4111-8111-111111111111',
           fullName: 'Fixture Google User',
@@ -2281,6 +2432,7 @@ describe('Registration component', () => {
 
       const result = {
         kind: 'AUTHENTICATED',
+          sessionLifecycleId: 1,
       } as Parameters<GoogleButtonMount['onResult']>[0];
 
       mount.onResult(result);
@@ -2352,6 +2504,7 @@ describe('Registration component', () => {
 
       mount.onResult({
         kind: 'AUTHENTICATED',
+          sessionLifecycleId: 1,
       } as Parameters<GoogleButtonMount['onResult']>[0]);
 
       fixture.detectChanges();
@@ -2378,6 +2531,7 @@ describe('Registration component', () => {
 
       const result = {
         kind: 'AUTHENTICATED',
+          sessionLifecycleId: 1,
       } as Parameters<GoogleButtonMount['onResult']>[0];
 
       mount.onResult(result);
@@ -2404,6 +2558,7 @@ describe('Registration component', () => {
 
       const result = {
         kind: 'AUTHENTICATED',
+          sessionLifecycleId: 1,
       } as Parameters<GoogleButtonMount['onResult']>[0];
 
       mount.onResult(result);
@@ -2493,5 +2648,345 @@ describe('Registration component', () => {
     });
   });
 
+
+
+  describe('Authenticated registration navigation', () => {
+    const authenticated = {
+      kind: 'AUTHENTICATED' as const,
+      sessionLifecycleId: 1,
+      account: {
+        id: '11111111-1111-4111-8111-111111111111',
+        fullName: 'Navigation Fixture',
+        username: 'navigation_fixture',
+        email: 'navigation@example.invalid',
+        emailVerified: true,
+        createdAt: '2026-12-11T12:00:00.000Z',
+        updatedAt: '2026-12-11T12:00:00.000Z',
+      },
+    };
+
+    function completeGoogleAuthentication(): void {
+      authStatus.set('AUTHENTICATED');
+      googleStatus.set('COMPLETED');
+      component.handleGoogleResult(authenticated);
+    }
+
+    function recreate(destination: string | null): void {
+      fixture.destroy();
+      returnUrl = destination;
+      fixture = TestBed.createComponent(Register);
+      component = fixture.componentInstance;
+      fixture.detectChanges();
+    }
+
+    it('navigates an existing Google account to the intended destination', async () => {
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(
+        '/player-stats', 1,
+      );
+
+      expect(component.navigationRetryAvailable()).toBe(false);
+      expect(component.navigating()).toBe(false);
+    });
+
+    it.each([
+      null,
+      '',
+      'https://example.invalid',
+      '//example.invalid',
+      '/login',
+      '/register',
+      '/player-stats?unexpected=true',
+    ])('uses home for an absent or unsafe destination: %s', async destination => {
+      recreate(destination);
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/', 1);
+    });
+
+    it('rejects a successful callback while anonymous', () => {
+      googleStatus.set('COMPLETED');
+      component.handleGoogleResult(authenticated);
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(component.googleResultKind()).toBeNull();
+    });
+
+    it('rejects a successful callback for a replacement session', () => {
+      mockEnrollmentLifecycleId = 2;
+      completeGoogleAuthentication();
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(component.googleResultKind()).toBeNull();
+    });
+
+    it.each([NaN, Infinity, 1.5, -1])(
+      'rejects an invalid or mismatched lifecycle: %s',
+      lifecycleId => {
+        authStatus.set('AUTHENTICATED');
+        googleStatus.set('COMPLETED');
+
+        component.handleGoogleResult({
+          ...authenticated,
+          sessionLifecycleId: lifecycleId,
+        });
+
+        expect(navigate).not.toHaveBeenCalled();
+        expect(component.googleResultKind()).toBeNull();
+      },
+    );
+
+    it('does not navigate twice for duplicate callbacks', async () => {
+      completeGoogleAuthentication();
+      component.handleGoogleResult(authenticated);
+
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('allows retry after failed navigation using the original lifecycle', async () => {
+      navigate.mockResolvedValueOnce('FAILED');
+
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      expect(component.navigationRetryAvailable()).toBe(true);
+      expect(component.message()).toContain('navigation failed');
+
+      await component.continueAuthenticatedSession();
+
+      expect(navigate.mock.calls).toEqual([
+        ['/player-stats', 1],
+        ['/player-stats', 1],
+      ]);
+
+      expect(component.navigationRetryAvailable()).toBe(false);
+      expect(component.message()).toBe('');
+    });
+
+    it.each(['NOT_READY', 'IN_PROGRESS'])(
+      'allows retry after navigation result %s',
+      async result => {
+        navigate.mockResolvedValueOnce(result);
+
+        completeGoogleAuthentication();
+        await Promise.resolve();
+
+        expect(component.navigationRetryAvailable()).toBe(true);
+
+        await component.continueAuthenticatedSession();
+
+        expect(navigate).toHaveBeenCalledTimes(2);
+        expect(component.navigationRetryAvailable()).toBe(false);
+      },
+    );
+
+    it.each(['STALE_SESSION', 'NOT_AUTHENTICATED'])(
+      'disables retry after navigation result %s',
+      async result => {
+        navigate.mockResolvedValueOnce(result);
+
+        completeGoogleAuthentication();
+        await Promise.resolve();
+
+        expect(component.navigationRetryAvailable()).toBe(false);
+        expect(component.message()).toContain('Account state changed');
+
+        await component.continueAuthenticatedSession();
+
+        expect(navigate).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('does not adopt a replacement session during retry', async () => {
+      navigate.mockResolvedValueOnce('FAILED');
+
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      mockEnrollmentLifecycleId = 2;
+
+      await component.continueAuthenticatedSession();
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(component.navigationRetryAvailable()).toBe(false);
+      expect(component.message()).toContain('Account state changed');
+    });
+
+    it('does not retry after the original session is cleared', async () => {
+      navigate.mockResolvedValueOnce('FAILED');
+
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      authStatus.set('ANONYMOUS');
+
+      await component.continueAuthenticatedSession();
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(component.navigationRetryAvailable()).toBe(false);
+    });
+
+    it('prevents overlapping navigation requests', async () => {
+      let finish!: (result: string) => void;
+
+      navigate.mockReturnValueOnce(
+        new Promise<string>(resolve => { finish = resolve; }),
+      );
+
+      completeGoogleAuthentication();
+
+      expect(component.navigating()).toBe(true);
+
+      await component.continueAuthenticatedSession();
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+
+      finish('NAVIGATED');
+      await Promise.resolve();
+
+      expect(component.navigating()).toBe(false);
+    });
+
+    it('rejects replacement of the session during pending navigation', async () => {
+      let finish!: (result: string) => void;
+
+      navigate.mockReturnValueOnce(
+        new Promise<string>(resolve => { finish = resolve; }),
+      );
+
+      completeGoogleAuthentication();
+
+      mockEnrollmentLifecycleId = 2;
+
+      finish('NAVIGATED');
+      await Promise.resolve();
+
+      expect(component.navigationRetryAvailable()).toBe(false);
+      expect(component.message()).toContain('Account state changed');
+    });
+
+    it('ignores navigation completion after component destruction', async () => {
+      let finish!: (result: string) => void;
+
+      navigate.mockReturnValueOnce(
+        new Promise<string>(resolve => { finish = resolve; }),
+      );
+
+      completeGoogleAuthentication();
+
+      fixture.destroy();
+
+      finish('FAILED');
+      await Promise.resolve();
+
+      expect(component.navigationRetryAvailable()).toBe(false);
+      expect(component.message()).toBe('');
+    });
+
+    it('offers retry after an unexpected navigation rejection', async () => {
+      navigate.mockRejectedValueOnce(new Error('Fixture rejection'));
+
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      expect(component.navigationRetryAvailable()).toBe(true);
+      expect(component.message()).toContain('navigation failed');
+    });
+
+    it('does not navigate after email registration', async () => {
+      fill();
+
+      await component.submit();
+
+      expect(component.registered()).toBe(true);
+      expect(component.message()).toContain('verify your email');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates completed Google enrollment using its original lifecycle', async () => {
+      component.googleResultKind.set('REGISTRATION_REQUIRED');
+
+      mockEnrollmentLifecycleId = 2;
+      authStatus.set('AUTHENTICATED');
+
+      component.handleEnrollmentAuthenticated(2);
+
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(
+        '/player-stats', 2,
+      );
+    });
+
+    it('does not navigate a stale Google enrollment completion', () => {
+      component.googleResultKind.set('REGISTRATION_REQUIRED');
+
+      mockEnrollmentLifecycleId = 2;
+      authStatus.set('AUTHENTICATED');
+
+      component.handleEnrollmentAuthenticated(1);
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(component.googleResultKind()).toBe('REGISTRATION_REQUIRED');
+    });
+
+    it('renders a Continue button after navigation failure', async () => {
+      navigate.mockResolvedValueOnce('FAILED');
+
+      completeGoogleAuthentication();
+      await Promise.resolve();
+
+      fixture.detectChanges();
+
+      const buttons = Array.from(
+        fixture.nativeElement.querySelectorAll('button'),
+      ) as HTMLButtonElement[];
+
+      const button = buttons.find(
+        element => element.textContent?.trim() === 'Continue',
+      );
+
+      expect(button).toBeDefined();
+      expect(button?.disabled).toBe(false);
+
+      button?.click();
+
+      await Promise.resolve();
+
+      expect(navigate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+
+  describe('Shared recovery restriction', () => {
+    it('immediately blocks email and Google registration', () => {
+      const recovery = TestBed.inject(AuthRecoveryService);
+
+      recovery.requireRecovery();
+
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.registrationAllowed()).toBe(false);
+      expect(component.googleButtonAllowed()).toBe(false);
+      expect(component.locked()).toBe(true);
+    });
+
+    it('preserves the restriction when Registration is recreated', () => {
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      fixture.destroy();
+
+      fixture = TestBed.createComponent(Register);
+      component = fixture.componentInstance;
+
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.registrationAllowed()).toBe(false);
+      expect(component.googleButtonAllowed()).toBe(false);
+    });
+  });
 
 });

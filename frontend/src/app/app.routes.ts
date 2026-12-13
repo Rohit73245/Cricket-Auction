@@ -1,10 +1,18 @@
 import { Routes } from '@angular/router';
+import { authEntryGuard } from './auth/navigation/auth-entry.guard';
 import { Home } from './pages/home/home';
 import { auctionSetupGuard } from './guards/auction-setup.guard';
 
 export const routes: Routes = [
   {
+    path: 'login',
+    canActivate: [authEntryGuard],
+    loadComponent: () =>
+      import('./pages/login/login').then(m => m.Login)
+  },
+  {
     path: 'register',
+    canActivate: [authEntryGuard],
     loadComponent: () =>
       import('./pages/register/register').then(m => m.Register)
   },

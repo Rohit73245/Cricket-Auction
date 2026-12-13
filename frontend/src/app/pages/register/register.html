@@ -2,7 +2,7 @@
   @if (googleResultKind() === 'REGISTRATION_REQUIRED') {
     <app-google-username-completion
       [expectedEnrollmentIdentity]="enrollmentIdentity()"
-      (authenticated)="handleEnrollmentAuthenticated()"
+      (authenticated)="handleEnrollmentAuthenticated($event)"
       (restartRequested)="restartGoogleEnrollment()"
     />
   } @else if (googleResultKind() === 'AUTHENTICATED') {
@@ -10,6 +10,29 @@
       <header class="registration-heading">
         <h1>Signed in successfully</h1>
       </header>
+
+      @if (navigating()) {
+        <p class="registration-message" role="status">
+          Redirecting…
+        </p>
+      }
+
+      @if (message()) {
+        <p class="registration-message" role="status">
+          {{ message() }}
+        </p>
+      }
+
+      @if (navigationRetryAvailable()) {
+        <button
+          class="create-account-button"
+          type="button"
+          [disabled]="navigating()"
+          (click)="continueAuthenticatedSession()"
+        >
+          Continue
+        </button>
+      }
     </section>
   } @else {
   <section
@@ -23,6 +46,26 @@
 
       <p>Join the Cricket Auction experience</p>
     </header>
+
+    @if (recoveryRequired()) {
+      <p class="registration-message" role="alert">
+        {{ recoveryMessage() }}
+      </p>
+      <button
+        type="button"
+        [disabled]="recoveryRetrying() || !hasRecoveryCredential()"
+        (click)="retrySessionRecovery()"
+      >
+        {{ recoveryRetrying() ? 'Recovering session…' : 'Retry session recovery' }}
+      </button>
+      @if (!hasRecoveryCredential()) {
+        <p role="status">
+          A usable recovery credential is unavailable.
+        </p>
+      }
+      <p role="status">{{ recoveryFeedback() }}</p>
+
+    }
 
     <form
       novalidate
@@ -275,7 +318,7 @@
       style="width: 100%;"
     ></div>
 
-    @if (googleButton.retryAvailable()) {
+    @if (!recoveryRequired() && googleButton.retryAvailable()) {
       <button
         class="google-button"
         type="button"
@@ -307,7 +350,11 @@
 
     <p class="login-prompt">
       Already have an account?
-      <span class="login-link">Login</span>
+      <a
+        class="login-link"
+        [attr.href]="'/login?returnUrl=' + encodedLoginDestination()"
+        (click)="openLogin($event)"
+      >Login</a>
     </p>
   </section>
   }

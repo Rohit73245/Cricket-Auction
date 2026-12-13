@@ -1188,3 +1188,152 @@ describe('Google optional full-name HTTP contract', () => {
     expect(JSON.stringify(sessionStorage)).toBe(beforeSession);
   });
 });
+
+
+describe('Dedicated session recovery transport', () => {
+  let api: AuthApiService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: AUTH_API_BASE_URL,
+          useValue: BASE,
+        },
+      ],
+    });
+
+    api = TestBed.inject(AuthApiService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+  });
+
+  it('sends the supplied credential without cookie credentials', async () => {
+    const result = firstValueFrom(
+      api.recoverSession(ACCESS_TOKEN),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/session-recovery`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBeNull();
+
+    expect(
+      request.request.headers.get('Authorization'),
+    ).toBe(`Bearer ${ACCESS_TOKEN}`);
+
+    expect(request.request.withCredentials).toBe(false);
+    expect(request.request.credentials).toBe('omit');
+    expect(request.request.redirect).toBe('error');
+
+    request.flush(null, {
+      status: 204,
+      statusText: 'No Content',
+    });
+
+    await expect(result).resolves.toBeUndefined();
+  });
+
+  it.each([
+    '',
+    'invalid',
+    'a.b',
+    'a.b.c.d',
+    'Bearer a.b.c',
+    ' a.b.c',
+    'a.b.c ',
+    'a.b.c\n',
+    `${'a'.repeat(4096)}.b.c`,
+  ])('rejects invalid credential case %#', (token) => {
+    expect(() => api.recoverSession(token))
+      .toThrow(AuthRequestValidationError);
+
+    http.expectNone(`${BASE}/session-recovery`);
+  });
+
+  it.each([200, 201, 202])(
+    'rejects unexpected success status %s',
+    async (status) => {
+      const result = firstValueFrom(
+        api.recoverSession(ACCESS_TOKEN),
+      );
+
+      const assertion = expect(result)
+        .rejects.toBeInstanceOf(AuthResponseValidationError);
+
+      http.expectOne(`${BASE}/session-recovery`)
+        .flush(null, {
+          status,
+          statusText: 'Unexpected success',
+        });
+
+      await assertion;
+    },
+  );
+
+  it('rejects an unexpected response body', async () => {
+    const result = firstValueFrom(
+      api.recoverSession(ACCESS_TOKEN),
+    );
+
+    const assertion = expect(result)
+      .rejects.toBeInstanceOf(AuthResponseValidationError);
+
+    http.expectOne(`${BASE}/session-recovery`)
+      .flush({ unexpected: true }, {
+        status: 204,
+        statusText: 'No Content',
+      });
+
+    await assertion;
+  });
+
+  it.each([400, 401, 403, 429, 503])(
+    'propagates HTTP %s without refreshing or retrying',
+    async (status) => {
+      const result = firstValueFrom(
+        api.recoverSession(ACCESS_TOKEN),
+      );
+
+      const assertion = expect(result)
+        .rejects.toMatchObject({ status });
+
+      http.expectOne(`${BASE}/session-recovery`)
+        .flush(null, {
+          status,
+          statusText: 'Recovery failed',
+        });
+
+      await assertion;
+
+      http.expectNone(`${BASE}/refresh`);
+      http.expectNone(`${BASE}/session-recovery`);
+      http.expectNone(`${BASE}/logout`);
+    },
+  );
+
+  it('does not retry a network failure', async () => {
+    const result = firstValueFrom(
+      api.recoverSession(ACCESS_TOKEN),
+    );
+
+    const assertion = expect(result)
+      .rejects.toMatchObject({ status: 0 });
+
+    http.expectOne(`${BASE}/session-recovery`)
+      .error(new ProgressEvent('error'));
+
+    await assertion;
+
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/session-recovery`);
+  });
+});

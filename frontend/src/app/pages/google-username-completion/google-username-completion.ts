@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from '../../auth/services/auth-recovery.service';
 import {
   Component,
   computed,
@@ -43,6 +44,37 @@ export class GoogleUsernameCompletion implements OnInit {
 
   private destroyed = false;
 
+  private readonly recovery = inject(AuthRecoveryService);
+
+  readonly recoveryRequired = this.recovery.required;
+
+  readonly recoveryRetrying = this.recovery.retrying;
+  readonly hasRecoveryCredential =
+    this.recovery.hasRecoveryCredential;
+
+  readonly recoveryFeedback = signal('');
+
+  async retrySessionRecovery(): Promise<void> {
+    if (this.recoveryRetrying()) {
+      return;
+    }
+
+    const result = await this.recovery.retryRecovery();
+
+    this.recoveryFeedback.set(
+      result === 'RECOVERED'
+        ? 'Session recovery completed.'
+        : 'Session recovery could not be confirmed.',
+    );
+  }
+
+
+  readonly recoveryMessage = computed(() =>
+    this.recoveryRequired()
+      ? 'Session cleanup could not be confirmed. Authentication is temporarily restricted.'
+      : '',
+  );
+
   readonly expectedEnrollmentIdentity =
     input.required<GoogleEnrollmentIdentity | null>();
 
@@ -62,7 +94,7 @@ export class GoogleUsernameCompletion implements OnInit {
   readonly completed = signal(false);
   readonly message = signal('');
 
-  readonly authenticated = output<void>();
+  readonly authenticated = output<number>();
   readonly restartRequested = output<void>();
 
   readonly usernameAvailability =
@@ -74,6 +106,7 @@ export class GoogleUsernameCompletion implements OnInit {
   );
 
   readonly locked = computed(() =>
+    this.recoveryRequired() ||
     this.submitting() ||
     this.completed() ||
     this.enrollment() === null,
@@ -281,7 +314,7 @@ export class GoogleUsernameCompletion implements OnInit {
         this.fallbackFullName.set('');
         this.availability.reset();
         this.enrollment.set(null);
-        this.authenticated.emit();
+        this.authenticated.emit(result.sessionLifecycleId);
         return;
       }
 
@@ -343,6 +376,7 @@ export class GoogleUsernameCompletion implements OnInit {
 
   requestRestart(): void {
     if (
+      this.recoveryRequired() ||
       this.destroyed ||
       this.submitting() ||
       this.completed() ||

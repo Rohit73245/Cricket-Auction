@@ -42,3 +42,6 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local Google development configuration
+/src/app/auth/config/google-client.environment.local.ts

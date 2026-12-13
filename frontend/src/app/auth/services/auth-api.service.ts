@@ -47,6 +47,7 @@ import type {
 } from '../models/auth.models';
 
 import {
+  AuthResponseValidationError,
   parseAccessCredentialsResponse,
   parseOwnAccountResponse,
   parseUsernameAvailabilityResponse,
@@ -225,6 +226,37 @@ export class AuthApiService {
       },
     ).pipe(
       map(parseLogoutResponse),
+    );
+  }
+
+  /**
+   * Revoke only the session identified by the supplied
+   * signed access credential. Never refresh or rotate.
+   */
+  recoverSession(
+    accessToken: string,
+  ): Observable<void> {
+    return this.http.post<unknown>(
+      this.url('sessionRecovery'),
+      null,
+      {
+        headers: this.authorizationHeaders(
+          accessToken,
+        ),
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+        observe: 'response',
+      },
+    ).pipe(
+      map((response): void => {
+        if (
+          response.status !== 204 ||
+          response.body !== null
+        ) {
+          throw new AuthResponseValidationError();
+        }
+      }),
     );
   }
 

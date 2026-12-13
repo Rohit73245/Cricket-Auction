@@ -1964,6 +1964,238 @@ describe('Authentication controller HTTP integration', () => {
   });
 
 
+  describe('Session recovery signed-token HTTP integration', () => {
+    function recover(token = logoutAccessToken) {
+      return post('session-recovery')
+        .set('Authorization', `Bearer ${token}`);
+    }
+
+    function expectNoRecoveryMutation(): void {
+      expect(revocations.revokeSession)
+        .not.toHaveBeenCalled();
+
+      expect(revocations.revokeSessionWithCurrentRefreshHash)
+        .not.toHaveBeenCalled();
+
+      expect(refreshWorkflow.refresh)
+        .not.toHaveBeenCalled();
+
+      expect(refreshWorkflow.refreshBound)
+        .not.toHaveBeenCalled();
+    }
+
+    it.each(['REVOKED', 'ALREADY_REVOKED'])(
+      'confirms recovery result %s without modifying cookies',
+      async (kind) => {
+        revocations.revokeSession
+          .mockResolvedValueOnce({ kind });
+
+        const response = await recover()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(204);
+
+        expect(response.text).toBe('');
+
+        expect(response.headers['cache-control'])
+          .toBe('no-store');
+
+        expect(response.headers['set-cookie'])
+          .toBeUndefined();
+
+        expect(revocations.revokeSession)
+          .toHaveBeenCalledExactlyOnceWith(
+            USER_ID,
+            SESSION_ID,
+          );
+
+        expect(ownership.belongsToSession)
+          .not.toHaveBeenCalled();
+
+        expect(revocations.revokeSessionWithCurrentRefreshHash)
+          .not.toHaveBeenCalled();
+
+        expect(refreshWorkflow.refresh)
+          .not.toHaveBeenCalled();
+
+        expect(refreshWorkflow.refreshBound)
+          .not.toHaveBeenCalled();
+
+        expect(loginWorkflow.login)
+          .not.toHaveBeenCalled();
+      },
+    );
+
+    it('recovers the signed session without a refresh cookie', async () => {
+      revocations.revokeSession
+        .mockResolvedValueOnce({ kind: 'REVOKED' });
+
+      const response = await recover().expect(204);
+
+      expect(response.headers['set-cookie'])
+        .toBeUndefined();
+
+      expect(revocations.revokeSession)
+        .toHaveBeenCalledExactlyOnceWith(
+          USER_ID,
+          SESSION_ID,
+        );
+    });
+
+    it('ignores unrelated or malformed refresh cookies', async () => {
+      revocations.revokeSession
+        .mockResolvedValueOnce({ kind: 'REVOKED' });
+
+      const response = await recover()
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=unrelated`)
+        .expect(204);
+
+      expect(response.headers['set-cookie'])
+        .toBeUndefined();
+
+      expect(ownership.belongsToSession)
+        .not.toHaveBeenCalled();
+
+      expect(revocations.revokeSession)
+        .toHaveBeenCalledExactlyOnceWith(
+          USER_ID,
+          SESSION_ID,
+        );
+    });
+
+    it('rejects missing signed credentials', async () => {
+      const response = await post('session-recovery')
+        .set('Cookie', REFRESH_COOKIE)
+        .expect(401);
+
+      expect(response.headers['set-cookie'])
+        .toBeUndefined();
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects malformed signed credentials', async () => {
+      await recover('invalid-token').expect(401);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects a tampered signed credential', async () => {
+      const parts = logoutAccessToken.split('.');
+
+      parts[2] =
+        (parts[2][0] === 'A' ? 'B' : 'A') +
+        parts[2].slice(1);
+
+      await recover(parts.join('.')).expect(401);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects expired signed credentials even with a refresh cookie', async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(
+        signedLogoutIssuedAtMs + 901_000,
+      );
+
+      try {
+        const response = await recover()
+          .set('Cookie', REFRESH_COOKIE)
+          .expect(401);
+
+        expect(response.headers['set-cookie'])
+          .toBeUndefined();
+
+        expectNoRecoveryMutation();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
+    it('rejects an untrusted origin', async () => {
+      await post(
+        'session-recovery',
+        'https://untrusted.example.invalid',
+      )
+        .set('Authorization', `Bearer ${logoutAccessToken}`)
+        .expect(403);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects request body session overrides', async () => {
+      await recover()
+        .send({ sessionId: SESSION_ID })
+        .expect(400);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects even an empty JSON request body', async () => {
+      await recover()
+        .send({})
+        .expect(400);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects query parameter session overrides', async () => {
+      await recover()
+        .query({ sessionId: SESSION_ID })
+        .expect(400);
+
+      expectNoRecoveryMutation();
+    });
+
+    it('rejects unauthorized revocation without clearing cookies', async () => {
+      revocations.revokeSession
+        .mockRejectedValueOnce(new UnauthorizedException());
+
+      const response = await recover()
+        .set('Cookie', REFRESH_COOKIE)
+        .expect(401);
+
+      expect(response.headers['set-cookie'])
+        .toBeUndefined();
+
+      expect(revocations.revokeSession)
+        .toHaveBeenCalledExactlyOnceWith(
+          USER_ID,
+          SESSION_ID,
+        );
+    });
+
+    it('returns unavailable when revocation infrastructure fails', async () => {
+      revocations.revokeSession
+        .mockRejectedValueOnce(
+          new Error('Synthetic private infrastructure failure'),
+        );
+
+      const response = await recover().expect(503);
+
+      expect(response.headers['set-cookie'])
+        .toBeUndefined();
+
+      expect(response.text)
+        .not.toContain('Synthetic private infrastructure failure');
+    });
+
+    it.each([
+      undefined,
+      null,
+      { kind: 'UNEXPECTED' },
+    ])(
+      'does not confirm an invalid revocation result',
+      async (result) => {
+        revocations.revokeSession
+          .mockResolvedValueOnce(result);
+
+        const response = await recover().expect(503);
+
+        expect(response.headers['set-cookie'])
+          .toBeUndefined();
+      },
+    );
+  });
+
   describe('Restricted logout signed-token HTTP integration', () => {
     function expireAccessToken(
       elapsedMs = 901_000,

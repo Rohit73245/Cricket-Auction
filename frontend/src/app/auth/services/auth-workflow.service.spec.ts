@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
@@ -297,7 +298,55 @@ describe('AuthWorkflowService registration and login', () => {
       ).toEqual({
         kind: 'AUTHENTICATED',
         account: ACCOUNT,
+        sessionLifecycleId: expect.any(Number),
       });
+    });
+
+    it('returns the exact established session lifecycle ID', async () => {
+      const result = await workflow.login(LOGIN);
+
+      expect(result.kind).toBe('AUTHENTICATED');
+
+      if (result.kind !== 'AUTHENTICATED') {
+        throw new Error('Expected successful login');
+      }
+
+      expect(Number.isSafeInteger(result.sessionLifecycleId))
+        .toBe(true);
+
+      expect(result.sessionLifecycleId)
+        .toBe(state.getSessionLifecycleId());
+
+      expect(Object.isFrozen(result)).toBe(true);
+    });
+
+    it('preserves the original lifecycle ID after session replacement', async () => {
+      const result = await workflow.login(LOGIN);
+
+      if (result.kind !== 'AUTHENTICATED') {
+        throw new Error('Expected successful login');
+      }
+
+      const originalLifecycleId = result.sessionLifecycleId;
+
+      state.clearSession();
+
+      const generation = state.beginAuthentication();
+
+      expect(
+        state.establishSession(
+          generation,
+          CREDENTIALS,
+          ACCOUNT,
+          NOW,
+        ),
+      ).toBe(true);
+
+      expect(state.getSessionLifecycleId())
+        .not.toBe(originalLifecycleId);
+
+      expect(result.sessionLifecycleId)
+        .toBe(originalLifecycleId);
     });
 
     it('establishes an authenticated session', async () => {
@@ -346,6 +395,7 @@ describe('AuthWorkflowService registration and login', () => {
       expect(Object.keys(result).sort()).toEqual([
         'account',
         'kind',
+        'sessionLifecycleId',
       ]);
 
       expect(JSON.stringify(result)).not.toContain(
@@ -892,6 +942,7 @@ describe('AuthWorkflowService registration and login', () => {
       ).toEqual({
         kind: 'AUTHENTICATED',
         account: ACCOUNT,
+        sessionLifecycleId: expect.any(Number),
       });
 
       expect(api.logout).not.toHaveBeenCalled();
@@ -1033,6 +1084,7 @@ describe('AuthWorkflowService registration and login', () => {
         expect(result).toEqual({
           kind: 'SESSION_CLEANUP_UNCONFIRMED',
         });
+        expect(TestBed.inject(AuthRecoveryService).required()).toBe(true);
 
         expect(Object.isFrozen(result)).toBe(true);
 
@@ -1281,6 +1333,7 @@ describe('AuthWorkflowService registration and login', () => {
       expect(await pending).toEqual({
         kind: 'SESSION_CLEANUP_UNCONFIRMED',
       });
+      expect(TestBed.inject(AuthRecoveryService).required()).toBe(true);
 
       expect(
         api.logout,
@@ -1332,6 +1385,7 @@ describe('AuthWorkflowService registration and login', () => {
       expect(await pending).toEqual({
         kind: 'SESSION_CLEANUP_UNCONFIRMED',
       });
+      expect(TestBed.inject(AuthRecoveryService).required()).toBe(true);
 
       expect(
         session.isExclusiveOperationPending(),

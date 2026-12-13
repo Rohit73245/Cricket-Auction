@@ -1,0 +1,160 @@
+<main class="login-page">
+  <section class="login-card" aria-labelledby="login-heading">
+    <header class="login-heading">
+      <h1 id="login-heading">Welcome back</h1>
+      <p>Sign in to your Cricket Auction account</p>
+    </header>
+
+    @if (recoveryRequired()) {
+      <div class="recovery-panel" role="alert">
+        <p>{{ recoveryMessage() }}</p>
+
+        <button
+          type="button"
+          class="secondary-button"
+          [disabled]="recoveryRetrying() || !hasRecoveryCredential()"
+          (click)="retrySessionRecovery()"
+        >
+          {{ recoveryRetrying() ? 'Recovering session…' : 'Retry session recovery' }}
+        </button>
+
+        @if (!hasRecoveryCredential()) {
+          <p>A usable recovery credential is unavailable.</p>
+        }
+      </div>
+    }
+
+    @if (recoveryFeedback()) {
+      <p role="status">{{ recoveryFeedback() }}</p>
+    }
+
+    @if (!startupReady()) {
+      <p role="status">Restoring your session…</p>
+    }
+
+    @if (authenticated() && !googleCompletionPending()) {
+      <p role="status">You are signed in.</p>
+
+      <button
+        type="button"
+        class="primary-button"
+        (click)="continueAuthenticatedSession()"
+      >
+        Continue
+      </button>
+    } @else {
+      <form
+        novalidate
+        (submit)="$event.preventDefault(); submit()"
+        [attr.aria-busy]="submitting()"
+      >
+        <fieldset [disabled]="!canSubmit()">
+          <div class="login-field">
+            <label for="login-identifier">
+              Username or email
+            </label>
+
+            <input
+              id="login-identifier"
+              name="identifier"
+              type="text"
+              autocomplete="username"
+              placeholder="Enter username or email"
+              [value]="identifier()"
+              (input)="setIdentifier($any($event.target).value)"
+              [attr.aria-invalid]="!!fieldErrors().identifier"
+              aria-describedby="identifier-error"
+            >
+
+            <p id="identifier-error" class="field-error">
+              {{ fieldErrors().identifier }}
+            </p>
+          </div>
+
+          <div class="login-field">
+            <label for="login-password">Password</label>
+
+            <div class="password-field">
+              <input
+                id="login-password"
+                name="password"
+                [type]="passwordVisible() ? 'text' : 'password'"
+                autocomplete="current-password"
+                placeholder="Enter your password"
+                [value]="password()"
+                (input)="setPassword($any($event.target).value)"
+                [attr.aria-invalid]="!!fieldErrors().password"
+                aria-describedby="password-error"
+              >
+
+              <button
+                type="button"
+                class="visibility-button"
+                [attr.aria-pressed]="passwordVisible()"
+                (click)="togglePasswordVisibility()"
+              >
+                {{ passwordVisible() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+
+            <p id="password-error" class="field-error">
+              {{ fieldErrors().password }}
+            </p>
+          </div>
+
+          <button type="submit" class="primary-button">
+            {{ submitting() ? 'Signing in…' : 'Sign in' }}
+          </button>
+        </fieldset>
+      </form>
+
+      @if (errorMessage()) {
+        <p class="field-error" role="alert">
+          {{ errorMessage() }}
+        </p>
+      }
+
+      <div class="separator"><span>or</span></div>
+
+      <div
+        appGoogleButton
+        #googleButton="appGoogleButton"
+        [googleButtonEnabled]="googleButtonAllowed()"
+        (googleResult)="handleGoogleResult($event)"
+        style="width: 100%;"
+      ></div>
+
+      @if (!recoveryRequired() && googleButton.retryAvailable()) {
+        <button
+          type="button"
+          class="secondary-button"
+          (click)="googleButton.retry()"
+        >
+          Retry Google sign-in
+        </button>
+      } @else if (googleStatus() !== 'READY') {
+        <button
+          type="button"
+          class="secondary-button"
+          disabled
+        >
+          {{ googleAuthenticating()
+            ? 'Signing in with Google…'
+            : 'Continue with Google' }}
+        </button>
+      }
+
+      <p class="registration-link">
+        Don't have an account?
+        <button
+          type="button"
+          class="secondary-button"
+          [disabled]="submitting() || googleAuthenticating() || recoveryRequired()"
+          (click)="openRegistration()"
+        >
+          Create account
+        </button>
+      </p>
+    }
+  </section>
+</main>

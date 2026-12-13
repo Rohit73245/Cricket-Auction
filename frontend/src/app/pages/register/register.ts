@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from '../../auth/services/auth-recovery.service';
 import { GoogleAuthWorkflowService } from '../../auth/services/google-auth-workflow.service';
 import { AuthStateService } from '../../auth/state/auth-state.service';
 import { GoogleUsernameCompletion } from '../google-username-completion/google-username-completion';
@@ -42,6 +43,16 @@ import type {
   RegistrationField,
 } from '../../auth/validation/registration-validation.policy';
 
+import { ActivatedRoute, Router } from '@angular/router';
+
+import {
+  AuthNavigationService,
+} from '../../auth/navigation/auth-navigation.service';
+
+import {
+  resolveAuthDestination,
+} from '../../auth/navigation/auth-destination.policy';
+
 function emptyRequest(): RegisterRequest {
   return {
     fullName: '',
@@ -62,8 +73,40 @@ function emptyRequest(): RegisterRequest {
 export class Register {
   private readonly authState = inject(AuthStateService);
 
+  private readonly recovery = inject(AuthRecoveryService);
+
+  readonly recoveryRequired = this.recovery.required;
+
+  readonly recoveryRetrying = this.recovery.retrying;
+  readonly hasRecoveryCredential =
+    this.recovery.hasRecoveryCredential;
+
+  readonly recoveryFeedback = signal('');
+
+  async retrySessionRecovery(): Promise<void> {
+    if (this.recoveryRetrying()) {
+      return;
+    }
+
+    const result = await this.recovery.retryRecovery();
+
+    this.recoveryFeedback.set(
+      result === 'RECOVERED'
+        ? 'Session recovery completed.'
+        : 'Session recovery could not be confirmed.',
+    );
+  }
+
+
+  readonly recoveryMessage = computed(() =>
+    this.recoveryRequired()
+      ? 'Session cleanup could not be confirmed. Authentication is temporarily restricted.'
+      : '',
+  );
+
   readonly registrationAllowed = computed(() =>
-    this.authState.status() === 'ANONYMOUS',
+    this.authState.status() === 'ANONYMOUS' &&
+    !this.recoveryRequired(),
   );
 
   private readonly workflow =
@@ -82,6 +125,67 @@ export class Register {
     inject(DestroyRef);
 
   private destroyed = false;
+
+  private readonly navigation =
+    inject(AuthNavigationService);
+
+  async openLogin(event: MouseEvent): Promise<void> {
+    event.preventDefault();
+
+    if (
+      this.destroyed ||
+      this.submitting() ||
+      this.googleAuthenticating() ||
+      this.recoveryRequired()
+    ) {
+      return;
+    }
+
+    if (this.router === null) {
+      this.message.set('Unable to open login.');
+      return;
+    }
+
+    try {
+      const navigated = await this.router.navigate(
+        ['/login'],
+        {
+          queryParams: {
+            returnUrl: this.intendedDestination,
+          },
+        },
+      );
+
+      if (!navigated && !this.destroyed) {
+        this.message.set('Unable to open login.');
+      }
+    } catch {
+      if (!this.destroyed) {
+        this.message.set('Unable to open login.');
+      }
+    }
+  }
+
+  private readonly router = inject(Router, {
+    optional: true,
+  });
+
+  private readonly route =
+    inject(ActivatedRoute);
+
+  private authenticatedLifecycleId: number | null = null;
+
+  readonly intendedDestination = resolveAuthDestination(
+    this.route.snapshot.queryParamMap.get('returnUrl'),
+  );
+
+  encodedLoginDestination(): string {
+    return encodeURIComponent(this.intendedDestination);
+  }
+
+  readonly navigating = signal(false);
+
+  readonly navigationRetryAvailable = signal(false);
 
   private readonly formState =
     signal<RegisterRequest>(emptyRequest());
@@ -136,8 +240,139 @@ export class Register {
   readonly googleResultKind =
     signal<'AUTHENTICATED' | 'REGISTRATION_REQUIRED' | null>(null);
 
-  handleEnrollmentAuthenticated(): void {
+  private matchesAuthenticatedLifecycle(
+    sessionLifecycleId: number,
+  ): boolean {
+    return (
+      Number.isSafeInteger(sessionLifecycleId) &&
+      this.authState.isAuthenticated() &&
+      this.authState.getSessionLifecycleId() === sessionLifecycleId
+    );
+  }
+
+  private beginAuthenticatedNavigation(
+    sessionLifecycleId: number,
+  ): void {
     if (
+      this.destroyed ||
+      !this.matchesAuthenticatedLifecycle(sessionLifecycleId)
+    ) {
+      return;
+    }
+
+    this.authenticatedLifecycleId = sessionLifecycleId;
+
+    void this.continueAuthenticatedSession();
+  }
+
+  async continueAuthenticatedSession(): Promise<void> {
+    if (
+      this.destroyed ||
+      this.navigating() ||
+      this.googleResultKind() !== 'AUTHENTICATED'
+    ) {
+      return;
+    }
+
+    const lifecycleId = this.authenticatedLifecycleId;
+
+    if (
+      lifecycleId === null ||
+      !this.matchesAuthenticatedLifecycle(lifecycleId)
+    ) {
+      this.authenticatedLifecycleId = null;
+      this.navigationRetryAvailable.set(false);
+      this.message.set(
+        'Account state changed. Please reopen the page.',
+      );
+      return;
+    }
+
+    this.navigating.set(true);
+    this.navigationRetryAvailable.set(false);
+    this.message.set('');
+
+    try {
+      const result =
+        await this.navigation.navigateAfterAuthentication(
+          this.intendedDestination,
+          lifecycleId,
+        );
+
+      if (this.destroyed) {
+        return;
+      }
+
+      if (
+        !this.matchesAuthenticatedLifecycle(lifecycleId) ||
+        result === 'STALE_SESSION' ||
+        result === 'NOT_AUTHENTICATED'
+      ) {
+        this.authenticatedLifecycleId = null;
+        this.navigationRetryAvailable.set(false);
+        this.message.set(
+          'Account state changed. Please reopen the page.',
+        );
+        return;
+      }
+
+      switch (result) {
+        case 'NAVIGATED':
+          this.authenticatedLifecycleId = null;
+          this.message.set('');
+          return;
+
+        case 'IN_PROGRESS':
+          this.navigationRetryAvailable.set(true);
+          this.message.set(
+            'Navigation is already in progress. Please try again if needed.',
+          );
+          return;
+
+        case 'NOT_READY':
+          this.navigationRetryAvailable.set(true);
+          this.message.set(
+            'Please wait for account initialization, then continue.',
+          );
+          return;
+
+        case 'FAILED':
+          this.navigationRetryAvailable.set(true);
+          this.message.set(
+            'You are signed in, but navigation failed. Please try continuing again.',
+          );
+          return;
+      }
+    } catch {
+      if (this.destroyed) {
+        return;
+      }
+
+      if (!this.matchesAuthenticatedLifecycle(lifecycleId)) {
+        this.authenticatedLifecycleId = null;
+        this.navigationRetryAvailable.set(false);
+        this.message.set(
+          'Account state changed. Please reopen the page.',
+        );
+        return;
+      }
+
+      this.navigationRetryAvailable.set(true);
+      this.message.set(
+        'You are signed in, but navigation failed. Please try continuing again.',
+      );
+    } finally {
+      if (!this.destroyed) {
+        this.navigating.set(false);
+      }
+    }
+  }
+
+  handleEnrollmentAuthenticated(sessionLifecycleId: number): void {
+    if (
+      !Number.isSafeInteger(sessionLifecycleId) ||
+      this.authState.getSessionLifecycleId() !== sessionLifecycleId ||
+      !this.authState.isAuthenticated() ||
       this.destroyed ||
       this.googleResultKind() !== 'REGISTRATION_REQUIRED'
     ) {
@@ -147,10 +382,13 @@ export class Register {
     this.acceptedEnrollmentIdentity.set(null);
     this.googleResultKind.set('AUTHENTICATED');
     this.message.set('');
+
+    this.beginAuthenticatedNavigation(sessionLifecycleId);
   }
 
   restartGoogleEnrollment(): void {
     if (
+      this.recoveryRequired() ||
       this.destroyed ||
       this.googleResultKind() !== 'REGISTRATION_REQUIRED'
     ) {
@@ -178,6 +416,15 @@ export class Register {
       result.kind === 'REGISTRATION_REQUIRED'
     ) {
       let identity: GoogleEnrollmentIdentity | null = null;
+
+      if (
+        result.kind === 'AUTHENTICATED' &&
+        !this.matchesAuthenticatedLifecycle(
+          result.sessionLifecycleId,
+        )
+      ) {
+        return;
+      }
 
       if (result.kind === 'REGISTRATION_REQUIRED') {
         identity =
@@ -213,6 +460,12 @@ export class Register {
       this.clearRegistrationForm();
       this.googleResultKind.set(result.kind);
       this.message.set('');
+
+      if (result.kind === 'AUTHENTICATED') {
+        this.beginAuthenticatedNavigation(
+          result.sessionLifecycleId,
+        );
+      }
 
       return;
     }
@@ -275,6 +528,7 @@ export class Register {
   }
 
   readonly googleButtonAllowed = computed(() =>
+    !this.recoveryRequired() &&
     !this.submitting() &&
     !this.registered() &&
     !this.googleCompleted() &&
@@ -331,6 +585,7 @@ export class Register {
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+      this.authenticatedLifecycleId = null;
 
       this.acceptedEnrollmentIdentity.set(null);
       this.formState.set(emptyRequest());

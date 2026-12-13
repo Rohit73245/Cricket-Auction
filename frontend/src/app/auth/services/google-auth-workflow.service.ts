@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import {
   Injectable,
   inject,
@@ -60,6 +61,7 @@ export type GoogleAuthenticationResult =
   | Readonly<{
       kind: 'AUTHENTICATED';
       account: OwnAccountResponse;
+      sessionLifecycleId: number;
     }>
   | Readonly<{
       kind: 'REGISTRATION_REQUIRED';
@@ -73,6 +75,7 @@ export type GoogleEnrollmentResult =
   | Readonly<{
       kind: 'AUTHENTICATED';
       account: OwnAccountResponse;
+      sessionLifecycleId: number;
     }>
   | GoogleWorkflowFailure;
 
@@ -145,6 +148,7 @@ export class GoogleAuthWorkflowService {
   readonly #api = inject(AuthApiService);
   readonly #session = inject(AuthSessionService);
   readonly #state = inject(AuthStateService);
+  readonly #recovery = inject(AuthRecoveryService);
 
   #attempt = 0;
 
@@ -399,9 +403,20 @@ export class GoogleAuthWorkflowService {
                   return failure('SUPERSEDED');
                 }
 
+                const sessionLifecycleId =
+                  this.#state.getSessionLifecycleId();
+
+                if (
+                  sessionLifecycleId === null ||
+                  !Number.isSafeInteger(sessionLifecycleId)
+                ) {
+                  return failure('SUPERSEDED');
+                }
+
                 return Object.freeze({
                   kind: 'AUTHENTICATED' as const,
                   account: Object.freeze({ ...account }),
+                  sessionLifecycleId,
                 });
               } catch (error) {
                 if (!this.#isCurrent(attempt, generation)) {
@@ -437,6 +452,7 @@ export class GoogleAuthWorkflowService {
                   this.#api.logout(recoveryToken),
                 );
               } catch {
+                this.#recovery.requireRecovery(recoveryToken);
                 return failure(
                   'SESSION_CLEANUP_UNCONFIRMED',
                 );
@@ -576,9 +592,20 @@ export class GoogleAuthWorkflowService {
                   return failure('SUPERSEDED');
                 }
 
+                const sessionLifecycleId =
+                  this.#state.getSessionLifecycleId();
+
+                if (
+                  sessionLifecycleId === null ||
+                  !Number.isSafeInteger(sessionLifecycleId)
+                ) {
+                  return failure('SUPERSEDED');
+                }
+
                 return Object.freeze({
                   kind: 'AUTHENTICATED' as const,
                   account: Object.freeze({ ...account }),
+                  sessionLifecycleId,
                 });
               } catch (error) {
                 const recoveryCredential =
@@ -642,6 +669,7 @@ export class GoogleAuthWorkflowService {
                 this.#api.logout(recoveryToken),
               );
             } catch {
+              this.#recovery.requireRecovery(recoveryToken);
               return failure(
                 'SESSION_CLEANUP_UNCONFIRMED',
               );
@@ -733,7 +761,9 @@ export class GoogleAuthWorkflowService {
         return failure('BUSY');
 
       case 'ANONYMOUS':
-        return null;
+        return this.#recovery.required()
+          ? failure('SESSION_CLEANUP_UNCONFIRMED')
+          : null;
     }
   }
 }

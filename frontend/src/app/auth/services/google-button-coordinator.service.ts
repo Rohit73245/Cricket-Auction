@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import {
   Injectable,
   inject,
@@ -67,6 +68,7 @@ export class GoogleButtonCoordinatorService {
   readonly #clientId = inject(GOOGLE_CLIENT_ID);
   readonly #startup = inject(AuthStartupService);
   readonly #state = inject(AuthStateService);
+  readonly #recovery = inject(AuthRecoveryService);
   readonly #loader = inject(GoogleSdkLoaderService);
   readonly #renderer = inject(GoogleButtonRendererService);
   readonly #workflow = inject(GoogleAuthWorkflowService);
@@ -84,6 +86,10 @@ export class GoogleButtonCoordinatorService {
   async mount(
     options: GoogleButtonMount,
   ): Promise<boolean> {
+    if (this.#recovery.required()) {
+      return false;
+    }
+
     if (
       this.#active !== null ||
       this.#pendingChallengeMount !== null ||
@@ -135,6 +141,7 @@ export class GoogleButtonCoordinatorService {
       }
 
       if (
+        this.#recovery.required() ||
         this.#state.status() !== 'ANONYMOUS' ||
         !active.options.parent.isConnected
       ) {
@@ -392,6 +399,7 @@ export class GoogleButtonCoordinatorService {
   #isCurrent(active: ActiveMount): boolean {
     return (
       this.#active === active &&
+      !this.#recovery.required() &&
       active.options.parent.isConnected &&
       active.generation !== null &&
       this.#state.status() === 'ANONYMOUS' &&

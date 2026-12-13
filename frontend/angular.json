@@ -24,7 +24,10 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/material-theme.scss", "src/styles.css"]
+            "styles": [
+              "src/material-theme.scss",
+              "src/styles.css"
+            ]
           },
           "configurations": {
             "production": {
@@ -46,6 +49,17 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "google-development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true,
+              "fileReplacements": [
+                {
+                  "replace": "src/app/auth/config/google-client.environment.ts",
+                  "with": "src/app/auth/config/google-client.environment.local.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
@@ -58,6 +72,9 @@
             },
             "development": {
               "buildTarget": "frontend:build:development"
+            },
+            "google-development": {
+              "buildTarget": "frontend:build:google-development"
             }
           },
           "defaultConfiguration": "development"

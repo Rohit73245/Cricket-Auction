@@ -116,6 +116,7 @@ export const AUTH_API_ENDPOINTS = Object.freeze({
   login: 'login',
   refresh: 'refresh',
   logout: 'logout',
+  sessionRecovery: 'session-recovery',
   me: 'me',
   verifyEmail: 'verify-email',
   resendVerification: 'resend-verification',

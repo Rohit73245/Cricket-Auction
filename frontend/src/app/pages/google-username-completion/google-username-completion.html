@@ -2,6 +2,26 @@
   <h1 id="completion-title">Complete your account</h1>
   <p class="subtitle">Choose your unique username</p>
 
+  @if (recoveryRequired()) {
+    <p class="error" role="alert">
+      {{ recoveryMessage() }}
+    </p>
+      <button
+        type="button"
+        [disabled]="recoveryRetrying() || !hasRecoveryCredential()"
+        (click)="retrySessionRecovery()"
+      >
+        {{ recoveryRetrying() ? 'Recovering session…' : 'Retry session recovery' }}
+      </button>
+      @if (!hasRecoveryCredential()) {
+        <p role="status">
+          A usable recovery credential is unavailable.
+        </p>
+      }
+      <p role="status">{{ recoveryFeedback() }}</p>
+
+  }
+
   @if (enrollment(); as account) {
     <div class="google-account">
       <span class="account-avatar" aria-hidden="true">

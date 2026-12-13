@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from '../../auth/services/auth-recovery.service';
 import { signal } from '@angular/core';
 import {
   ComponentFixture,
@@ -79,7 +80,10 @@ describe('Google username completion', () => {
       completeEnrollment: vi.fn().mockImplementation(
         async () => {
           pending = null;
-          return { kind: 'AUTHENTICATED' };
+          return {
+            kind: 'AUTHENTICATED',
+            sessionLifecycleId: 1,
+          };
         },
       ),
     };
@@ -378,6 +382,7 @@ describe('Google username completion', () => {
     await component.submit();
 
     expect(authenticated).toHaveBeenCalledTimes(1);
+    expect(authenticated).toHaveBeenCalledWith(1);
     expect(component.completed()).toBe(true);
     expect(component.username()).toBe('');
     expect(component.fallbackFullName()).toBe('');
@@ -850,5 +855,29 @@ describe('Google username completion', () => {
     });
   });
 
+
+
+  describe('Shared recovery restriction', () => {
+    it('locks Google enrollment when recovery becomes required', () => {
+      create();
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.locked()).toBe(true);
+    });
+
+    it('preserves the restriction when enrollment is recreated', () => {
+      create();
+      TestBed.inject(AuthRecoveryService).requireRecovery();
+
+      fixture.destroy();
+
+      fixture = TestBed.createComponent(GoogleUsernameCompletion);
+      component = fixture.componentInstance;
+
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.locked()).toBe(true);
+    });
+  });
 
 });

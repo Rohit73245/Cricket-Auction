@@ -1,3 +1,4 @@
+import { AuthRecoveryService } from './auth-recovery.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -46,6 +47,7 @@ export type LoginWorkflowResult =
   | Readonly<{
       kind: 'AUTHENTICATED';
       account: OwnAccountResponse;
+      sessionLifecycleId: number;
     }>
   | AuthWorkflowFailure;
 
@@ -99,6 +101,7 @@ export class AuthWorkflowService {
   readonly #api = inject(AuthApiService);
   readonly #session = inject(AuthSessionService);
   readonly #state = inject(AuthStateService);
+  readonly #recovery = inject(AuthRecoveryService);
 
   /**
    * Registration creates an account but does not establish
@@ -230,9 +233,20 @@ export class AuthWorkflowService {
                   return failure('SUPERSEDED');
                 }
 
+                const sessionLifecycleId =
+                  this.#state.getSessionLifecycleId();
+
+                if (
+                  sessionLifecycleId === null ||
+                  !Number.isSafeInteger(sessionLifecycleId)
+                ) {
+                  return failure('SUPERSEDED');
+                }
+
                 return Object.freeze({
                   kind: 'AUTHENTICATED' as const,
                   account: Object.freeze({ ...account }),
+                  sessionLifecycleId,
                 });
               } catch (error: unknown) {
                 if (
@@ -266,6 +280,7 @@ export class AuthWorkflowService {
               );
 
             if (!confirmed) {
+              this.#recovery.requireRecovery(recoveryToken);
               return failure(
                 'SESSION_CLEANUP_UNCONFIRMED',
               );
@@ -316,7 +331,9 @@ export class AuthWorkflowService {
         return failure('BUSY');
 
       case 'ANONYMOUS':
-        return null;
+        return this.#recovery.required()
+          ? failure('SESSION_CLEANUP_UNCONFIRMED')
+          : null;
     }
   }
 }
