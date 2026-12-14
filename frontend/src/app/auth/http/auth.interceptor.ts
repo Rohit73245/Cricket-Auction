@@ -25,6 +25,10 @@ import {
 } from '../state/auth-state.service';
 
 import {
+  SessionValidationRestrictionService,
+} from '../services/session-validation-restriction.service';
+
+import {
   AUTH_REQUIRED,
 } from './auth-request.context';
 
@@ -89,6 +93,10 @@ export const authInterceptor: HttpInterceptorFn =
     const session = inject(AuthSessionService);
     const state = inject(AuthStateService);
 
+    const restriction = inject(
+      SessionValidationRestrictionService,
+    );
+
     const initialLifecycle =
       state.getSessionLifecycleId();
 
@@ -98,7 +106,8 @@ export const authInterceptor: HttpInterceptorFn =
         state.status() !== 'AUTHENTICATED' ||
         state.getSessionLifecycleId() !==
           initialLifecycle ||
-        session.isExclusiveOperationPending()
+        session.isExclusiveOperationPending() ||
+        restriction.isRestricted(initialLifecycle)
       ) {
         throw authenticationFailure(401);
       }
@@ -120,7 +129,8 @@ export const authInterceptor: HttpInterceptorFn =
         state.getSessionLifecycleId() !==
           initialLifecycle ||
         state.getAccessToken() !== token ||
-        session.isExclusiveOperationPending()
+        session.isExclusiveOperationPending() ||
+        restriction.isRestricted(initialLifecycle)
       ) {
         throw authenticationFailure(401);
       }
@@ -133,7 +143,8 @@ export const authInterceptor: HttpInterceptorFn =
           state.getSessionLifecycleId() !==
             initialLifecycle ||
           state.getAccessToken() !== token ||
-          session.isExclusiveOperationPending()
+          session.isExclusiveOperationPending() ||
+        restriction.isRestricted(initialLifecycle)
         ) {
           return throwError(
             () => authenticationFailure(401),

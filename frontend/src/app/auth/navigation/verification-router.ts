@@ -1,4 +1,8 @@
 import {
+  getProtectedTokenRoute,
+} from './verification-url-boundary.policy';
+
+import {
   Injectable,
   inject,
 } from '@angular/core';
@@ -60,8 +64,17 @@ export class VerificationRouter extends Router {
     // alongside navigation behavior options.
     // Do not retain those URL inputs for verification.
     if (
-      serializer.serialize(safeUrl) ===
-      '/auth/verify-email'
+      getProtectedTokenRoute(
+        serializer.serialize(safeUrl),
+      ) !== null ||
+      (
+        safeExtras.browserUrl !== undefined &&
+        getProtectedTokenRoute(
+          typeof safeExtras.browserUrl === 'string'
+            ? safeExtras.browserUrl
+            : serializer.serialize(safeExtras.browserUrl),
+        ) !== null
+      )
     ) {
       delete safeExtras.fragment;
       delete safeExtras.queryParams;

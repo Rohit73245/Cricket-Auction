@@ -24,6 +24,10 @@ import {
   parseAccessCredentialsResponse,
 } from '../models/auth-response.validation';
 
+import {
+  SessionValidationRestrictionService,
+} from './session-validation-restriction.service';
+
 export type SessionOperationResult =
   | Readonly<{ kind: 'AUTHENTICATED' }>
   | Readonly<{ kind: 'ANONYMOUS' }>
@@ -127,6 +131,17 @@ export class AuthSessionService {
 
   readonly #state = inject(AuthStateService);
 
+  readonly #validationRestriction = inject(
+    SessionValidationRestrictionService,
+  );
+
+  private isValidationRestricted(): boolean {
+    return this.#validationRestriction.isRestricted(
+      this.#state.getSessionLifecycleId(),
+    );
+  }
+
+
   #operation: SessionOperation | null = null;
 
   // A failed refresh may already have rotated the server
@@ -143,6 +158,10 @@ export class AuthSessionService {
    * Repeated calls share an active restoration operation.
    */
   restoreSession(): Promise<SessionOperationResult> {
+    if (this.isValidationRestricted()) {
+      return Promise.resolve(UNAVAILABLE);
+    }
+
     if (this.#exclusiveOperation) {
       return Promise.resolve(
         Object.freeze({ kind: 'UNAVAILABLE' as const }),
@@ -185,6 +204,10 @@ export class AuthSessionService {
    * account, including when its access token has expired.
    */
   refreshSession(): Promise<SessionOperationResult> {
+    if (this.isValidationRestricted()) {
+      return Promise.resolve(UNAVAILABLE);
+    }
+
     if (this.#exclusiveOperation) {
       return Promise.resolve(
         Object.freeze({ kind: 'UNAVAILABLE' as const }),
@@ -231,6 +254,10 @@ export class AuthSessionService {
    * Do not return credentials from a superseded operation.
    */
   async getValidAccessToken(): Promise<string | null> {
+    if (this.isValidationRestricted()) {
+      return null;
+    }
+
     if (this.#exclusiveOperation) {
       return null;
     }
@@ -292,6 +319,10 @@ export class AuthSessionService {
     }
 
     const result = await operation.promise;
+
+    if (this.isValidationRestricted()) {
+      return null;
+    }
 
     if (result.kind !== 'AUTHENTICATED') {
       return null;

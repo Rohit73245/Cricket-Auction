@@ -270,6 +270,8 @@ export class AuthApiService {
           accessToken,
         ),
         withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
       },
     ).pipe(
       map(parseOwnAccountResponse),
@@ -315,26 +317,38 @@ export class AuthApiService {
   forgotPassword(
     request: ForgotPasswordRequest,
   ): Observable<ForgotPasswordResponse> {
-    return this.post(
-      'forgotPassword',
+    return this.http.post<unknown>(
+      this.url('forgotPassword'),
       {
         email: request.email,
       },
-      parseForgotPasswordResponse,
+      {
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+      },
+    ).pipe(
+      map(parseForgotPasswordResponse),
     );
   }
 
   resetPassword(
     request: ResetPasswordRequest,
   ): Observable<ResetPasswordResponse> {
-    return this.post(
-      'resetPassword',
+    return this.http.post<unknown>(
+      this.url('resetPassword'),
       {
         token: request.token,
         password: request.password,
         confirmPassword: request.confirmPassword,
       },
-      parseResetPasswordResponse,
+      {
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+      },
+    ).pipe(
+      map(parseResetPasswordResponse),
     );
   }
 

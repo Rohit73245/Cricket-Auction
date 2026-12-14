@@ -33,9 +33,14 @@ export class VerificationNavigationService {
 
   readonly #destroyRef = inject(DestroyRef);
 
+  readonly #handoff = inject(
+    VERIFICATION_TOKEN_HANDOFF,
+  );
+
   readonly #policy =
     new VerificationNavigationPolicy(
-      inject(VERIFICATION_TOKEN_HANDOFF),
+      this.#handoff,
+      this.#handoff.initialRoute,
     );
 
   #started = false;

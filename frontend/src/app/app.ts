@@ -50,7 +50,9 @@ export class App {
       segments[0].path === 'auth' &&
       (
         segments[1].path === 'verify-email' ||
-        segments[1].path === 'resend-verification'
+        segments[1].path === 'resend-verification' ||
+        segments[1].path === 'forgot-password' ||
+        segments[1].path === 'reset-password'
       )
     );
   }

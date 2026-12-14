@@ -105,7 +105,6 @@ describe('VerificationUrlSerializer', () => {
     '/player-stats?role=BAT#results',
     '/auctions/example/league',
     '/auth/resend-verification',
-    '/auth/reset-password#token=' + TOKEN,
     '/auth/verify-email-other#section',
   ])('preserves unrelated route behavior %#', url => {
     const expected = standard.serialize(
@@ -118,6 +117,22 @@ describe('VerificationUrlSerializer', () => {
 
     expect(actual).toBe(expected);
     expect(discard).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '/auth/reset-password#token=' + TOKEN,
+    '/auth/reset-password?token=' + TOKEN,
+    '/auth/%72eset-password#token=' + TOKEN,
+    '/auth/reset-password;token=' + TOKEN,
+  ])('sanitizes unsafe password recovery input %#', url => {
+    const expected = '/auth/reset-password';
+
+    const actual = serializer.serialize(
+      serializer.parse(url),
+    );
+
+    expect(actual).toBe(expected);
+    expect(discard).toHaveBeenCalled();
   });
 
   it('never returns a credential in serialized verification URLs', () => {

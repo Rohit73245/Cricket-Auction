@@ -1,3 +1,7 @@
+import {
+  SessionValidationRestrictionService,
+} from './session-validation-restriction.service';
+
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 
@@ -139,6 +143,122 @@ describe('AuthSessionService', () => {
       }),
     );
   }
+
+  describe('session validation restriction enforcement', () => {
+    function restrictCurrentLifecycle() {
+      const lifecycle = state.getSessionLifecycleId();
+
+      expect(lifecycle).not.toBeNull();
+
+      return vi.spyOn(
+        TestBed.inject(SessionValidationRestrictionService),
+        'isRestricted',
+      ).mockImplementation(value => value === lifecycle);
+    }
+
+    it('blocks restoration without clearing credentials', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      expect(await service.restoreSession()).toEqual({
+        kind: 'UNAVAILABLE',
+      });
+
+      expect(api.refresh).not.toHaveBeenCalled();
+      expect(api.me).not.toHaveBeenCalled();
+      expect(state.getAccessToken()).toBe(CREDENTIALS.accessToken);
+      expect(state.account()).toEqual(ACCOUNT);
+    });
+
+    it('blocks explicit refresh without clearing credentials', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      expect(await service.refreshSession()).toEqual({
+        kind: 'UNAVAILABLE',
+      });
+
+      expect(api.refresh).not.toHaveBeenCalled();
+      expect(api.me).not.toHaveBeenCalled();
+      expect(state.getAccessToken()).toBe(CREDENTIALS.accessToken);
+    });
+
+    it('does not return a restricted valid access token', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      expect(await service.getValidAccessToken()).toBeNull();
+      expect(api.refresh).not.toHaveBeenCalled();
+      expect(state.getAccessToken()).toBe(CREDENTIALS.accessToken);
+    });
+
+    it('does not automatically refresh restricted expired credentials', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      vi.mocked(Date.now).mockReturnValue(NOW + 900000);
+
+      expect(await service.getValidAccessToken()).toBeNull();
+      expect(api.refresh).not.toHaveBeenCalled();
+      expect(state.account()).toEqual(ACCOUNT);
+    });
+
+    it('blocks concurrent restricted token callers', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      const results = await Promise.all(
+        Array.from({ length: 25 }, () =>
+          service.getValidAccessToken(),
+        ),
+      );
+
+      expect(results).toEqual(Array(25).fill(null));
+      expect(api.refresh).not.toHaveBeenCalled();
+    });
+
+    it('withholds a token when restriction starts during refresh', async () => {
+      authenticate();
+
+      const response = new Subject<AccessCredentialsResponse>();
+      api.refresh.mockReturnValue(response);
+
+      const refresh = service.refreshSession();
+      const token = service.getValidAccessToken();
+
+      await Promise.resolve();
+
+      restrictCurrentLifecycle();
+
+      response.next(REFRESHED);
+      response.complete();
+
+      await refresh;
+
+      expect(await token).toBeNull();
+      expect(api.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not restrict a newer independently established lifecycle', async () => {
+      authenticate();
+      restrictCurrentLifecycle();
+
+      const generation = state.beginAuthentication();
+
+      state.establishSession(
+        generation,
+        { ...CREDENTIALS, userId: OTHER_USER_ID },
+        { ...ACCOUNT, id: OTHER_USER_ID },
+        NOW,
+      );
+
+      expect(await service.getValidAccessToken())
+        .toBe(CREDENTIALS.accessToken);
+
+      expect(state.account()?.id).toBe(OTHER_USER_ID);
+      expect(api.refresh).not.toHaveBeenCalled();
+    });
+  });
 
   describe('initial restoration', () => {
     it('starts without a pending operation', () => {

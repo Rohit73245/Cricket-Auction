@@ -34,7 +34,6 @@ describe('Verification URL boundary', () => {
     '/',
     '/login',
     '/register',
-    '/auth/reset-password',
     '/auth/resend-verification',
     '/auth/verify-email-other',
     '/auth/%76erify-email-other',
@@ -49,5 +48,14 @@ describe('Verification URL boundary', () => {
     expect(
       isVerificationRelatedUrl(url),
     ).toBe(false);
+  });
+});
+
+
+describe('Password recovery URL boundary', () => {
+  it('recognizes the reset route as protected', () => {
+    expect(
+      isVerificationRelatedUrl('/auth/reset-password'),
+    ).toBe(true);
   });
 });

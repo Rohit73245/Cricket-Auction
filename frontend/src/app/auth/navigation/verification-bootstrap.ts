@@ -39,10 +39,10 @@ export type VerificationBootstrapResult =
     }>;
 
 /**
- * Prepare the initial email verification handoff
+ * Prepare the initial email-token handoff
  * before Angular begins application bootstrap.
  *
- * Only the dedicated verification route is processed.
+ * Both dedicated email-token routes are protected.
  * Credentials remain inside the handoff instance.
  */
 export function prepareVerificationBootstrap(
@@ -64,7 +64,10 @@ export function prepareVerificationBootstrap(
     }
 
 
-    if (initialPath === '/auth/verify-email') {
+    if (
+      initialPath === '/auth/verify-email' ||
+      initialPath === '/auth/reset-password'
+    ) {
       if (
         browser.location.pathname !== initialPath ||
         browser.location.search !== '' ||

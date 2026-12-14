@@ -1,6 +1,7 @@
 import {
   captureOneTimeToken,
   type OneTimeTokenBrowser,
+  type OneTimeTokenRoute,
   type OneTimeTokenCaptureResult,
 } from '../validation/one-time-token-capture.policy';
 
@@ -10,16 +11,16 @@ export type VerificationHandoffResult =
 
 /**
  * Temporary, single-consumption handoff for an
- * initial email verification document navigation.
+ * initial email-token document navigation.
  *
  * Never persists credentials or performs HTTP calls.
- * Password recovery integration is intentionally
- * deferred to its own checkpoint.
+ * Credentials remain bound to their original route.
  */
 export class OneTimeTokenHandoff {
   #result: OneTimeTokenCaptureResult | null = null;
   #initialized = false;
   #consumed = false;
+  #route: OneTimeTokenRoute | null = null;
 
   initialize(browser: OneTimeTokenBrowser): void {
     if (this.#initialized || this.#consumed) {
@@ -28,14 +29,32 @@ export class OneTimeTokenHandoff {
 
     this.#initialized = true;
 
-    this.#result = captureOneTimeToken(
-      browser,
-      '/auth/verify-email',
-    );
+    try {
+      const pathname = browser.location.pathname;
+
+      if (
+        pathname !== '/auth/verify-email' &&
+        pathname !== '/auth/reset-password'
+      ) {
+        this.#result = { kind: 'WRONG_ROUTE' };
+        return;
+      }
+
+      this.#route = pathname;
+
+      this.#result = captureOneTimeToken(
+        browser,
+        pathname,
+      );
+    } catch {
+      this.#result = { kind: 'CLEANUP_FAILED' };
+      this.#route = null;
+    }
   }
 
   consume(
     browser: OneTimeTokenBrowser,
+    expectedRoute: OneTimeTokenRoute = '/auth/verify-email',
   ): VerificationHandoffResult {
     if (this.#consumed) {
       return { kind: 'ALREADY_CONSUMED' };
@@ -44,6 +63,9 @@ export class OneTimeTokenHandoff {
     this.#consumed = true;
 
     const result = this.#result;
+    const route = this.#route;
+
+    this.#route = null;
 
     // Release the retained credential before returning.
     this.#result = null;
@@ -54,7 +76,8 @@ export class OneTimeTokenHandoff {
 
     try {
       if (
-        browser.location.pathname !== '/auth/verify-email'
+        route !== expectedRoute ||
+        browser.location.pathname !== expectedRoute
       ) {
         return { kind: 'WRONG_ROUTE' };
       }
@@ -72,7 +95,12 @@ export class OneTimeTokenHandoff {
     return result;
   }
 
+  get initialRoute(): OneTimeTokenRoute | null {
+    return this.#route;
+  }
+
   discard(): void {
+    this.#route = null;
     this.#result = null;
     this.#consumed = true;
   }

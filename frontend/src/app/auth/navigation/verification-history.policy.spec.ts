@@ -166,7 +166,6 @@ describe('Verification history policy', () => {
     '/login',
     '/register',
     '/player-stats',
-    '/auth/reset-password',
     '/auth/resend-verification',
     '/auth/verify-email-other',
   ])('preserves unrelated routes: %s', pathname => {
@@ -253,6 +252,22 @@ describe('Encoded verification history protection', () => {
       kind: 'SANITIZE',
       url: '/login',
       state: { navigationId: 21 },
+    });
+  });
+});
+
+
+describe('Password recovery history protection', () => {
+  it('removes unrelated query and fragment from reset route', () => {
+    expect(inspect({
+      pathname: '/auth/reset-password',
+      search: '?view=summary',
+      hash: '#details',
+      state: { navigationId: 1 },
+    })).toEqual({
+      kind: 'SANITIZE',
+      url: '/auth/reset-password',
+      state: { navigationId: 1 },
     });
   });
 });

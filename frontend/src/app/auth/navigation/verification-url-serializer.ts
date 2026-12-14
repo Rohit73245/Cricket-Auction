@@ -1,5 +1,5 @@
 import {
-  isVerificationRelatedUrl,
+  getProtectedTokenRoute,
 } from './verification-url-boundary.policy';
 
 import {
@@ -16,7 +16,9 @@ import {
   VERIFICATION_TOKEN_HANDOFF,
 } from './verification-bootstrap';
 
-const VERIFICATION_ROUTE = '/auth/verify-email';
+import type {
+  OneTimeTokenRoute,
+} from '../validation/one-time-token-capture.policy';
 
 @Injectable()
 export class VerificationUrlSerializer
@@ -29,67 +31,72 @@ export class VerificationUrlSerializer
   override parse(url: string): UrlTree {
     // Reject noncanonical verification URL suffixes
     // before Angular attempts to decode them.
-    if (
-      url !== VERIFICATION_ROUTE &&
-      isVerificationRelatedUrl(url)
-    ) {
+    const route = getProtectedTokenRoute(url);
+
+    if (route !== null && url !== route) {
       this.#handoff.discard();
 
-      return super.parse(VERIFICATION_ROUTE);
+      return super.parse(route);
     }
 
     const tree = super.parse(url);
 
     // Also handle successfully parsed encoded paths.
-    if (this.isUnsafeVerificationTree(tree)) {
-      this.#handoff.discard();
-
-      return super.parse(VERIFICATION_ROUTE);
-    }
-
-    return tree;
+    return this.sanitizeTree(tree);
   }
 
   override serialize(tree: UrlTree): string {
-    if (this.isUnsafeVerificationTree(tree)) {
+    const route = this.unsafeTokenTreeRoute(tree);
+
+    if (route !== null) {
       this.#handoff.discard();
 
-      return VERIFICATION_ROUTE;
+      return route;
     }
 
     return super.serialize(tree);
   }
 
   sanitizeTree(tree: UrlTree): UrlTree {
-    if (this.isUnsafeVerificationTree(tree)) {
+    const route = this.unsafeTokenTreeRoute(tree);
+
+    if (route !== null) {
       this.#handoff.discard();
 
-      return super.parse(VERIFICATION_ROUTE);
+      return super.parse(route);
     }
 
     return tree;
   }
 
-  private isUnsafeVerificationTree(
+  private unsafeTokenTreeRoute(
     tree: UrlTree,
-  ): boolean {
+  ): OneTimeTokenRoute | null {
     const primary = tree.root.children['primary'];
 
     if (primary === undefined) {
-      return false;
+      return null;
     }
 
     const segments = primary.segments;
 
     if (
-      segments.length !== 2 ||
-      segments[0].path !== 'auth' ||
-      segments[1].path !== 'verify-email'
+      segments.length < 2 ||
+      segments[0].path !== 'auth'
     ) {
-      return false;
+      return null;
     }
 
-    return (
+    const route = getProtectedTokenRoute(
+      '/' + segments[0].path + '/' + segments[1].path,
+    );
+
+    if (route === null) {
+      return null;
+    }
+
+    const unsafe = (
+      segments.length !== 2 ||
       tree.fragment !== null ||
       Object.keys(tree.queryParams).length > 0 ||
       segments.some(
@@ -99,5 +106,7 @@ export class VerificationUrlSerializer
       Object.keys(primary.children).length > 0 ||
       Object.keys(tree.root.children).length !== 1
     );
+
+    return unsafe ? route : null;
   }
 }

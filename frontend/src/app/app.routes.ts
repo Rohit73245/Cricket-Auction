@@ -23,6 +23,18 @@ export const routes: Routes = [
         .then(m => m.ResendVerificationPage)
   },
   {
+    path: 'auth/forgot-password',
+    loadComponent: () =>
+      import('./pages/forgot-password/forgot-password')
+        .then(m => m.ForgotPassword)
+  },
+  {
+    path: 'auth/reset-password',
+    loadComponent: () =>
+      import('./pages/reset-password/reset-password')
+        .then(m => m.ResetPassword)
+  },
+  {
     path: 'register',
     canActivate: [authEntryGuard],
     loadComponent: () =>

@@ -1,4 +1,8 @@
 import {
+  SessionValidationRestrictionService,
+} from '../services/session-validation-restriction.service';
+
+import {
   HttpClient,
   HttpErrorResponse,
   HttpHeaders,
@@ -164,6 +168,139 @@ describe('Authentication interceptor security', () => {
 
   afterEach(() => {
     controller?.verify();
+  });
+
+  describe('session validation restriction enforcement', () => {
+    function restrictLifecycle(target = lifecycle) {
+      return vi.spyOn(
+        TestBed.inject(SessionValidationRestrictionService),
+        'isRestricted',
+      ).mockImplementation(value => value === target);
+    }
+
+    it('rejects a restricted protected request before token retrieval', async () => {
+      configure();
+      restrictLifecycle();
+
+      await expect(protectedGet()).rejects.toMatchObject({
+        status: 401,
+      });
+
+      controller.expectNone(() => true);
+      expect(session.getValidAccessToken).not.toHaveBeenCalled();
+    });
+
+    it('rejects a restricted protected mutation', async () => {
+      configure();
+      restrictLifecycle();
+
+      const result = firstValueFrom(
+        http.post(AUCTIONS, { amount: 5000000 }, {
+          context: authenticatedRequestContext(),
+        }),
+      );
+
+      await expect(result).rejects.toMatchObject({
+        status: 401,
+      });
+
+      controller.expectNone(() => true);
+      expect(session.getValidAccessToken).not.toHaveBeenCalled();
+    });
+
+    it('rejects a request restricted during asynchronous token retrieval', async () => {
+      configure();
+
+      let resolve!: (token: string | null) => void;
+
+      session.getValidAccessToken.mockImplementation(
+        () => new Promise(done => { resolve = done; }),
+      );
+
+      const result = protectedGet();
+
+      const rejection = expect(result).rejects.toMatchObject({
+        status: 401,
+      });
+
+      await vi.waitFor(() => {
+        expect(session.getValidAccessToken)
+          .toHaveBeenCalledTimes(1);
+      });
+
+      restrictLifecycle();
+
+      resolve(TOKEN);
+
+      await rejection;
+      controller.expectNone(() => true);
+    });
+
+    it('preserves public access during a restriction', async () => {
+      configure();
+      restrictLifecycle();
+
+      const result = firstValueFrom(http.get(AUCTIONS));
+
+      const request = controller.expectOne(AUCTIONS);
+
+      expect(request.request.headers.has('Authorization'))
+        .toBe(false);
+
+      request.flush([]);
+
+      expect(await result).toEqual([]);
+      expect(session.getValidAccessToken).not.toHaveBeenCalled();
+    });
+
+    it('preserves explicit account validation transport', async () => {
+      configure();
+      restrictLifecycle();
+
+      const url = `${BASE}/me`;
+
+      const result = firstValueFrom(http.get(url, {
+        headers: new HttpHeaders({
+          Authorization: `Bearer ${TOKEN}`,
+        }),
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+      }));
+
+      const request = controller.expectOne(url);
+
+      expect(request.request.headers.get('Authorization'))
+        .toBe(`Bearer ${TOKEN}`);
+
+      expect(request.request.withCredentials).toBe(false);
+      expect(request.request.credentials).toBe('omit');
+      expect(request.request.redirect).toBe('error');
+
+      request.flush({});
+
+      await result;
+
+      expect(session.getValidAccessToken).not.toHaveBeenCalled();
+    });
+
+    it('allows a newer lifecycle despite an older restriction', async () => {
+      configure();
+      restrictLifecycle(1);
+
+      lifecycle = 2;
+
+      const result = protectedGet();
+
+      const request = await expectProtectedRequest();
+
+      expect(request.request.headers.get('Authorization'))
+        .toBe(`Bearer ${TOKEN}`);
+
+      request.flush({ success: true });
+
+      expect(await result).toEqual({ success: true });
+    });
   });
 
   it('passes public auction requests unchanged', async () => {

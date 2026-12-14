@@ -1305,6 +1305,98 @@ describe('Dedicated session recovery transport', () => {
     http.expectNone(`${BASE}/logout`);
   });
 
+  it('requests password recovery without session credentials or redirects', async () => {
+    const result = firstValueFrom(
+      api.forgotPassword(EMAIL_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/forgot-password`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(EMAIL_REQUEST);
+    expect(request.request.withCredentials).toBe(false);
+    expect(request.request.credentials).toBe('omit');
+    expect(request.request.redirect).toBe('error');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.has('Cookie')).toBe(false);
+
+    const response = {
+      message: 'If an eligible account exists, a password reset email will be sent.',
+    };
+
+    request.flush(response);
+
+    await expect(result).resolves.toEqual(response);
+
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+    http.expectNone(`${BASE}/session-recovery`);
+  });
+
+  it('resets passwords without session credentials or redirects', async () => {
+    const result = firstValueFrom(
+      api.resetPassword(RESET_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/reset-password`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(RESET_REQUEST);
+    expect(request.request.withCredentials).toBe(false);
+    expect(request.request.credentials).toBe('omit');
+    expect(request.request.redirect).toBe('error');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(request.request.headers.has('Cookie')).toBe(false);
+
+    request.flush({ reset: true });
+
+    await expect(result).resolves.toEqual({ reset: true });
+
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+    http.expectNone(`${BASE}/session-recovery`);
+  });
+
+  it('does not retry an unconfirmed password recovery request', async () => {
+    const result = firstValueFrom(
+      api.forgotPassword(EMAIL_REQUEST),
+    );
+
+    const assertion = expect(result)
+      .rejects.toMatchObject({ status: 0 });
+
+    http.expectOne(`${BASE}/forgot-password`)
+      .error(new ProgressEvent('error'));
+
+    await assertion;
+
+    http.expectNone(`${BASE}/forgot-password`);
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
+  it('does not retry an unconfirmed password reset', async () => {
+    const result = firstValueFrom(
+      api.resetPassword(RESET_REQUEST),
+    );
+
+    const assertion = expect(result)
+      .rejects.toMatchObject({ status: 0 });
+
+    http.expectOne(`${BASE}/reset-password`)
+      .error(new ProgressEvent('error'));
+
+    await assertion;
+
+    http.expectNone(`${BASE}/reset-password`);
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
   it('sends the supplied credential without cookie credentials', async () => {
     const result = firstValueFrom(
       api.recoverSession(ACCESS_TOKEN),

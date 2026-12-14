@@ -217,7 +217,6 @@ describe('OneTimeTokenHandoff', () => {
     '/login',
     '/register',
     '/player-stats',
-    '/auth/reset-password',
     '/auth/verify-email/',
     '/AUTH/verify-email',
   ])('does not capture from unrelated route %s', path => {

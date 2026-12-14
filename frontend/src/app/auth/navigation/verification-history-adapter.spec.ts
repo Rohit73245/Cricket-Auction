@@ -360,7 +360,7 @@ describe('Verification history cleanup adapter', () => {
     expect(handoff.discard).not.toHaveBeenCalled();
   });
 
-  it('preserves password recovery URLs', () => {
+  it('sanitizes password recovery URLs', () => {
     const { browser, handoff, history } = setup(
       '/auth/reset-password',
       '#token=' + TOKEN,
@@ -368,9 +368,22 @@ describe('Verification history cleanup adapter', () => {
 
     expect(
       sanitizeVerificationHistory(browser, handoff),
-    ).toEqual({ kind: 'UNCHANGED' });
+    ).toEqual({ kind: 'SANITIZED', state: null });
 
-    expect(history.replaceState).not.toHaveBeenCalled();
+    expect(history.replaceState).toHaveBeenCalledTimes(1);
+
+    expect(history.replaceState).toHaveBeenCalledWith(
+      null,
+      '',
+      '/auth/reset-password',
+    );
+
+    expect(browser.location.pathname)
+      .toBe('/auth/reset-password');
+
+    expect(browser.location.hash).toBe('');
+    expect(browser.location.search).toBe('');
+    expect(handoff.discard).toHaveBeenCalledTimes(1);
   });
 
   it('fails closed when replaceState throws', () => {

@@ -191,7 +191,6 @@ describe('Verification bootstrap adapter', () => {
     '/login',
     '/register',
     '/player-stats',
-    '/auth/reset-password',
   ])('does not modify unrelated route %s', path => {
     const browser = makeBrowser(path);
 

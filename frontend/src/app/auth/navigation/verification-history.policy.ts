@@ -1,8 +1,6 @@
 import {
-  isVerificationRelatedUrl,
+  getProtectedTokenRoute,
 } from './verification-url-boundary.policy';
-
-const VERIFICATION_ROUTE = '/auth/verify-email';
 
 // Angular 22.2.3 uses this history-state property
 // for alternate Router URLs.
@@ -53,19 +51,19 @@ export function inspectVerificationHistory(
     ? state[ROUTER_URL_KEY]
     : undefined;
 
-  const verificationLocation =
-    isVerificationRelatedUrl(currentUrl);
+  const locationRoute =
+    getProtectedTokenRoute(currentUrl);
 
-  const verificationAlternate =
-    isVerificationRelatedUrl(alternateUrl);
+  const alternateRoute =
+    getProtectedTokenRoute(alternateUrl);
 
   const unsafeLocation =
-    verificationLocation &&
-    currentUrl !== VERIFICATION_ROUTE;
+    locationRoute !== null &&
+    currentUrl !== locationRoute;
 
   const unsafeAlternate =
-    verificationAlternate &&
-    alternateUrl !== VERIFICATION_ROUTE;
+    alternateRoute !== null &&
+    alternateUrl !== alternateRoute;
 
   if (!unsafeLocation && !unsafeAlternate) {
     return { kind: 'UNCHANGED' };
@@ -85,9 +83,7 @@ export function inspectVerificationHistory(
 
   return {
     kind: 'SANITIZE',
-    url: unsafeLocation
-      ? VERIFICATION_ROUTE
-      : currentUrl,
+    url: locationRoute ?? currentUrl,
     state: safeState,
   };
 }

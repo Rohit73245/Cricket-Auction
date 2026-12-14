@@ -344,7 +344,7 @@ describe('VerificationLocationStrategy', () => {
       .not.toHaveBeenCalled();
   });
 
-  it('preserves password recovery navigation', () => {
+  it('sanitizes password recovery navigation', () => {
     const context = setup(
       '/auth/reset-password',
       '#token=' + TOKEN,
@@ -356,7 +356,23 @@ describe('VerificationLocationStrategy', () => {
       .toHaveBeenCalledTimes(1);
 
     expect(context.history.replaceState)
-      .not.toHaveBeenCalled();
+      .toHaveBeenCalledTimes(1);
+
+    expect(context.history.replaceState)
+      .toHaveBeenCalledWith(
+        null,
+        '',
+        '/auth/reset-password',
+      );
+
+    expect(context.handoff.discard)
+      .toHaveBeenCalledTimes(1);
+
+    expect(
+      context.history.replaceState.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      context.listener.mock.invocationCallOrder[0],
+    );
   });
 
   it('removes browser listeners when destroyed', () => {

@@ -1,30 +1,38 @@
-const ROUTE = '/auth/verify-email';
+import type {
+  OneTimeTokenRoute,
+} from '../validation/one-time-token-capture.policy';
 
-function matchesRoute(value: string): boolean {
-  return (
-    value === ROUTE ||
+const ROUTES: readonly OneTimeTokenRoute[] = [
+  '/auth/verify-email',
+  '/auth/reset-password',
+];
+
+function matchRoute(
+  value: string,
+): OneTimeTokenRoute | null {
+  return ROUTES.find(route =>
+    value === route ||
     ['#', '?', ';', '/', '('].some(
-      suffix => value.startsWith(ROUTE + suffix),
+      suffix => value.startsWith(route + suffix),
     )
-  );
+  ) ?? null;
 }
 
 /**
- * Recognize verification-related URLs before Angular
- * parses their query or fragment contents.
- *
- * Decode only the path prefix. Never decode, retain
- * or return a verification credential.
+ * Return only the canonical protected route.
+ * Never return a credential suffix.
  */
-export function isVerificationRelatedUrl(
+export function getProtectedTokenRoute(
   value: unknown,
-): value is string {
+): OneTimeTokenRoute | null {
   if (typeof value !== 'string') {
-    return false;
+    return null;
   }
 
-  if (matchesRoute(value)) {
-    return true;
+  const direct = matchRoute(value);
+
+  if (direct !== null) {
+    return direct;
   }
 
   const boundary = value.search(/[?#;(]/);
@@ -34,10 +42,17 @@ export function isVerificationRelatedUrl(
     : value.slice(0, boundary);
 
   try {
-    const decoded = decodeURIComponent(path);
-
-    return matchesRoute(decoded);
+    return matchRoute(decodeURIComponent(path));
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * Compatibility predicate for shared email-token protection.
+ */
+export function isVerificationRelatedUrl(
+  value: unknown,
+): value is string {
+  return getProtectedTokenRoute(value) !== null;
 }
