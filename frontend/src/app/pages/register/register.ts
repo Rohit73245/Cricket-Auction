@@ -43,7 +43,7 @@ import type {
   RegistrationField,
 } from '../../auth/validation/registration-validation.policy';
 
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import {
   AuthNavigationService,
@@ -65,7 +65,7 @@ function emptyRequest(): RegisterRequest {
 
 @Component({
   selector: 'app-register',
-  imports: [FormsModule, GoogleButtonDirective, GoogleUsernameCompletion],
+  imports: [FormsModule, GoogleButtonDirective, GoogleUsernameCompletion, RouterLink],
   providers: [UsernameAvailabilityService],
   templateUrl: './register.html',
   styleUrl: './register.css',

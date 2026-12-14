@@ -42,7 +42,16 @@ export class App {
     const segments =
       tree.root.children['primary']?.segments ?? [];
 
-    return segments.length === 1 &&
-      (segments[0].path === 'register' || segments[0].path === 'login');
+    return (
+      segments.length === 1 &&
+      (segments[0].path === 'register' || segments[0].path === 'login')
+    ) || (
+      segments.length === 2 &&
+      segments[0].path === 'auth' &&
+      (
+        segments[1].path === 'verify-email' ||
+        segments[1].path === 'resend-verification'
+      )
+    );
   }
 }

@@ -55,6 +55,14 @@ describe('Registration routing and header integration', () => {
             component: TestRoute,
           },
           {
+            path: 'auth/verify-email',
+            component: TestRoute,
+          },
+          {
+            path: 'auth/resend-verification',
+            component: TestRoute,
+          },
+          {
             path: 'player-stats',
             component: TestRoute,
           },
@@ -161,6 +169,8 @@ describe('Registration routing and header integration', () => {
     '/register#form',
     '/login',
     '/login?returnUrl=%2Fplayer-stats',
+    '/auth/verify-email',
+    '/auth/resend-verification',
   ])(
     'uses the minimal authentication header on %s',
     async url => {

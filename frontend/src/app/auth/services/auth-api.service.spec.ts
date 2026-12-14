@@ -1214,6 +1214,97 @@ describe('Dedicated session recovery transport', () => {
     http.verify();
   });
 
+
+  it('verifies email without session credentials or redirects', async () => {
+    const result = firstValueFrom(
+      api.verifyEmail(VERIFY_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/verify-email`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(VERIFY_REQUEST);
+    expect(request.request.withCredentials).toBe(false);
+    expect(request.request.credentials).toBe('omit');
+    expect(request.request.redirect).toBe('error');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+
+    request.flush({ verified: true });
+
+    await expect(result).resolves.toEqual({
+      verified: true,
+    });
+
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
+  it('resends verification without session credentials or redirects', async () => {
+    const result = firstValueFrom(
+      api.resendVerification(EMAIL_REQUEST),
+    );
+
+    const request = http.expectOne(
+      `${BASE}/resend-verification`,
+    );
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(EMAIL_REQUEST);
+    expect(request.request.withCredentials).toBe(false);
+    expect(request.request.credentials).toBe('omit');
+    expect(request.request.redirect).toBe('error');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+
+    const response = {
+      message: 'If an eligible account exists, a verification email will be sent.',
+    };
+
+    request.flush(response);
+
+    await expect(result).resolves.toEqual(response);
+
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
+  it('does not retry an unconfirmed verification request', async () => {
+    const result = firstValueFrom(
+      api.verifyEmail(VERIFY_REQUEST),
+    );
+
+    const assertion = expect(result)
+      .rejects.toMatchObject({ status: 0 });
+
+    http.expectOne(`${BASE}/verify-email`)
+      .error(new ProgressEvent('error'));
+
+    await assertion;
+
+    http.expectNone(`${BASE}/verify-email`);
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
+  it('does not retry an unconfirmed resend request', async () => {
+    const result = firstValueFrom(
+      api.resendVerification(EMAIL_REQUEST),
+    );
+
+    const assertion = expect(result)
+      .rejects.toMatchObject({ status: 0 });
+
+    http.expectOne(`${BASE}/resend-verification`)
+      .error(new ProgressEvent('error'));
+
+    await assertion;
+
+    http.expectNone(`${BASE}/resend-verification`);
+    http.expectNone(`${BASE}/refresh`);
+    http.expectNone(`${BASE}/logout`);
+  });
+
   it('sends the supplied credential without cookie credentials', async () => {
     const result = firstValueFrom(
       api.recoverSession(ACCESS_TOKEN),

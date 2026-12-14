@@ -114,6 +114,18 @@
         </p>
       }
 
+      @if (canSubmit()) {
+        <p class="verification-help">
+          Need to verify your email?
+          <a
+            class="verification-entry-link"
+            routerLink="/auth/resend-verification"
+          >
+            Resend verification email
+          </a>
+        </p>
+      }
+
       <div class="separator"><span>or</span></div>
 
       <div

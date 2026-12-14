@@ -279,24 +279,36 @@ export class AuthApiService {
   verifyEmail(
     request: VerifyEmailRequest,
   ): Observable<VerifyEmailResponse> {
-    return this.post(
-      'verifyEmail',
+    return this.http.post<unknown>(
+      this.url('verifyEmail'),
       {
         token: request.token,
       },
-      parseVerifyEmailResponse,
+      {
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+      },
+    ).pipe(
+      map(parseVerifyEmailResponse),
     );
   }
 
   resendVerification(
     request: ResendVerificationRequest,
   ): Observable<ResendVerificationResponse> {
-    return this.post(
-      'resendVerification',
+    return this.http.post<unknown>(
+      this.url('resendVerification'),
       {
         email: request.email,
       },
-      parseResendVerificationResponse,
+      {
+        withCredentials: false,
+        credentials: 'omit',
+        redirect: 'error',
+      },
+    ).pipe(
+      map(parseResendVerificationResponse),
     );
   }
 

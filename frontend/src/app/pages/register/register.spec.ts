@@ -686,6 +686,44 @@ describe('Registration component', () => {
     expect(availability.reset).toHaveBeenCalledOnce();
   });
 
+  it('renders the dedicated confirmation after successful registration', async () => {
+    fill();
+
+    await component.submit();
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.registered()).toBe(true);
+
+    const confirmation = fixture.nativeElement.querySelector(
+      '.registration-confirmation-card',
+    );
+
+    expect(confirmation).not.toBeNull();
+    expect(confirmation.textContent).toContain('Check your email');
+    expect(confirmation.textContent).toContain(
+      'Account created successfully.',
+    );
+
+    expect(fixture.nativeElement.querySelector('form'))
+      .toBeNull();
+
+    expect(fixture.nativeElement.querySelectorAll('input').length)
+      .toBe(0);
+
+    expect(confirmation.querySelector(
+      '.registration-confirmation-primary',
+    )).not.toBeNull();
+
+    expect(confirmation.querySelector(
+      'a[href="/auth/resend-verification"]',
+    )).not.toBeNull();
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('requests email verification after registration', async () => {
     fill();
 

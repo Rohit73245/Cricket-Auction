@@ -276,3 +276,101 @@ button:focus-visible {
     font-size: 22px;
   }
 }
+
+
+/* Email registration confirmation. */
+.verification-entry-link {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 8px 0;
+  color: var(--registration-link);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.verification-entry-link:focus-visible {
+  outline: 2px solid var(--registration-primary);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+
+
+/* Dedicated email registration confirmation. */
+.registration-confirmation-card {
+  box-sizing: border-box;
+  max-width: 440px;
+  padding: 36px 28px;
+  text-align: center;
+}
+
+.registration-success-symbol {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 22px;
+  border-radius: 18px;
+  color: #15803d;
+  background: #dcfce7;
+}
+
+:host-context([data-theme="dark"]) .registration-success-symbol,
+:host-context(.dark) .registration-success-symbol {
+  color: #86efac;
+  background: #14532d;
+}
+
+.registration-confirmation-card p {
+  color: var(--registration-muted, inherit);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.registration-confirmation-card .registration-confirmation-success {
+  color: var(--registration-success, #15803d);
+  font-weight: 600;
+}
+
+.registration-confirmation-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 24px;
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.registration-confirmation-primary:hover {
+  background: #1d4ed8;
+}
+
+.registration-confirmation-primary:active {
+  background: #1e40af;
+}
+
+.registration-confirmation-primary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 4px;
+}
+
+.registration-resend-prompt {
+  margin: 22px 0 0;
+}
+
+@media (max-width: 480px) {
+  .registration-confirmation-card {
+    padding: 28px 20px;
+  }
+}

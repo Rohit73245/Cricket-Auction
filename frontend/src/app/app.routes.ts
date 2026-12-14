@@ -11,6 +11,18 @@ export const routes: Routes = [
       import('./pages/login/login').then(m => m.Login)
   },
   {
+    path: 'auth/verify-email',
+    loadComponent: () =>
+      import('./pages/email-verification/email-verification')
+        .then(m => m.EmailVerification)
+  },
+  {
+    path: 'auth/resend-verification',
+    loadComponent: () =>
+      import('./pages/email-verification/resend-verification-page')
+        .then(m => m.ResendVerificationPage)
+  },
+  {
     path: 'register',
     canActivate: [authEntryGuard],
     loadComponent: () =>

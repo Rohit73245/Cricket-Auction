@@ -178,3 +178,27 @@ fieldset:disabled {
     padding: 22px;
   }
 }
+
+
+/* Public email verification assistance. */
+.verification-help {
+  margin: 18px 0 8px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.verification-entry-link {
+  display: inline-block;
+  padding: 6px 2px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.verification-entry-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 3px;
+}

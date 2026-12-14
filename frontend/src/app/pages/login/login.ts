@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { GoogleButtonDirective } from '../../auth/directives/google-button.directive';
 import { GoogleButtonCoordinatorService } from '../../auth/services/google-button-coordinator.service';
 import { GoogleAuthWorkflowService } from '../../auth/services/google-auth-workflow.service';
@@ -43,7 +43,7 @@ import {
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [GoogleButtonDirective],
+  imports: [GoogleButtonDirective, RouterLink],
   templateUrl: './login.html',
   styleUrl: './login.css',
 })

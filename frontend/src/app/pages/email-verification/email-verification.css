@@ -1,0 +1,132 @@
+:host {
+  display: block;
+  color: var(--text-primary);
+}
+
+.verification-page {
+  min-height: 75vh;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 40px 24px;
+  background: var(--app-bg);
+}
+
+.verification-card {
+  width: 100%;
+  max-width: 480px;
+  box-sizing: border-box;
+  padding: 36px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  text-align: center;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.06);
+}
+
+.verification-symbol {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 24px;
+  border-radius: 18px;
+  color: var(--accent-text, var(--primary));
+  background: var(--primary-soft);
+}
+
+.verification-card h1 {
+  margin: 0 0 16px;
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.verification-card p {
+  margin: 12px 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.verification-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 24px;
+  padding: 12px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--surface-alt);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.verification-action:hover {
+  background: var(--primary-soft);
+}
+
+.verification-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+}
+
+@media (max-width: 480px) {
+  .verification-page {
+    padding: 24px 16px;
+    min-height: 65vh;
+  }
+
+  .verification-card {
+    padding: 28px 20px;
+    border-radius: 16px;
+  }
+
+  .verification-card h1 {
+    font-size: 1.45rem;
+  }
+}
+
+
+/* Verified email success presentation. */
+.verification-symbol-success {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+:host-context([data-theme="dark"]) .verification-symbol-success,
+:host-context(.dark) .verification-symbol-success {
+  color: #86efac;
+  background: #14532d;
+}
+
+.verification-action-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.verification-action-primary:hover {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.verification-action-primary:active {
+  background: #1e40af;
+}
+
+.verification-action-primary:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 4px;
+}
