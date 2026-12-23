@@ -1,9 +1,4 @@
-import {
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { PrismaService } from '../prisma.service.js';
 
@@ -38,6 +33,12 @@ const EXPECTED_PROBES = [
       'lastUsedAt',
       'createdAt',
       'updatedAt',
+      'browserContextId',
+      'creationOperationId',
+      'isContextAuthoritative',
+      'authorityReleasedAtRevision',
+      'refreshCookieSlot',
+      'refreshGeneration',
     ],
   },
   {
@@ -70,16 +71,14 @@ const EXPECTED_PROBES = [
       'sessionId',
       'tokenHash',
       'consumedAt',
+      'refreshCookieSlot',
+      'refreshGeneration',
+      'rotationOperationId',
     ],
   },
   {
     table: 'AuthLoginThrottle',
-    columns: [
-      'key',
-      'sequence',
-      'createdAt',
-      'updatedAt',
-    ],
+    columns: ['key', 'sequence', 'createdAt', 'updatedAt'],
   },
   {
     table: 'AuthLoginAttempt',
@@ -102,6 +101,10 @@ const EXPECTED_PROBES = [
       'createdAt',
       'expiresAt',
       'consumedAt',
+      'cookieSlot',
+      'operationId',
+      'consumptionOperationId',
+      'consumptionGoogleSubject',
     ],
   },
   {
@@ -116,6 +119,61 @@ const EXPECTED_PROBES = [
       'createdAt',
       'expiresAt',
       'consumedAt',
+      'fullName',
+      'cookieSlot',
+      'operationId',
+    ],
+  },
+  {
+    table: 'AuthBrowserContext',
+    columns: [
+      'id',
+      'credentialHash',
+      'cookieSlot',
+      'status',
+      'revision',
+      'createdAt',
+      'updatedAt',
+      'expiresAt',
+      'supersededAt',
+    ],
+  },
+  {
+    table: 'AuthOperation',
+    columns: [
+      'id',
+      'contextId',
+      'kind',
+      'status',
+      'recoveryTokenHash',
+      'recoveryCookieSlot',
+      'expectedContextRevision',
+      'userId',
+      'sessionId',
+      'createdAt',
+      'updatedAt',
+      'expiresAt',
+      'processingDeadlineAt',
+      'credentialConfirmedAt',
+      'accountCommittedAt',
+      'committedAt',
+      'acknowledgedAt',
+      'resolvedAt',
+      'successorOperationId',
+      'refreshOutcome',
+    ],
+  },
+  {
+    table: 'AuthPreparationRequest',
+    columns: [
+      'contextId',
+      'requestId',
+      'contextRevision',
+      'kind',
+      'status',
+      'operationId',
+      'createdAt',
+      'cancelledAt',
     ],
   },
 ];
@@ -141,14 +199,12 @@ function createFixture() {
 }
 
 describe('AuthSchemaReadinessService', () => {
-  it('completes all nine probes successfully', async () => {
+  it('completes all twelve probes successfully', async () => {
     const { service, queryRaw } = createFixture();
 
-    await expect(
-      service.assertReady(),
-    ).resolves.toBeUndefined();
+    await expect(service.assertReady()).resolves.toBeUndefined();
 
-    expect(queryRaw).toHaveBeenCalledTimes(9);
+    expect(queryRaw).toHaveBeenCalledTimes(EXPECTED_PROBES.length);
   });
 
   describe('static read-only SQL contracts', () => {
@@ -167,17 +223,11 @@ describe('AuthSchemaReadinessService', () => {
 
         expect(strings).toHaveLength(1);
 
-        const actual = strings
-          .join('')
-          .replace(/\s+/g, ' ')
-          .trim();
+        const actual = strings.join('').replace(/\s+/g, ' ').trim();
 
-        const columns = probe.columns
-          .map((column) => `"${column}"`)
-          .join(', ');
+        const columns = probe.columns.map((column) => `"${column}"`).join(', ');
 
-        const expected =
-          `SELECT ${columns} FROM "${probe.table}" WHERE FALSE`;
+        const expected = `SELECT ${columns} FROM "${probe.table}" WHERE FALSE`;
 
         expect(actual).toBe(expected);
       });
@@ -197,9 +247,7 @@ describe('AuthSchemaReadinessService', () => {
           new Error('Sensitive underlying database error'),
         );
 
-        await expect(
-          service.assertReady(),
-        ).rejects.toBeInstanceOf(
+        await expect(service.assertReady()).rejects.toBeInstanceOf(
           AuthSchemaReadinessError,
         );
 
@@ -216,7 +264,14 @@ describe('AuthSchemaReadinessService', () => {
       {
         label: 'database connection error',
         value: new Error(
-          ['postgresql://', 'fixture-user', ':', 'fixture-only-password', '@', 'database.invalid/fixture-db'].join(''),
+          [
+            'postgresql://',
+            'fixture-user',
+            ':',
+            'fixture-only-password',
+            '@',
+            'database.invalid/fixture-db',
+          ].join(''),
         ),
       },
       {
@@ -260,9 +315,7 @@ describe('AuthSchemaReadinessService', () => {
           .assertReady()
           .catch((caught: unknown) => caught);
 
-        expect(error).toBeInstanceOf(
-          AuthSchemaReadinessError,
-        );
+        expect(error).toBeInstanceOf(AuthSchemaReadinessError);
 
         expect(error).toMatchObject({
           name: 'AuthSchemaReadinessError',
@@ -302,7 +355,7 @@ describe('AuthSchemaReadinessService', () => {
 
     await expect(readiness).resolves.toBeUndefined();
 
-    expect(queryRaw).toHaveBeenCalledTimes(9);
+    expect(queryRaw).toHaveBeenCalledTimes(EXPECTED_PROBES.length);
   });
 
   it('performs fresh probes on every readiness check', async () => {
@@ -311,27 +364,21 @@ describe('AuthSchemaReadinessService', () => {
     await service.assertReady();
     await service.assertReady();
 
-    expect(queryRaw).toHaveBeenCalledTimes(18);
+    expect(queryRaw).toHaveBeenCalledTimes(EXPECTED_PROBES.length * 2);
   });
 
   it('can recover on a later check after an earlier failure', async () => {
     const { service, queryRaw } = createFixture();
 
-    queryRaw.mockRejectedValueOnce(
-      new Error('Temporary database failure'),
-    );
+    queryRaw.mockRejectedValueOnce(new Error('Temporary database failure'));
 
-    await expect(
-      service.assertReady(),
-    ).rejects.toBeInstanceOf(
+    await expect(service.assertReady()).rejects.toBeInstanceOf(
       AuthSchemaReadinessError,
     );
 
-    await expect(
-      service.assertReady(),
-    ).resolves.toBeUndefined();
+    await expect(service.assertReady()).resolves.toBeUndefined();
 
-    expect(queryRaw).toHaveBeenCalledTimes(10);
+    expect(queryRaw).toHaveBeenCalledTimes(EXPECTED_PROBES.length + 1);
   });
 
   it('exposes a stable sanitized error contract', () => {
@@ -339,9 +386,7 @@ describe('AuthSchemaReadinessService', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe('AuthSchemaReadinessError');
-    expect(error.message).toBe(
-      'Authentication database schema is not ready.',
-    );
+    expect(error.message).toBe('Authentication database schema is not ready.');
     expect(error).not.toHaveProperty('cause');
   });
 });

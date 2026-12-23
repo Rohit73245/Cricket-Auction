@@ -91,6 +91,8 @@ export class GoogleChallengePreflightService {
                 AND challenge."browserBindingHash" =
                   ${browserBindingHash}
                 AND challenge."consumedAt" IS NULL
+                AND challenge."operationId" IS NULL
+                AND challenge."cookieSlot" IS NULL
                 AND challenge."createdAt" <=
                   validation_time."now"
                 AND challenge."expiresAt" >

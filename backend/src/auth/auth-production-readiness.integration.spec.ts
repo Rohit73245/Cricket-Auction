@@ -44,6 +44,9 @@ const TABLES = [
   'AuthLoginAttempt',
   'AuthGoogleChallenge',
   'AuthGoogleEnrollment',
+  'AuthBrowserContext',
+  'AuthOperation',
+  'AuthPreparationRequest',
 ] as const;
 
 const SAFE_MESSAGE =

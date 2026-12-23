@@ -1,6 +1,6 @@
 import { AuthRecoveryService } from './auth-recovery.service';
 import { HttpErrorResponse } from '@angular/common/http';
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, Injector } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { AuthApiService } from './auth-api.service';
@@ -17,6 +17,18 @@ import type {
   OwnAccountResponse,
   RegisterRequest,
 } from '../models/auth.models';
+
+import {
+  PRODUCTION_COORDINATED_AUTH,
+} from '../config/production-coordinated-auth.config';
+
+import {
+  ProductionAuthContextService,
+} from './production-auth-context.service';
+
+import {
+  CoordinatedEmailLoginOrchestrationService,
+} from './coordinated-email-login-orchestration.service';
 
 export type AuthWorkflowFailureKind =
   | 'BUSY'
@@ -98,6 +110,12 @@ function mapWorkflowFailure(
   providedIn: 'root',
 })
 export class AuthWorkflowService {
+  readonly #injector = inject(Injector);
+
+  readonly #productionCoordinated = inject(
+    PRODUCTION_COORDINATED_AUTH,
+  );
+
   readonly #api = inject(AuthApiService);
   readonly #session = inject(AuthSessionService);
   readonly #state = inject(AuthStateService);
@@ -179,6 +197,13 @@ export class AuthWorkflowService {
 
           const generation =
             this.#state.beginAuthentication();
+
+          if (this.#productionCoordinated) {
+            return this.executeCoordinatedLogin(
+              generation,
+              request,
+            );
+          }
 
           let recoveryToken: string | null = null;
 
@@ -304,6 +329,126 @@ export class AuthWorkflowService {
    *
    * Never retries or modifies local session state.
    */
+  private async executeCoordinatedLogin(
+    generation: number,
+    request: LoginRequest,
+  ): Promise<LoginWorkflowResult> {
+    const current = (): boolean =>
+      this.#state.isCurrentGeneration(generation) &&
+      this.#state.status() === 'ANONYMOUS' &&
+      this.#state.getSessionLifecycleId() === null;
+
+    try {
+      if (!current() || this.#recovery.required()) {
+        return failure('SESSION_CLEANUP_UNCONFIRMED');
+      }
+
+      const context = this.#injector.get(
+        ProductionAuthContextService,
+      );
+
+      if (!await context.prepare(generation)) {
+        return failure(
+          !current()
+            ? 'SUPERSEDED'
+            : this.#recovery.required()
+              ? 'SESSION_CLEANUP_UNCONFIRMED'
+              : 'UNAVAILABLE',
+        );
+      }
+
+      if (!current()) {
+        return failure('SUPERSEDED');
+      }
+
+      if (this.#recovery.required()) {
+        return failure('SESSION_CLEANUP_UNCONFIRMED');
+      }
+
+      const orchestration = this.#injector.get(
+        CoordinatedEmailLoginOrchestrationService,
+      );
+
+      const outcome = await orchestration.execute(
+        generation,
+        request.identifier,
+        request.password,
+      );
+
+      switch (outcome.kind) {
+        case 'INVALID_CREDENTIALS':
+          return failure('INVALID_CREDENTIALS');
+
+        case 'BUSY':
+          return failure('BUSY');
+
+        case 'SUPERSEDED':
+          return failure('SUPERSEDED');
+
+        case 'BLOCKED':
+        case 'RECOVERY_REQUIRED':
+        case 'UNCONFIRMED':
+          return failure('SESSION_CLEANUP_UNCONFIRMED');
+
+        case 'EXECUTION_RESULT': {
+          const result = outcome.result;
+
+          if (
+            result.kind === 'COMPLETED' &&
+            result.value.kind === 'SESSION_FINALIZED'
+          ) {
+            const account = this.#state.account();
+
+            const lifecycleId =
+              this.#state.getSessionLifecycleId();
+
+            if (
+              account !== null &&
+              this.#state.status() === 'AUTHENTICATED' &&
+              this.#state.getGeneration() === generation + 1 &&
+              lifecycleId === generation + 1 &&
+              account.id === result.value.session.userId &&
+              this.#state.getServerSessionId() ===
+                result.value.session.sessionId &&
+              !this.#recovery.required()
+            ) {
+              return Object.freeze({
+                kind: 'AUTHENTICATED' as const,
+                account: Object.freeze({ ...account }),
+                sessionLifecycleId: lifecycleId,
+              });
+            }
+
+            return failure('SUPERSEDED');
+          }
+
+          if (result.kind === 'BUSY') {
+            return failure('BUSY');
+          }
+
+          return failure(
+            current()
+              ? 'UNAVAILABLE'
+              : 'SUPERSEDED',
+          );
+        }
+
+        default:
+          return failure('UNAVAILABLE');
+      }
+    } catch {
+      // Coordinated execution owns unresolved recovery.
+      // Never invoke legacy logout or login compensation.
+      return failure(
+        this.#recovery.required()
+          ? 'SESSION_CLEANUP_UNCONFIRMED'
+          : current()
+            ? 'UNAVAILABLE'
+            : 'SUPERSEDED',
+      );
+    }
+  }
+
   private async compensateFailedLogin(
     accessToken: string,
   ): Promise<boolean> {

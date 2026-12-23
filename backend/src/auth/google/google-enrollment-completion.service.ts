@@ -250,6 +250,7 @@ export class GoogleEnrollmentCompletionService {
             WHERE "tokenHash" = ${tokenHash}
               AND "browserBindingHash" = ${browserBindingHash}
               AND "consumedAt" IS NULL
+              AND "operationId" IS NULL
             FOR UPDATE
           `;
 
@@ -393,6 +394,7 @@ export class GoogleEnrollmentCompletionService {
               AND enrollment."browserBindingHash" =
                 ${browserBindingHash}
               AND enrollment."consumedAt" IS NULL
+              AND enrollment."operationId" IS NULL
               AND enrollment."createdAt" <=
                 enrollment_time."now"
               AND enrollment."expiresAt" >

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   applyDecorators,
   UseGuards,
@@ -36,6 +38,15 @@ export function AuthRateLimit(
         limit: policy.limit,
         ttl: policy.ttl,
         blockDuration: policy.blockDuration,
+        generateKey: (_context, tracker, name) =>
+          createHash('sha256')
+            .update(JSON.stringify([
+              'cricket-auth-rate-limit-v1',
+              operation,
+              name,
+              tracker,
+            ]))
+            .digest('hex'),
       },
     }),
 

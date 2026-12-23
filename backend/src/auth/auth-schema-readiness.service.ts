@@ -19,9 +19,7 @@ export class AuthSchemaReadinessError extends Error {
  */
 @Injectable()
 export class AuthSchemaReadinessService {
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async assertReady(): Promise<void> {
     try {
@@ -49,7 +47,13 @@ export class AuthSchemaReadinessService {
           "revokedAt",
           "lastUsedAt",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "browserContextId",
+          "creationOperationId",
+          "isContextAuthoritative",
+          "authorityReleasedAtRevision",
+          "refreshCookieSlot",
+          "refreshGeneration"
         FROM "AuthSession"
         WHERE FALSE
       `;
@@ -84,7 +88,10 @@ export class AuthSchemaReadinessService {
           "id",
           "sessionId",
           "tokenHash",
-          "consumedAt"
+          "consumedAt",
+          "refreshCookieSlot",
+          "refreshGeneration",
+          "rotationOperationId"
         FROM "AuthRefreshTokenHistory"
         WHERE FALSE
       `;
@@ -119,7 +126,11 @@ export class AuthSchemaReadinessService {
           "browserBindingHash",
           "createdAt",
           "expiresAt",
-          "consumedAt"
+          "consumedAt",
+          "cookieSlot",
+          "operationId",
+          "consumptionOperationId",
+          "consumptionGoogleSubject"
         FROM "AuthGoogleChallenge"
         WHERE FALSE
       `;
@@ -134,8 +145,58 @@ export class AuthSchemaReadinessService {
           "emailOwnership",
           "createdAt",
           "expiresAt",
-          "consumedAt"
+          "consumedAt",
+          "fullName",
+          "cookieSlot",
+          "operationId"
         FROM "AuthGoogleEnrollment"
+        WHERE FALSE
+      `;
+
+      await this.prisma.$queryRaw`
+        SELECT
+          "id",
+          "credentialHash",
+          "cookieSlot",
+          "status",
+          "revision",
+          "createdAt",
+          "updatedAt",
+          "expiresAt",
+          "supersededAt"
+        FROM "AuthBrowserContext"
+        WHERE FALSE
+      `;
+
+      await this.prisma.$queryRaw`
+        SELECT
+          "id",
+          "contextId",
+          "kind",
+          "status",
+          "recoveryTokenHash",
+          "recoveryCookieSlot",
+          "expectedContextRevision",
+          "userId",
+          "sessionId",
+          "createdAt",
+          "updatedAt",
+          "expiresAt",
+          "processingDeadlineAt",
+          "credentialConfirmedAt",
+          "accountCommittedAt",
+          "committedAt",
+          "acknowledgedAt",
+          "resolvedAt",
+          "successorOperationId",
+          "refreshOutcome"
+        FROM "AuthOperation"
+        WHERE FALSE
+      `;
+
+      await this.prisma.$queryRaw`
+        SELECT "contextId", "requestId", "contextRevision", "kind", "status", "operationId", "createdAt", "cancelledAt"
+        FROM "AuthPreparationRequest"
         WHERE FALSE
       `;
     } catch {

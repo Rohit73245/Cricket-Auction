@@ -23,8 +23,10 @@ function unavailable(): Error {
 /**
  * Bounded maintenance of expired Google challenges.
  *
- * Both consumed and unused challenges become eligible
- * only after expiration. Locked rows are skipped.
+ * Both consumed and unused legacy challenges become
+ * eligible only after expiration. Locked rows are skipped.
+ * Operation-bound records are retained for coordinated
+ * recovery and dedicated operation-aware maintenance.
  *
  * No account, session or authentication-token records
  * are modified by this service.
@@ -71,6 +73,7 @@ export class GoogleChallengeCleanupService {
               FROM "AuthGoogleChallenge" AS challenge
               CROSS JOIN cleanup_time
               WHERE challenge."expiresAt" <= cleanup_time."now"
+              AND challenge."operationId" IS NULL
               ORDER BY challenge."expiresAt" ASC,
                        challenge."id" ASC
               LIMIT ${GOOGLE_CHALLENGE_CLEANUP_POLICY.maximumBatchSize}
@@ -80,6 +83,7 @@ export class GoogleChallengeCleanupService {
             USING expired, cleanup_time
             WHERE challenge."id" = expired."id"
               AND challenge."expiresAt" <= cleanup_time."now"
+              AND challenge."operationId" IS NULL
           `;
 
           if (

@@ -45,6 +45,9 @@ const EXPECTED_TABLES = [
   'AuthLoginAttempt',
   'AuthGoogleChallenge',
   'AuthGoogleEnrollment',
+  'AuthBrowserContext',
+  'AuthOperation',
+  'AuthPreparationRequest',
 ];
 
 @Injectable()
@@ -172,7 +175,7 @@ describe(
         .toHaveBeenCalledTimes(1);
 
       expect(prisma.$queryRaw)
-        .toHaveBeenCalledTimes(9);
+        .toHaveBeenCalledTimes(EXPECTED_TABLES.length);
     });
 
     it('initializes Prisma before the first readiness probe', async () => {
@@ -212,7 +215,7 @@ describe(
       ).resolves.toBe(moduleRef);
 
       expect(prisma.$queryRaw)
-        .toHaveBeenCalledTimes(9);
+        .toHaveBeenCalledTimes(EXPECTED_TABLES.length);
 
       expect(observer.onApplicationBootstrap)
         .toHaveBeenCalledTimes(1);
@@ -266,7 +269,7 @@ describe(
       }
 
       expect(prisma.$queryRaw)
-        .toHaveBeenCalledTimes(9);
+        .toHaveBeenCalledTimes(EXPECTED_TABLES.length);
 
       expect(observer.onApplicationBootstrap)
         .toHaveBeenCalledTimes(1);

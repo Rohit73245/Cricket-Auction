@@ -79,6 +79,17 @@ export class Login {
     ),
   );
 
+  readonly googleButtonMountAllowed = computed(() =>
+    this.googleButtonAllowed() ||
+    (
+      this.startupReady() &&
+      !this.submitting() &&
+      !this.authenticated() &&
+      !this.#localRecoveryRequired() &&
+      (this.#googleCoordinator.canRetainPendingChallengeMount?.() ?? false)
+    ),
+  );
+
   #googleCompletionAccepted = false;
   readonly #destroyRef = inject(DestroyRef);
 
@@ -97,6 +108,10 @@ export class Login {
 
   readonly recoveryRetrying = this.#recovery.retrying;
   readonly hasRecoveryCredential =
+    this.#recovery.hasRecoveryCredential;
+
+  readonly hasRecoveryAction =
+    this.#recovery.hasRecoveryAction ??
     this.#recovery.hasRecoveryCredential;
 
   readonly recoveryFeedback = signal('');
@@ -127,7 +142,7 @@ export class Login {
 
   readonly recoveryRequired = computed(
     () =>
-      this.#recovery.required() ||
+      (this.#recovery.recoveryActionRequired?.() ?? this.#recovery.required()) ||
       this.#localRecoveryRequired(),
   );
 
@@ -350,7 +365,7 @@ export class Login {
       this.#destroyed ||
       this.submitting() ||
       this.googleAuthenticating() ||
-      this.recoveryRequired()
+      this.recoveryRetrying()
     ) {
       return;
     }

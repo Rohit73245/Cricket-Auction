@@ -1,3 +1,5 @@
+import { PRODUCTION_COORDINATED_AUTH } from '../config/production-coordinated-auth.config';
+
 import {
   HttpClient,
   HttpHeaders,
@@ -96,7 +98,15 @@ describe('Application authentication HTTP integration', () => {
     TestBed.configureTestingModule({
       providers: [
         ...appConfig.providers,
-
+        // This suite retains the original legacy compatibility contract.
+        {
+          provide: PRODUCTION_COORDINATED_AUTH,
+          useValue: false,
+        },
+        {
+          provide: AuthStartupService,
+          useClass: AuthStartupService,
+        },
         provideHttpClientTesting(),
 
         {

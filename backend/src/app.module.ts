@@ -11,6 +11,7 @@ import { SeasonConfigModule } from './season-config/season-config.module.js';
 
 import { AuthSchemaReadinessModule } from './auth/auth-schema-readiness.module.js';
 import { AuthHttpModule } from './auth/http/auth-http.module.js';
+import { CoordinatedHttpModule } from './auth/http/coordinated-http.module.js';
 import { GoogleChallengeCleanupModule } from './auth/google/google-challenge-cleanup.module.js';
 import { GoogleEnrollmentCleanupModule } from './auth/google/google-enrollment-cleanup.module.js';
 
@@ -24,6 +25,7 @@ import { GoogleEnrollmentCleanupModule } from './auth/google/google-enrollment-c
     AuthModule,
     AuthSchemaReadinessModule,
     AuthHttpModule,
+    CoordinatedHttpModule,
     GoogleChallengeCleanupModule,
     GoogleEnrollmentCleanupModule,
   ],

@@ -244,7 +244,7 @@ describe('Actual PostgreSQL Google session creation', () => {
         AND rolled_back_at IS NULL
     `;
 
-    expect(migrations).toEqual([{ count: 31n }]);
+    expect(migrations).toEqual([{ count: 42n }]);
 
     expect(await prisma.authGoogleChallenge.count()).toBe(0);
     expect(await prisma.authGoogleEnrollment.count()).toBe(0);

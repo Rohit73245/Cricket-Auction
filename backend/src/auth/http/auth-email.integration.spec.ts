@@ -1,3 +1,4 @@
+import { AuthEmailRequestQueueService } from '../workflow/auth-email-request-queue.service.js';
 import 'reflect-metadata';
 
 import {
@@ -7,14 +8,7 @@ import {
 } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import request from 'supertest';
 import cookieParser from 'cookie-parser';
@@ -52,6 +46,7 @@ const endpoints = [
 
 describe('Email authentication HTTP integration', () => {
   let app: INestApplication | undefined;
+  let queue: AuthEmailRequestQueueService;
 
   const verification = {
     consume: vi.fn(),
@@ -100,6 +95,9 @@ describe('Email authentication HTTP integration', () => {
       .useValue(resend)
       .compile();
 
+    queue = moduleRef.get(AuthEmailRequestQueueService);
+    vi.spyOn(queue, 'enqueue');
+
     app = moduleRef.createNestApplication({
       logger: false,
     });
@@ -128,14 +126,13 @@ describe('Email authentication HTTP integration', () => {
       .set('Origin', ORIGIN);
   }
 
-  function assertNoCredentials(response: {
-    headers: Record<string, unknown>;
-  }) {
+  function assertNoCredentials(response: { headers: Record<string, unknown> }) {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['set-cookie']).toBeUndefined();
   }
 
   function assertNoWorkflow() {
+    expect(queue.enqueue).not.toHaveBeenCalled();
     expect(verification.consume).not.toHaveBeenCalled();
     expect(resend.resend).not.toHaveBeenCalled();
   }
@@ -157,9 +154,97 @@ describe('Email authentication HTTP integration', () => {
       .expect(200);
 
     expect(response.body).toEqual(RESEND_VERIFICATION_RESPONSE);
-    expect(resend.resend).toHaveBeenCalledExactlyOnceWith(EMAIL);
+    expect(queue.enqueue).toHaveBeenCalledExactlyOnceWith(
+      'RESEND_VERIFICATION',
+      EMAIL,
+    );
+    await vi.waitFor(() => {
+      expect(resend.resend).toHaveBeenCalledExactlyOnceWith(EMAIL);
+    });
     expect(verification.consume).not.toHaveBeenCalled();
     assertNoCredentials(response);
+  });
+
+  it('returns HTTP success before background delivery completes', async () => {
+    let release!: (value: unknown) => void;
+    let completed = false;
+
+    resend.resend.mockImplementationOnce(
+      () =>
+        new Promise<unknown>((resolve) => {
+          release = (value) => {
+            completed = true;
+            resolve(value);
+          };
+        }),
+    );
+
+    try {
+      const response = await post('resend-verification')
+        .send({ email: EMAIL })
+        .timeout({ response: 1500, deadline: 3000 })
+        .expect(200);
+
+      expect(response.body).toEqual(RESEND_VERIFICATION_RESPONSE);
+      assertNoCredentials(response);
+
+      await vi.waitFor(() => {
+        expect(resend.resend).toHaveBeenCalledExactlyOnceWith(EMAIL);
+      });
+
+      expect(completed).toBe(false);
+    } finally {
+      release?.(RESEND_VERIFICATION_RESPONSE);
+    }
+  });
+
+  it('returns the identical HTTP response when admission is unavailable', async () => {
+    vi.mocked(queue.enqueue).mockReturnValueOnce(false);
+
+    const response = await post('resend-verification')
+      .send({ email: EMAIL })
+      .expect(200);
+
+    expect(response.body).toEqual(RESEND_VERIFICATION_RESPONSE);
+    expect(resend.resend).not.toHaveBeenCalled();
+    assertNoCredentials(response);
+  });
+
+  it('does not expose unexpected admission exceptions', async () => {
+    vi.mocked(queue.enqueue).mockImplementationOnce(() => {
+      throw new Error('synthetic private admission error');
+    });
+
+    const response = await post('resend-verification')
+      .send({ email: EMAIL })
+      .expect(200);
+
+    expect(response.body).toEqual(RESEND_VERIFICATION_RESPONSE);
+    expect(response.text).not.toContain('synthetic private');
+    expect(resend.resend).not.toHaveBeenCalled();
+    assertNoCredentials(response);
+  });
+
+  it('isolates asynchronous workflow rejection from HTTP success', async () => {
+    resend.resend.mockRejectedValueOnce(
+      new Error('synthetic private background failure'),
+    );
+
+    const response = await post('resend-verification')
+      .send({ email: EMAIL })
+      .expect(200);
+
+    expect(response.body).toEqual(RESEND_VERIFICATION_RESPONSE);
+    expect(response.text).not.toContain('synthetic private');
+    assertNoCredentials(response);
+
+    await vi.waitFor(() => {
+      expect(resend.resend).toHaveBeenCalledTimes(1);
+    });
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(resend.resend).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -171,10 +256,8 @@ describe('Email authentication HTTP integration', () => {
     { token: TOKEN + '=' },
     { token: TOKEN, userId: 'untrusted' },
     { token: TOKEN, email: EMAIL },
-  ])('rejects invalid verification body %#', async body => {
-    const response = await post('verify-email')
-      .send(body)
-      .expect(400);
+  ])('rejects invalid verification body %#', async (body) => {
+    const response = await post('verify-email').send(body).expect(400);
 
     assertNoWorkflow();
     assertNoCredentials(response);
@@ -188,30 +271,27 @@ describe('Email authentication HTTP integration', () => {
     { email: 'invalid-email' },
     { email: EMAIL, userId: 'untrusted' },
     { email: EMAIL, token: TOKEN },
-  ])('rejects invalid resend body %#', async body => {
-    const response = await post('resend-verification')
-      .send(body)
-      .expect(400);
+  ])('rejects invalid resend body %#', async (body) => {
+    const response = await post('resend-verification').send(body).expect(400);
 
     assertNoWorkflow();
     assertNoCredentials(response);
   });
 
-  describe.each(endpoints)('$route security', endpoint => {
-    it.each([
-      'https://untrusted.example',
-      'http://localhost:4201',
-      'null',
-    ])('rejects untrusted origin %s', async origin => {
-      const response = await request(app!.getHttpServer())
-        .post(`${BASE}/${endpoint.route}`)
-        .set('Origin', origin)
-        .send(endpoint.body)
-        .expect(403);
+  describe.each(endpoints)('$route security', (endpoint) => {
+    it.each(['https://untrusted.example', 'http://localhost:4201', 'null'])(
+      'rejects untrusted origin %s',
+      async (origin) => {
+        const response = await request(app!.getHttpServer())
+          .post(`${BASE}/${endpoint.route}`)
+          .set('Origin', origin)
+          .send(endpoint.body)
+          .expect(403);
 
-      assertNoWorkflow();
-      assertNoCredentials(response);
-    });
+        assertNoWorkflow();
+        assertNoCredentials(response);
+      },
+    );
 
     it('rejects missing origin', async () => {
       const response = await request(app!.getHttpServer())
@@ -277,34 +357,39 @@ describe('Email authentication HTTP integration', () => {
 
     it('enforces the exact IP request limit', async () => {
       for (let index = 0; index < endpoint.limit; index++) {
-        await post(endpoint.route)
-          .send(endpoint.body)
-          .expect(200);
+        await post(endpoint.route).send(endpoint.body).expect(200);
       }
 
       const response = await post(endpoint.route)
         .send(endpoint.body)
         .expect(429);
 
-      const workflow = endpoint.route === 'verify-email'
-        ? verification.consume
-        : resend.resend;
+      const workflow =
+        endpoint.route === 'verify-email'
+          ? verification.consume
+          : resend.resend;
 
-      expect(workflow).toHaveBeenCalledTimes(endpoint.limit);
+      if (endpoint.route === 'resend-verification') {
+        expect(queue.enqueue).toHaveBeenCalledTimes(endpoint.limit);
+      }
+      await vi.waitFor(() => {
+        expect(workflow).toHaveBeenCalledTimes(endpoint.limit);
+      });
       assertNoCredentials(response);
     });
   });
 
   it.each([400, 429, 503])(
     'preserves sanitized verification failure status %s',
-    async status => {
-      const error = status === 400
-        ? new BadRequestException('Invalid or expired authentication token.')
-        : status === 503
-          ? new ServiceUnavailableException(
-              'Authentication temporarily unavailable. Please try again.',
-            )
-          : new HttpException('Too many authentication requests.', 429);
+    async (status) => {
+      const error =
+        status === 400
+          ? new BadRequestException('Invalid or expired authentication token.')
+          : status === 503
+            ? new ServiceUnavailableException(
+                'Authentication temporarily unavailable. Please try again.',
+              )
+            : new HttpException('Too many authentication requests.', 429);
 
       verification.consume.mockRejectedValueOnce(error);
 

@@ -1,3 +1,23 @@
+import { randomBytes } from 'node:crypto';
+
+import {
+  ConflictException,
+  UnauthorizedException,
+} from '@nestjs/common';
+
+import {
+  BrowserContextCredentialService,
+} from '../browser-context/browser-context-credential.service.js';
+
+import {
+  beginLockedOperation,
+  type OperationFenceProof,
+} from '../operation/auth-operation-fencing.policy.js';
+
+import {
+  revalidateMutationBoundary,
+} from '../operation/auth-operation-mutation-boundary.policy.js';
+
 import {
   Injectable,
   ServiceUnavailableException,
@@ -26,6 +46,13 @@ export type IssuedGoogleChallenge = Readonly<{
   expiresAt: string;
   timing: GoogleChallengeTiming;
 }>;
+
+export type CoordinatedIssuedGoogleChallenge = Readonly<
+  IssuedGoogleChallenge & {
+    operationId: string;
+    cookieSlot: string;
+  }
+>;
 
 function unavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException(
@@ -173,6 +200,153 @@ export class GoogleChallengeIssuanceService {
     } catch {
       // Database and cryptographic errors may contain
       // internal details. Never expose or log them here.
+      throw unavailable();
+    }
+  }
+
+  /**
+   * Issues a challenge and records its operation outcome atomically.
+   * The caller must enforce origin, configuration and rate limits.
+   * No cookie is issued by this service.
+   */
+  async issueCoordinated(
+    proof: OperationFenceProof,
+  ): Promise<CoordinatedIssuedGoogleChallenge> {
+    if (!proof || proof.expectedKind !== 'GOOGLE_CHALLENGE') {
+      throw new UnauthorizedException(
+        'Google authentication could not be authorized.',
+      );
+    }
+
+    try {
+      const generated = this.secrets.generate();
+      const cookieSlot = randomBytes(32).toString('hex');
+      const credentials = new BrowserContextCredentialService();
+
+      const persisted = await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`
+            SET LOCAL lock_timeout = '3s'
+          `;
+
+          const fence = await beginLockedOperation(
+            tx,
+            credentials,
+            proof,
+            new Date(Date.now() + 10000),
+          );
+
+          if (fence.kind !== 'GOOGLE_CHALLENGE') {
+            throw new UnauthorizedException();
+          }
+
+          await revalidateMutationBoundary(tx, fence);
+
+          const createdAt = await readDatabaseTime(tx);
+
+          const expiry = new Date(
+            createdAt.getTime() +
+              GOOGLE_CHALLENGE_SECRET_POLICY.ttlSeconds * 1000,
+          );
+
+          if (!Number.isFinite(expiry.getTime())) {
+            throw unavailable();
+          }
+
+          await tx.authGoogleChallenge.create({
+            data: {
+              nonceHash: generated.nonceHash,
+              browserBindingHash: generated.browserBindingHash,
+              createdAt,
+              expiresAt: expiry,
+              operationId: fence.operationId,
+              cookieSlot,
+            },
+            select: { id: true },
+          });
+
+          await revalidateMutationBoundary(tx, fence);
+
+          const observedAtMs = performance.now();
+          const confirmedAt = await readDatabaseTime(tx);
+
+          if (
+            confirmedAt.getTime() < createdAt.getTime() ||
+            confirmedAt.getTime() >= expiry.getTime() ||
+            confirmedAt.getTime() >=
+              fence.processingDeadlineAt.getTime()
+          ) {
+            throw unavailable();
+          }
+
+          const outcome = await tx.authOperation.updateMany({
+            where: {
+              id: fence.operationId,
+              contextId: fence.contextId,
+              kind: 'GOOGLE_CHALLENGE',
+              status: 'PROCESSING',
+              expectedContextRevision: fence.revision,
+              processingDeadlineAt: fence.processingDeadlineAt,
+              expiresAt: { gt: confirmedAt },
+              committedAt: null,
+              accountCommittedAt: null,
+              userId: null,
+              sessionId: null,
+              acknowledgedAt: null,
+              resolvedAt: null,
+            },
+            data: {
+              status: 'COMMITTED',
+              committedAt: confirmedAt,
+            },
+          });
+
+          if (outcome.count !== 1) {
+            throw new ConflictException();
+          }
+
+          const timing = createGoogleChallengeTiming(
+            expiry.getTime(),
+            confirmedAt.getTime(),
+            observedAtMs,
+          );
+
+          return {
+            expiry,
+            timing,
+            operationId: fence.operationId,
+          };
+        },
+        {
+          isolationLevel: 'ReadCommitted',
+          maxWait: 5000,
+          timeout: 10000,
+        },
+      );
+
+      googleChallengeCookieMaxAge(persisted.timing);
+
+      return Object.freeze({
+        nonce: generated.nonce,
+        browserBinding: generated.browserBinding,
+        expiresAt: persisted.expiry.toISOString(),
+        timing: persisted.timing,
+        operationId: persisted.operationId,
+        cookieSlot,
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw new UnauthorizedException(
+          'Google authentication could not be authorized.',
+        );
+      }
+
+      if (error instanceof ConflictException) {
+        throw new ConflictException(
+          'Google authentication operation could not be completed.',
+        );
+      }
+
       throw unavailable();
     }
   }

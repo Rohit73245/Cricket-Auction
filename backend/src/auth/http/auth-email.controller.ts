@@ -14,26 +14,16 @@ import type {
   ResendVerificationDto,
 } from '../dto/email-verification.dto.js';
 
-import {
-  AuthBody,
-} from '../validation/auth-body.decorator.js';
+import { AuthBody } from '../validation/auth-body.decorator.js';
 
-import {
-  AuthRateLimit,
-} from '../rate-limit/auth-rate-limit.decorator.js';
+import { AuthRateLimit } from '../rate-limit/auth-rate-limit.decorator.js';
 
-import {
-  EmailVerificationConsumptionService,
-} from '../token/email-verification-consumption.service.js';
+import { EmailVerificationConsumptionService } from '../token/email-verification-consumption.service.js';
 
-import {
-  ResendVerificationWorkflowService,
-  RESEND_VERIFICATION_RESPONSE,
-} from '../workflow/resend-verification-workflow.service.js';
+import { AuthEmailRequestQueueService } from '../workflow/auth-email-request-queue.service.js';
+import { RESEND_VERIFICATION_RESPONSE } from '../workflow/resend-verification-workflow.service.js';
 
-import {
-  AuthOriginGuard,
-} from './auth-origin.guard.js';
+import { AuthOriginGuard } from './auth-origin.guard.js';
 
 export type VerifyEmailHttpResponse = Readonly<{
   verified: true;
@@ -52,12 +42,10 @@ export type ResendVerificationHttpResponse = Readonly<{
 export class AuthEmailController {
   constructor(
     @Inject(EmailVerificationConsumptionService)
-    private readonly verification:
-      EmailVerificationConsumptionService,
+    private readonly verification: EmailVerificationConsumptionService,
 
-    @Inject(ResendVerificationWorkflowService)
-    private readonly resendWorkflow:
-      ResendVerificationWorkflowService,
+    @Inject(AuthEmailRequestQueueService)
+    private readonly emailQueue: AuthEmailRequestQueueService,
   ) {}
 
   @Post('verify-email')
@@ -88,7 +76,11 @@ export class AuthEmailController {
     @AuthBody('RESEND_VERIFICATION')
     body: ResendVerificationDto,
   ): Promise<ResendVerificationHttpResponse> {
-    await this.resendWorkflow.resend(body.email);
+    try {
+      this.emailQueue.enqueue('RESEND_VERIFICATION', body.email);
+    } catch {
+      // Never expose admission failures or account-dependent outcomes.
+    }
 
     // Never serialize internal workflow outcomes.
     return Object.freeze({

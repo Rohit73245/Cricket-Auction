@@ -15,6 +15,10 @@ import {
 } from './auth-rate-limit.policy.js';
 
 const ipCases = [
+  ['coordinatedContextPrepare', 30, 900_000],
+  ['coordinatedContextConfirm', 120, 60_000],
+  ['coordinatedOperationPrepare', 120, 60_000],
+  ['coordinatedOperationConfirm', 120, 60_000],
   ['registration', 20, 900_000],
   ['login', 50, 900_000],
   ['googleAuthentication', 50, 900_000],
@@ -179,7 +183,7 @@ describe('Authentication rate limit policies', () => {
       },
     );
 
-    it('contains exactly eleven IP policies', () => {
+    it('contains exactly fifteen IP policies', () => {
       expect(
         Object.keys(AUTH_IP_RATE_LIMITS).sort(),
       ).toEqual(

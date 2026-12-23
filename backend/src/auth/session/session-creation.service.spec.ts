@@ -1442,3 +1442,203 @@ describe('Reservation-aware session creation', () => {
     });
   });
 });
+
+
+describe('Coordinated password session input validation', () => {
+  const reservationId =
+    '18000000-0000-4000-8000-000000000010';
+
+  function proof() {
+    return {
+      context: {
+        cookieSlot: 'a'.repeat(64),
+        credential: 'A'.repeat(43),
+        expectedRevision: 1n,
+      },
+      recoveryCookieSlot: 'b'.repeat(64),
+      recoveryCredential: 'B'.repeat(42) + 'A',
+      expectedKind: 'EMAIL_LOGIN',
+    };
+  }
+
+  it.each([
+    null,
+    undefined,
+    '',
+    'invalid-user',
+    123,
+    {},
+  ])('rejects invalid user identity %#', async (userId) => {
+    const h = createHarness();
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        userId,
+        PASSWORD_HASH,
+        reservationId,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    undefined,
+    '',
+    'plaintext-password',
+    123,
+    {},
+  ])('rejects invalid password hash %#', async (hash) => {
+    const h = createHarness();
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        hash,
+        reservationId,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    undefined,
+    '',
+    'invalid-reservation',
+    123,
+    {},
+  ])('rejects invalid reservation %#', async (reservation) => {
+    const h = createHarness();
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        PASSWORD_HASH,
+        reservation,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'GOOGLE_LOGIN',
+    'GOOGLE_CHALLENGE',
+    'GOOGLE_ENROLLMENT',
+    'SESSION_RESTORE',
+    'SESSION_REFRESH',
+    'SESSION_LOGOUT',
+    'PASSWORD_RESET',
+    'SESSION_RECOVERY',
+    'UNKNOWN',
+  ])('rejects incorrect operation purpose %s', async (kind) => {
+    const h = createHarness();
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        PASSWORD_HASH,
+        reservationId,
+        { ...proof(), expectedKind: kind },
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.generate).not.toHaveBeenCalled();
+  });
+
+  it('rejects refresh credential generation failure', async () => {
+    const h = createHarness();
+
+    h.generate.mockImplementationOnce(() => {
+      throw new Error('Synthetic generation failure');
+    });
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        PASSWORD_HASH,
+        reservationId,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.createSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects generated refresh hash mismatch', async () => {
+    const h = createHarness();
+
+    h.hashPresentedToken.mockReturnValueOnce(
+      '0'.repeat(64),
+    );
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        PASSWORD_HASH,
+        reservationId,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).not.toHaveBeenCalled();
+    expect(h.createSession).not.toHaveBeenCalled();
+  });
+
+  it('does not retry a failed enclosing transaction', async () => {
+    const h = createHarness();
+
+    h.transaction.mockRejectedValueOnce(
+      new Error('Synthetic transaction failure'),
+    );
+
+    await expect(
+      h.service.createCoordinatedPasswordSession(
+        USER_ID,
+        PASSWORD_HASH,
+        reservationId,
+        proof(),
+      ),
+    ).rejects.toThrow();
+
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+    expect(h.createSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed context credentials before session creation',
+    async () => {
+      const h = createHarness();
+
+      const invalid = {
+        ...proof(),
+        context: {
+          ...proof().context,
+          credential: 'invalid',
+        },
+      };
+
+      await expect(
+        h.service.createCoordinatedPasswordSession(
+          USER_ID,
+          PASSWORD_HASH,
+          reservationId,
+          invalid,
+        ),
+      ).rejects.toThrow();
+
+      expect(h.createSession).not.toHaveBeenCalled();
+      expect(h.findUser).not.toHaveBeenCalled();
+    },
+  );
+});

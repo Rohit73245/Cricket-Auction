@@ -1,3 +1,5 @@
+import { PRODUCTION_COORDINATED_AUTH } from '../config/production-coordinated-auth.config';
+
 import {
   APP_INITIALIZER,
 } from '@angular/core';
@@ -30,6 +32,15 @@ describe('Authentication startup integration', () => {
     TestBed.configureTestingModule({
       providers: [
         ...appConfig.providers,
+        // This suite retains the original legacy compatibility contract.
+        {
+          provide: PRODUCTION_COORDINATED_AUTH,
+          useValue: false,
+        },
+        {
+          provide: AuthStartupService,
+          useClass: AuthStartupService,
+        },
         {
           provide: AuthSessionService,
           useValue: { restoreSession },

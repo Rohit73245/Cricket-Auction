@@ -1313,14 +1313,59 @@ describe('Login component', () => {
       expect(openRoute).not.toHaveBeenCalled();
     });
 
-    it('does not open registration during recovery', async () => {
+    it('allows registration navigation without clearing recovery restrictions', async () => {
       createComponent();
 
-      TestBed.inject(AuthRecoveryService).requireRecovery();
+      const recovery = TestBed.inject(AuthRecoveryService);
+      recovery.requireRecovery();
+
+      validCredentials();
+
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.canSubmit()).toBe(false);
+      expect(component.googleButtonAllowed()).toBe(false);
 
       await component.openRegistration();
 
-      expect(openRoute).not.toHaveBeenCalled();
+      expect(openRoute).toHaveBeenCalledExactlyOnceWith(
+        ['/register'],
+        {
+          queryParams: {
+            returnUrl: '/player-stats',
+          },
+        },
+      );
+
+      expect(recovery.required()).toBe(true);
+      expect(component.recoveryRequired()).toBe(true);
+      expect(component.canSubmit()).toBe(false);
+      expect(component.googleButtonAllowed()).toBe(false);
+
+      await component.submit();
+
+      expect(login).not.toHaveBeenCalled();
+    });
+
+    it('does not open registration during an active recovery retry', async () => {
+      createComponent();
+
+      const recovery = TestBed.inject(AuthRecoveryService);
+      recovery.requireRecovery();
+
+      const retrying = vi
+        .spyOn(component, 'recoveryRetrying')
+        .mockReturnValue(true);
+
+      try {
+        await component.openRegistration();
+
+        expect(openRoute).not.toHaveBeenCalled();
+        expect(recovery.required()).toBe(true);
+        expect(component.canSubmit()).toBe(false);
+        expect(component.googleButtonAllowed()).toBe(false);
+      } finally {
+        retrying.mockRestore();
+      }
     });
   });
 

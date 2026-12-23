@@ -82,6 +82,8 @@ export class GoogleChallengeConsumptionService {
             WHERE "nonceHash" = ${nonceHash}
               AND "browserBindingHash" = ${browserBindingHash}
               AND "consumedAt" IS NULL
+              AND "operationId" IS NULL
+              AND "cookieSlot" IS NULL
             FOR UPDATE
           `;
 
@@ -110,6 +112,8 @@ export class GoogleChallengeConsumptionService {
               AND challenge."nonceHash" = ${nonceHash}
               AND challenge."browserBindingHash" = ${browserBindingHash}
               AND challenge."consumedAt" IS NULL
+              AND challenge."operationId" IS NULL
+              AND challenge."cookieSlot" IS NULL
               AND challenge."createdAt" <= challenge_time."now"
               AND challenge."expiresAt" > challenge_time."now"
           `;

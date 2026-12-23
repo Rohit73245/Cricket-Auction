@@ -1,3 +1,7 @@
+import {
+  isLockedLegacyRefreshSession,
+} from './legacy-refresh-isolation.policy.js';
+
 import type {
   Prisma,
 } from '../../../generated/prisma/client.js';
@@ -105,6 +109,16 @@ export async function replaceLockedRefreshToken(
 
   // The candidate hash lock may have blocked.
   // Revalidate using fresh trusted server time.
+  if (
+    !(await isLockedLegacyRefreshSession(
+      tx,
+      session.userId,
+      session.sessionId,
+    ))
+  ) {
+    return INVALID;
+  }
+
   const checked = await revalidateLockedSession(
     tx,
     session.userId,
@@ -176,6 +190,13 @@ export async function replaceLockedRefreshToken(
       id: session.sessionId,
       userId: session.userId,
       refreshTokenHash: presentedHash,
+      browserContextId: null,
+      AND: [
+        { refreshCookieSlot: null },
+        { creationOperationId: null },
+      ],
+      refreshGeneration: null,
+      isContextAuthoritative: false,
       revokedAt: null,
       expiresAt: {
         gt: mutationAt,

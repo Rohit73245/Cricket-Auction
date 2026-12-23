@@ -96,7 +96,22 @@ function fixture() {
 
   const tx = {
     authSession: {
-      findUnique,
+      findUnique: (args: {
+        select?: { browserContextId?: boolean };
+      }) => {
+        if (args.select?.browserContextId === true) {
+          return Promise.resolve({
+        id: SESSION_ID,
+        userId: USER_ID,
+        browserContextId: null,
+        refreshCookieSlot: null,
+        refreshGeneration: null,
+        isContextAuthoritative: false,
+        creationOperationId: null,
+          });
+        }
+        return Reflect.apply(findUnique, undefined, [args]);
+      },
       update,
       updateMany,
     },
@@ -202,6 +217,13 @@ describe('Locked replay revocation policy', () => {
         id: SESSION_ID,
         userId: USER_ID,
         refreshTokenHash: CURRENT_HASH,
+        browserContextId: null,
+        AND: [
+          { refreshCookieSlot: null },
+          { creationOperationId: null },
+        ],
+        refreshGeneration: null,
+        isContextAuthoritative: false,
         revokedAt: null,
         expiresAt: {
           gt: new Date(NOW),

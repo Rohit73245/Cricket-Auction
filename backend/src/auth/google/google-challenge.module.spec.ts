@@ -1,3 +1,7 @@
+import {
+  GoogleChallengeAcknowledgementService,
+} from './google-challenge-acknowledgement.service.js';
+
 import 'reflect-metadata';
 
 import {
@@ -130,13 +134,14 @@ describe('GoogleChallengeModule', () => {
     ]);
   });
 
-  it('exports only the four public challenge services', () => {
+  it('exports only the five public challenge services', () => {
     expect(
       Reflect.getMetadata(
         MODULE_METADATA.EXPORTS,
         GoogleChallengeModule,
       ),
     ).toEqual([
+      GoogleChallengeAcknowledgementService,
       GoogleChallengeIssuanceService,
       GoogleChallengeConsumptionService,
       GoogleChallengePreflightService,
@@ -162,7 +167,7 @@ describe('GoogleChallengeModule', () => {
     ).toEqual([]);
   });
 
-  it('registers exactly five providers', () => {
+  it('registers exactly six providers', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       GoogleChallengeModule,
@@ -173,6 +178,7 @@ describe('GoogleChallengeModule', () => {
         (provider: any) => provider.provide ?? provider,
       ),
     ).toEqual([
+      GoogleChallengeAcknowledgementService,
       GoogleChallengeSecretService,
       GoogleChallengeIssuanceService,
       GoogleChallengeConsumptionService,

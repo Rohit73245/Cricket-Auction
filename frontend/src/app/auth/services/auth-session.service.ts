@@ -1,6 +1,7 @@
 import {
   inject,
   Injectable,
+  Injector,
 } from '@angular/core';
 
 import {
@@ -27,6 +28,22 @@ import {
 import {
   SessionValidationRestrictionService,
 } from './session-validation-restriction.service';
+
+import {
+  BrowserRevocationRestriction,
+} from '../coordination/browser-revocation-restriction.service';
+
+import {
+  PRODUCTION_COORDINATED_AUTH,
+} from '../config/production-coordinated-auth.config';
+
+import {
+  BrowserAuthCoordinationService,
+} from '../coordination/browser-auth-coordination.service';
+
+import {
+  CoordinatedAuthStartupService,
+} from '../coordination/coordinated-auth-startup.service';
 
 export type SessionOperationResult =
   | Readonly<{ kind: 'AUTHENTICATED' }>
@@ -85,6 +102,16 @@ interface SessionOperation {
   providedIn: 'root',
 })
 export class AuthSessionService {
+  readonly #injector = inject(Injector);
+
+  readonly #productionCoordinated = inject(
+    PRODUCTION_COORDINATED_AUTH,
+  );
+
+  readonly #revocationRestriction = inject(
+    BrowserRevocationRestriction,
+  );
+
   #exclusiveOperation = false;
 
   /**
@@ -152,13 +179,32 @@ export class AuthSessionService {
     result: SessionOperationResult;
   }> | null = null;
 
+
+  /**
+   * Read-only eligibility check for automatic inspection.
+   *
+   * Never clears an interrupted refresh barrier.
+   */
+  hasInterruptedRefreshBarrier(): boolean {
+    const lifecycleId = this.#state.getSessionLifecycleId();
+
+    return (
+      lifecycleId !== null &&
+      this.#refreshBarrier !== null &&
+      this.#refreshBarrier.lifecycleId === lifecycleId
+    );
+  }
+
   /**
    * Restore an existing browser session once.
    *
    * Repeated calls share an active restoration operation.
    */
   restoreSession(): Promise<SessionOperationResult> {
-    if (this.isValidationRestricted()) {
+    if (
+      this.#revocationRestriction.required() ||
+      this.isValidationRestricted()
+    ) {
       return Promise.resolve(UNAVAILABLE);
     }
 
@@ -204,7 +250,10 @@ export class AuthSessionService {
    * account, including when its access token has expired.
    */
   refreshSession(): Promise<SessionOperationResult> {
-    if (this.isValidationRestricted()) {
+    if (
+      this.#revocationRestriction.required() ||
+      this.isValidationRestricted()
+    ) {
       return Promise.resolve(UNAVAILABLE);
     }
 
@@ -412,6 +461,25 @@ export class AuthSessionService {
     const lifecycleId =
       this.#state.getSessionLifecycleId();
 
+    // A restriction may have been established after the
+    // operation was registered but before deferred execution.
+    if (this.#revocationRestriction.required()) {
+      return this.finishRestrictedLegacyOperation(
+        generation,
+        mode,
+        lifecycleId,
+        false,
+      );
+    }
+
+    if (this.#productionCoordinated) {
+      return this.executeCoordinated(
+        generation,
+        mode,
+        lifecycleId,
+      );
+    }
+
     try {
       let response;
 
@@ -439,6 +507,17 @@ export class AuthSessionService {
         return SUPERSEDED;
       }
 
+      // A transmitted legacy mutation is not authority to
+      // adopt credentials after recovery becomes restricted.
+      if (this.#revocationRestriction.required()) {
+        return this.finishRestrictedLegacyOperation(
+          generation,
+          mode,
+          lifecycleId,
+          true,
+        );
+      }
+
       const credentials =
         parseAccessCredentialsResponse(response);
 
@@ -453,6 +532,15 @@ export class AuthSessionService {
 
         if (!this.#state.isCurrentGeneration(generation)) {
           return SUPERSEDED;
+        }
+
+        if (this.#revocationRestriction.required()) {
+          return this.finishRestrictedLegacyOperation(
+            generation,
+            mode,
+            lifecycleId,
+            true,
+          );
         }
 
         if (account.id !== credentials.userId) {
@@ -491,6 +579,17 @@ export class AuthSessionService {
         return SUPERSEDED;
       }
 
+      // Do not interpret a legacy rejection as authority
+      // to clear an authenticated session while restricted.
+      if (this.#revocationRestriction.required()) {
+        return this.finishRestrictedLegacyOperation(
+          generation,
+          mode,
+          lifecycleId,
+          true,
+        );
+      }
+
       const result = this.classifyFailure(error);
 
       if (
@@ -527,6 +626,176 @@ export class AuthSessionService {
 
       return result;
     }
+  }
+
+  /**
+   * Production coordinated session transport.
+   *
+   * State adoption is owned by the existing lock-held
+   * coordination implementation, not by this router.
+   * Every uncertain outcome remains fail closed.
+   */
+  private async executeCoordinated(
+    generation: number,
+    mode: 'RESTORE' | 'REFRESH',
+    lifecycleId: number | null,
+  ): Promise<SessionOperationResult> {
+    const current = (): boolean =>
+      this.#state.isCurrentGeneration(generation) &&
+      this.#state.getSessionLifecycleId() === lifecycleId;
+
+    const unsuccessful = (): SessionOperationResult => {
+      if (!current()) {
+        return SUPERSEDED;
+      }
+
+      if (
+        mode === 'RESTORE' &&
+        this.#state.status() === 'RESTORING'
+      ) {
+        this.#state.finishAsAnonymous(generation);
+      }
+
+      if (
+        mode === 'REFRESH' &&
+        lifecycleId !== null
+      ) {
+        // A coordinated mutation may already have
+        // committed. Do not permit automatic replay.
+        this.#refreshBarrier = Object.freeze({
+          lifecycleId,
+          result: UNAVAILABLE,
+        });
+      }
+
+      return UNAVAILABLE;
+    };
+
+    try {
+      if (
+        !current() ||
+        this.#revocationRestriction.required() ||
+        this.isValidationRestricted()
+      ) {
+        return unsuccessful();
+      }
+
+      const coordination = this.#injector.get(
+        BrowserAuthCoordinationService,
+      );
+
+      let result;
+
+      if (mode === 'RESTORE') {
+        const startup = this.#injector.get(
+          CoordinatedAuthStartupService,
+        );
+
+        if (
+          lifecycleId !== null ||
+          this.#state.status() !== 'RESTORING' ||
+          startup.result() !== 'RESTORATION_REQUIRED'
+        ) {
+          return unsuccessful();
+        }
+
+        result = await coordination.executeRestore({
+          generation,
+          lifecycleId: null,
+          mode: 'ESTABLISH',
+        });
+      } else {
+        const userId = this.#state.account()?.id;
+        const sessionId = this.#state.getServerSessionId();
+        const evidence = this.#state.getAccessTokenForRefresh();
+
+        if (
+          lifecycleId === null ||
+          this.#state.status() !== 'AUTHENTICATED' ||
+          typeof userId !== 'string' ||
+          userId.length === 0 ||
+          sessionId === null ||
+          evidence === null ||
+          !current()
+        ) {
+          return unsuccessful();
+        }
+
+        result = await coordination.executeRefresh(
+          {
+            generation,
+            lifecycleId,
+            mode: 'REFRESH',
+          },
+          evidence,
+          userId,
+          sessionId,
+        );
+      }
+
+      if (
+        result.kind === 'COMPLETED' &&
+        result.value.kind === 'SESSION_FINALIZED'
+      ) {
+        const adopted = result.value.session;
+
+        const expectedLifecycle =
+          mode === 'RESTORE'
+            ? generation + 1
+            : lifecycleId;
+
+        if (
+          !this.#revocationRestriction.required() &&
+          !this.isValidationRestricted() &&
+          this.#state.status() === 'AUTHENTICATED' &&
+          this.#state.getGeneration() === generation + 1 &&
+          this.#state.getSessionLifecycleId() === expectedLifecycle &&
+          this.#state.account()?.id === adopted.userId &&
+          this.#state.getServerSessionId() === adopted.sessionId
+        ) {
+          return AUTHENTICATED;
+        }
+      }
+
+      return unsuccessful();
+    } catch {
+      return unsuccessful();
+    }
+  }
+
+  private finishRestrictedLegacyOperation(
+    generation: number,
+    mode: 'RESTORE' | 'REFRESH',
+    lifecycleId: number | null,
+    transmitted: boolean,
+  ): SessionOperationResult {
+    if (!this.#state.isCurrentGeneration(generation)) {
+      return SUPERSEDED;
+    }
+
+    // Only finish the exact unauthenticated restoration
+    // attempt; never clear an existing authenticated session.
+    if (
+      mode === 'RESTORE' &&
+      this.#state.status() === 'RESTORING'
+    ) {
+      this.#state.finishAsAnonymous(generation);
+    }
+
+    // A transmitted refresh may have rotated its credential.
+    // Never automatically repeat it for the same lifecycle.
+    if (
+      mode === 'REFRESH' &&
+      transmitted &&
+      lifecycleId !== null
+    ) {
+      this.#refreshBarrier = Object.freeze({
+        lifecycleId,
+        result: UNAVAILABLE,
+      });
+    }
+
+    return UNAVAILABLE;
   }
 
   private blockSupersededRefresh(

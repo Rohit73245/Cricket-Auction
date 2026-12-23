@@ -1,4 +1,5 @@
 import { AuthRecoveryService } from './auth-recovery.service';
+import { BrowserRevocationRestriction } from '../coordination/browser-revocation-restriction.service';
 import { TestBed } from '@angular/core/testing';
 
 import {
@@ -1057,6 +1058,171 @@ describe('GoogleButtonCoordinatorService', () => {
 
 
   describe('shared authentication recovery restriction', () => {
+    it('retains only an existing pending challenge during a current startup inspection', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      expect(workflow.requestChallenge).toHaveBeenCalledTimes(1);
+
+      const restriction = TestBed.inject(BrowserRevocationRestriction);
+      const recovery = TestBed.inject(AuthRecoveryService);
+
+      const inspection = restriction.beginStartupInspection(() => 1n);
+
+      expect(recovery.required()).toBe(true);
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(true);
+
+      expect(api.initialize).not.toHaveBeenCalled();
+      expect(renderer.render).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+
+      expect(await mount()).toBe(false);
+
+      expect(restriction.confirmStartupInspection(inspection)).toBe(true);
+      expect(recovery.required()).toBe(false);
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      pending.resolve(challenge());
+
+      expect(await operation).toBe(true);
+      expect(api.initialize).toHaveBeenCalledTimes(1);
+      expect(workflow.requestChallenge).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retain a pending mount when independent recovery is required', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      const restriction = TestBed.inject(BrowserRevocationRestriction);
+      const recovery = TestBed.inject(AuthRecoveryService);
+
+      const inspection = restriction.beginStartupInspection(() => 1n);
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(true);
+
+      recovery.requireRecovery();
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      expect(restriction.confirmStartupInspection(inspection)).toBe(true);
+      expect(recovery.required()).toBe(true);
+
+      pending.resolve(challenge());
+
+      expect(await operation).toBe(false);
+      expect(api.initialize).not.toHaveBeenCalled();
+      expect(workflow.authenticate).not.toHaveBeenCalled();
+    });
+
+    it('does not retain a mount after startup inspection invalidation', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      let revision = 1n;
+
+      const restriction = TestBed.inject(BrowserRevocationRestriction);
+
+      restriction.beginStartupInspection(() => revision);
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(true);
+
+      revision = 2n;
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      pending.resolve(challenge());
+
+      expect(await operation).toBe(false);
+      expect(api.initialize).not.toHaveBeenCalled();
+    });
+
+    it('does not retain an obsolete authentication generation', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      const restriction = TestBed.inject(BrowserRevocationRestriction);
+
+      restriction.beginStartupInspection(() => 1n);
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(true);
+
+      generation += 1;
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      pending.resolve(challenge());
+
+      expect(await operation).toBe(false);
+      expect(api.initialize).not.toHaveBeenCalled();
+    });
+
+    it('preserves scoped cancellation during transient inspection', async () => {
+      setup();
+
+      const pending = deferred<GoogleChallengeResult>();
+      workflow.requestChallenge.mockReturnValue(pending.promise);
+
+      const operation = mount();
+
+      for (let index = 0; index < 5; index += 1) {
+        await Promise.resolve();
+      }
+
+      const restriction = TestBed.inject(BrowserRevocationRestriction);
+
+      const inspection = restriction.beginStartupInspection(() => 1n);
+
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(true);
+
+      const owner = workflow.requestChallenge.mock.calls[0][0];
+
+      coordinator.unmount(parent);
+
+      expect(workflow.cancelOwnedAttempt).toHaveBeenCalledWith(owner);
+      expect(coordinator.canRetainPendingChallengeMount()).toBe(false);
+
+      expect(restriction.confirmStartupInspection(inspection)).toBe(true);
+
+      pending.resolve(challenge());
+
+      expect(await operation).toBe(false);
+      expect(api.initialize).not.toHaveBeenCalled();
+    });
+
     it('blocks mounting before any startup or SDK work', async () => {
       setup();
 

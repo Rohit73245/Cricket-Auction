@@ -23,8 +23,10 @@ function unavailable(): Error {
 /**
  * Bounded maintenance of expired Google enrollments.
  *
- * Both consumed and unused enrollments become eligible
- * only after expiration. Locked rows are skipped.
+ * Both consumed and unused legacy enrollments become
+ * eligible only after expiration. Locked rows are skipped.
+ * Operation-bound records are retained for coordinated
+ * recovery and dedicated operation-aware maintenance.
  *
  * No account, session or authentication-token records
  * are modified by this service.
@@ -71,6 +73,7 @@ export class GoogleEnrollmentCleanupService {
               FROM "AuthGoogleEnrollment" AS enrollment
               CROSS JOIN cleanup_time
               WHERE enrollment."expiresAt" <= cleanup_time."now"
+              AND enrollment."operationId" IS NULL
               ORDER BY enrollment."expiresAt" ASC,
                        enrollment."id" ASC
               LIMIT ${GOOGLE_ENROLLMENT_CLEANUP_POLICY.maximumBatchSize}
@@ -80,6 +83,7 @@ export class GoogleEnrollmentCleanupService {
             USING expired, cleanup_time
             WHERE enrollment."id" = expired."id"
               AND enrollment."expiresAt" <= cleanup_time."now"
+              AND enrollment."operationId" IS NULL
           `;
 
           if (

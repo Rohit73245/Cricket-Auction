@@ -33,6 +33,22 @@ import { authInterceptor } from './auth/http/auth.interceptor';
 import { AuthStartupService } from './auth/services/auth-startup.service';
 
 import {
+  BrowserSessionInspectionObserver,
+} from './auth/coordination/browser-session-inspection-observer.service';
+
+import {
+  ProductionAuthStartupService,
+} from './auth/services/production-auth-startup.service';
+
+import {
+  PRODUCTION_COORDINATED_AUTH,
+} from './auth/config/production-coordinated-auth.config';
+
+import {
+  productionAuthTransportInterceptor,
+} from './auth/http/production-auth-transport.interceptor';
+
+import {
   VerificationNavigationService,
 } from './auth/navigation/verification-navigation.service';
 
@@ -44,6 +60,14 @@ import { googleClientEnvironment } from './auth/config/google-client.environment
 
 export const appConfig: ApplicationConfig = {
   providers: [
+    {
+      provide: PRODUCTION_COORDINATED_AUTH,
+      useValue: true,
+    },
+    {
+      provide: AuthStartupService,
+      useExisting: ProductionAuthStartupService,
+    },
     {
       provide: GOOGLE_CLIENT_ID,
       useValue: isValidGoogleClientId(googleClientEnvironment.clientId)
@@ -66,11 +90,15 @@ export const appConfig: ApplicationConfig = {
       useClass: VerificationLocationStrategy,
     },
     provideHttpClient(
-      withInterceptors([authInterceptor]),
+      withInterceptors([
+        productionAuthTransportInterceptor,
+        authInterceptor,
+      ]),
     ),
     provideAppInitializer(() => {
       inject(VerificationNavigationService).start();
       inject(AuthStartupService).start();
+      inject(BrowserSessionInspectionObserver).start();
     }),
   ],
 };

@@ -136,6 +136,17 @@ function deferred() {
 function fixture() {
   const tx = Object.freeze({
     syntheticTransaction: true,
+    authSession: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: SESSION_ID,
+        userId: USER_ID,
+        browserContextId: null,
+        refreshCookieSlot: null,
+        refreshGeneration: null,
+        isContextAuthoritative: false,
+        creationOperationId: null,
+      }),
+    },
   });
 
   const events: string[] = [];
@@ -1556,4 +1567,77 @@ describe('SessionRotationService', () => {
     });
   });
 
+});
+
+
+describe('Legacy coordinated-session isolation', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it.each([
+    { browserContextId: SESSION_ID },
+    { refreshCookieSlot: 'a'.repeat(64) },
+    { refreshGeneration: 0n },
+    { isContextAuthoritative: true },
+    { creationOperationId: SESSION_ID },
+  ])('rejects coordinated metadata %#', async (metadata) => {
+    const f = fixture();
+
+    f.tx.authSession.findUnique.mockResolvedValue({
+      id: SESSION_ID,
+      userId: USER_ID,
+      browserContextId: null,
+      refreshCookieSlot: null,
+      refreshGeneration: null,
+      isContextAuthoritative: false,
+      creationOperationId: null,
+      ...metadata,
+    });
+
+    await expectError(
+      f.service.rotate(TOKEN),
+      401,
+      INVALID_MESSAGE,
+    );
+
+    expect(mocks.lockUser).toHaveBeenCalledOnce();
+    expect(mocks.lockSession).toHaveBeenCalledOnce();
+    expect(mocks.revalidate).not.toHaveBeenCalled();
+    expect(f.increment).not.toHaveBeenCalled();
+    expectNoMutation();
+  });
+
+  it('rejects a missing session without mutation', async () => {
+    const f = fixture();
+
+    f.tx.authSession.findUnique.mockResolvedValue(null);
+
+    await expectError(
+      f.service.rotate(TOKEN),
+      401,
+      INVALID_MESSAGE,
+    );
+
+    expectNoMutation();
+    expect(f.increment).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when isolation storage fails', async () => {
+    const f = fixture();
+
+    f.tx.authSession.findUnique.mockRejectedValue(
+      new Error('Synthetic isolation failure'),
+    );
+
+    await expectError(
+      f.service.rotate(TOKEN),
+      503,
+      UNAVAILABLE_MESSAGE,
+    );
+
+    expectNoMutation();
+    expect(f.increment).not.toHaveBeenCalled();
+    expect(f.events).not.toContain('commit');
+  });
 });

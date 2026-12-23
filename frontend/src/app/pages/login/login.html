@@ -12,13 +12,13 @@
         <button
           type="button"
           class="secondary-button"
-          [disabled]="recoveryRetrying() || !hasRecoveryCredential()"
+          [disabled]="recoveryRetrying() || !hasRecoveryAction()"
           (click)="retrySessionRecovery()"
         >
           {{ recoveryRetrying() ? 'Recovering session…' : 'Retry session recovery' }}
         </button>
 
-        @if (!hasRecoveryCredential()) {
+        @if (!hasRecoveryAction()) {
           <p>A usable recovery credential is unavailable.</p>
         }
       </div>
@@ -137,7 +137,7 @@
       <div
         appGoogleButton
         #googleButton="appGoogleButton"
-        [googleButtonEnabled]="googleButtonAllowed()"
+        [googleButtonEnabled]="googleButtonMountAllowed()"
         (googleResult)="handleGoogleResult($event)"
         style="width: 100%;"
       ></div>
@@ -167,7 +167,7 @@
         <button
           type="button"
           class="secondary-button"
-          [disabled]="submitting() || googleAuthenticating() || recoveryRequired()"
+          [disabled]="submitting() || googleAuthenticating() || recoveryRetrying()"
           (click)="openRegistration()"
         >
           Create account

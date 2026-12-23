@@ -75,10 +75,16 @@ export class Register {
 
   private readonly recovery = inject(AuthRecoveryService);
 
-  readonly recoveryRequired = this.recovery.required;
+  readonly recoveryRequired =
+    this.recovery.recoveryActionRequired ??
+    this.recovery.required;
 
   readonly recoveryRetrying = this.recovery.retrying;
   readonly hasRecoveryCredential =
+    this.recovery.hasRecoveryCredential;
+
+  readonly hasRecoveryAction =
+    this.recovery.hasRecoveryAction ??
     this.recovery.hasRecoveryCredential;
 
   readonly recoveryFeedback = signal('');
@@ -136,7 +142,7 @@ export class Register {
       this.destroyed ||
       this.submitting() ||
       this.googleAuthenticating() ||
-      this.recoveryRequired()
+      this.recoveryRetrying()
     ) {
       return;
     }
@@ -538,6 +544,17 @@ export class Register {
         this.googleAuthenticating() &&
         this.authState.status() === 'AUTHENTICATED'
       )
+    ),
+  );
+
+  readonly googleButtonMountAllowed = computed(() =>
+    this.googleButtonAllowed() ||
+    (
+      !this.submitting() &&
+      !this.registered() &&
+      !this.googleCompleted() &&
+      this.authState.status() === 'ANONYMOUS' &&
+      (this.googleCoordinator.canRetainPendingChallengeMount?.() ?? false)
     ),
   );
 

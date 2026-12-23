@@ -14,7 +14,11 @@ export type AuthRateLimitOperation =
   | 'refreshToken'
   | 'logout'
   | 'ownAccount'
-  | 'usernameAvailability';
+  | 'usernameAvailability'
+  | 'coordinatedContextPrepare'
+  | 'coordinatedContextConfirm'
+  | 'coordinatedOperationPrepare'
+  | 'coordinatedOperationConfirm';
 
 export interface AuthIpRateLimitPolicy {
   readonly limit: number;
@@ -93,6 +97,26 @@ export const AUTH_IP_RATE_LIMITS = Object.freeze({
     30,
     ONE_MINUTE,
   ),
+  coordinatedContextPrepare: createIpPolicy(
+    30,
+    FIFTEEN_MINUTES,
+  ),
+
+  coordinatedContextConfirm: createIpPolicy(
+    120,
+    ONE_MINUTE,
+  ),
+
+  coordinatedOperationPrepare: createIpPolicy(
+    120,
+    ONE_MINUTE,
+  ),
+
+  coordinatedOperationConfirm: createIpPolicy(
+    120,
+    ONE_MINUTE,
+  ),
+
 } satisfies Record<
   AuthRateLimitOperation,
   AuthIpRateLimitPolicy

@@ -73,6 +73,9 @@ const EXPECTED_READINESS_TABLES = [
   'AuthLoginAttempt',
   'AuthGoogleChallenge',
   'AuthGoogleEnrollment',
+  'AuthBrowserContext',
+  'AuthOperation',
+  'AuthPreparationRequest',
 ];
 
 function createPrismaMock() {
@@ -209,7 +212,7 @@ describe('Account login cleanup production-representative graph', () => {
         .toEqual(EXPECTED_READINESS_TABLES);
 
       expect(prisma.$queryRaw)
-        .toHaveBeenCalledTimes(9);
+        .toHaveBeenCalledTimes(EXPECTED_READINESS_TABLES.length);
 
       await context?.close();
       context = undefined;

@@ -6,25 +6,15 @@ import {
   Logger,
 } from '@nestjs/common';
 
-import {
-  AccountLookupService,
-} from '../account/account-lookup.service.js';
+import { AccountLookupService } from '../account/account-lookup.service.js';
 
-import {
-  isValidUserId,
-} from '../account/account-id.policy.js';
+import { isValidUserId } from '../account/account-id.policy.js';
 
-import {
-  normalizeEmail,
-} from '../validation/account-validation.policy.js';
+import { normalizeEmail } from '../validation/account-validation.policy.js';
 
-import {
-  AccountEmailRateLimitService,
-} from '../rate-limit/account-email-rate-limit.service.js';
+import { AccountEmailRateLimitService } from '../rate-limit/account-email-rate-limit.service.js';
 
-import {
-  PasswordResetDeliveryService,
-} from '../email/password-reset-delivery.service.js';
+import { PasswordResetDeliveryService } from '../email/password-reset-delivery.service.js';
 
 export type ForgotPasswordResult = Readonly<{
   message: string;
@@ -44,16 +34,14 @@ const RESPONSE: ForgotPasswordResult = Object.freeze({
  * Account existence, eligibility, cooldown, throttling
  * and delivery outcomes must not change the response.
  *
- * IMPORTANT: Identical responses alone do not prevent
- * timing-based account enumeration. Awaited email
- * delivery remains a production activation blocker
- * until that timing risk is addressed.
+ * Public HTTP callers must use bounded asynchronous admission.
+ * This internal workflow intentionally awaits processing and
+ * delivery. Identical responses alone do not eliminate timing
+ * leakage; deployment verification remains necessary.
  */
 @Injectable()
 export class ForgotPasswordWorkflowService {
-  private readonly logger = new Logger(
-    ForgotPasswordWorkflowService.name,
-  );
+  private readonly logger = new Logger(ForgotPasswordWorkflowService.name);
 
   constructor(
     @Inject(AccountLookupService)
@@ -68,17 +56,13 @@ export class ForgotPasswordWorkflowService {
 
   private warn(): void {
     try {
-      this.logger.warn(
-        'Password reset email delivery could not be confirmed.',
-      );
+      this.logger.warn('Password reset email delivery could not be confirmed.');
     } catch {
       // Logging failures must not alter the public response.
     }
   }
 
-  async request(
-    presentedEmail: unknown,
-  ): Promise<ForgotPasswordResult> {
+  async request(presentedEmail: unknown): Promise<ForgotPasswordResult> {
     const email = normalizeEmail(presentedEmail);
 
     if (email === null) {
@@ -86,8 +70,7 @@ export class ForgotPasswordWorkflowService {
     }
 
     try {
-      const account =
-        await this.accounts.findForAuthentication(email);
+      const account = await this.accounts.findForAuthentication(email);
 
       if (account === null) {
         return RESPONSE;
@@ -101,10 +84,7 @@ export class ForgotPasswordWorkflowService {
       const userId = account.id.toLowerCase();
 
       try {
-        await this.accountRateLimit.assertAllowed(
-          'forgotPassword',
-          userId,
-        );
+        await this.accountRateLimit.assertAllowed('forgotPassword', userId);
       } catch (error) {
         if (
           !(error instanceof HttpException) ||

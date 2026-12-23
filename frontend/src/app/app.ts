@@ -8,10 +8,11 @@ import {
 import { AppHeader } from './components/app-header/app-header';
 import { ThemeService } from './services/theme';
 import { AuthHeader } from './components/auth-header/auth-header';
+import { AuthenticatedRecoveryPanel } from './auth/components/authenticated-recovery-panel';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, AppHeader, AuthHeader],
+  imports: [RouterOutlet, AppHeader, AuthHeader, AuthenticatedRecoveryPanel],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

@@ -320,6 +320,8 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  authOperations AuthOperation[] @relation("AuthOperationUser")
 }
 
 model AuthSession {
@@ -337,8 +339,20 @@ model AuthSession {
 
   refreshTokenHistory AuthRefreshTokenHistory[]
 
+  browserContextId            String? @db.Uuid
+  refreshCookieSlot           String? @unique @db.VarChar(64)
+  refreshGeneration           BigInt?
+  isContextAuthoritative      Boolean @default(false)
+  authorityReleasedAtRevision BigInt?
+  creationOperationId         String? @unique @db.Uuid
+
+  browserContext    AuthBrowserContext? @relation(fields: [browserContextId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creationOperation AuthOperation?      @relation("AuthSessionCreationOperation", fields: [creationOperationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authOperations    AuthOperation[]     @relation("AuthOperationSession")
+
   @@index([userId, revokedAt])
   @@index([expiresAt])
+  @@index([browserContextId])
 }
 
 model AuthIdentity {
@@ -374,14 +388,20 @@ model AuthToken {
 
 model AuthRefreshTokenHistory {
   id         String      @id @default(uuid()) @db.Uuid
-  sessionId  String @db.Uuid
+  sessionId  String      @db.Uuid
   tokenHash  String      @unique
   consumedAt DateTime
   session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
+  refreshCookieSlot   String? @unique @db.VarChar(64)
+  refreshGeneration   BigInt?
+  rotationOperationId String? @unique @db.Uuid
+
+  rotationOperation AuthOperation? @relation("AuthRefreshRotationOperation", fields: [rotationOperationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([sessionId, refreshGeneration])
   @@index([sessionId])
 }
-
 
 // Account-level password login rate limiting
 
@@ -412,14 +432,19 @@ model AuthLoginAttempt {
 
   throttle AuthLoginThrottle @relation(fields: [throttleKey], references: [key], onDelete: Cascade)
 
+  @@unique([throttleKey, failureSequence])
   @@index([throttleKey, status, expiresAt])
   @@index([expiresAt])
-  @@unique([throttleKey, failureSequence])
 }
 
 // Short-lived, browser-bound Google authentication challenge.
 // Raw nonces and browser-binding secrets are never persisted.
 model AuthGoogleChallenge {
+  consumptionOperationId    String?        @unique @db.Uuid
+  consumptionGoogleSubject  String?        @db.VarChar(255)
+  consumptionIdentityDigest String?        @db.VarChar(64)
+  consumptionOperation      AuthOperation? @relation("AuthGoogleChallengeConsumptionOperation", fields: [consumptionOperationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   id                 String    @id @default(uuid()) @db.Uuid
   nonceHash          String    @unique @db.VarChar(64)
   browserBindingHash String    @db.VarChar(64)
@@ -427,9 +452,13 @@ model AuthGoogleChallenge {
   expiresAt          DateTime
   consumedAt         DateTime?
 
+  operationId String? @unique @db.Uuid
+  cookieSlot  String? @unique @db.VarChar(64)
+
+  operation AuthOperation? @relation("AuthGoogleChallengeOperation", fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   @@index([expiresAt])
 }
-
 
 enum GoogleEnrollmentEmailOwnership {
   GOOGLE_AUTHORITATIVE
@@ -448,5 +477,140 @@ model AuthGoogleEnrollment {
   expiresAt          DateTime
   consumedAt         DateTime?
 
+  operationId String? @unique @db.Uuid
+  cookieSlot  String? @unique @db.VarChar(64)
+
+  operation AuthOperation? @relation("AuthGoogleEnrollmentOperation", fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   @@index([expiresAt])
+}
+
+// Browser-context and authentication-operation infrastructure.
+// Security-critical state transitions are enforced by transactional
+// services and PostgreSQL constraints.
+
+enum AuthBrowserContextStatus {
+  PREPARED
+  ACTIVE
+  SUPERSEDED
+  EXPIRED
+  REVOKED
+}
+
+enum AuthOperationKind {
+  EMAIL_LOGIN
+  GOOGLE_CHALLENGE
+  GOOGLE_LOGIN
+  GOOGLE_ENROLLMENT
+  SESSION_RESTORE
+  SESSION_REFRESH
+  SESSION_LOGOUT
+  PASSWORD_RESET
+  SESSION_RECOVERY
+}
+
+enum AuthOperationStatus {
+  PREPARED
+  PROCESSING
+  ACCOUNT_COMMITTED
+  COMMITTED
+  ACKNOWLEDGED
+  FAILED
+  CANCELLED
+  RECOVERY_REQUIRED
+  RECOVERED
+  HANDED_OFF
+}
+
+model AuthBrowserContext {
+  id             String                   @id @default(uuid()) @db.Uuid
+  credentialHash String                   @unique @db.VarChar(64)
+  cookieSlot     String                   @unique @db.VarChar(64)
+  status         AuthBrowserContextStatus @default(PREPARED)
+  revision       BigInt                   @default(0)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  expiresAt      DateTime
+  supersededAt   DateTime?
+
+  operations AuthOperation[]
+
+  sessions AuthSession[]
+
+  preparationRequests AuthPreparationRequest[]
+
+  @@index([status, expiresAt])
+}
+
+model AuthOperation {
+  id                      String              @id @default(uuid()) @db.Uuid
+  contextId               String?             @db.Uuid
+  kind                    AuthOperationKind
+  status                  AuthOperationStatus @default(PREPARED)
+  recoveryTokenHash       String              @unique @db.VarChar(64)
+  recoveryCookieSlot      String              @unique @db.VarChar(64)
+  expectedContextRevision BigInt?
+  userId                  String?             @db.Uuid
+  sessionId               String?             @db.Uuid
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+  expiresAt               DateTime
+  processingDeadlineAt    DateTime?
+  credentialConfirmedAt   DateTime?
+  accountCommittedAt      DateTime?
+  committedAt             DateTime?
+  acknowledgedAt          DateTime?
+  resolvedAt              DateTime?
+
+  context AuthBrowserContext? @relation(fields: [contextId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  user    User?        @relation("AuthOperationUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  session AuthSession? @relation("AuthOperationSession", fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  createdSession          AuthSession?                 @relation("AuthSessionCreationOperation")
+  rotatedRefreshHistory   AuthRefreshTokenHistory?     @relation("AuthRefreshRotationOperation")
+  googleChallenge         AuthGoogleChallenge?         @relation("AuthGoogleChallengeOperation")
+  consumedGoogleChallenge AuthGoogleChallenge?         @relation("AuthGoogleChallengeConsumptionOperation")
+  googleEnrollment        AuthGoogleEnrollment?        @relation("AuthGoogleEnrollmentOperation")
+  refreshOutcome          AuthRefreshOperationOutcome?
+
+  successorOperationId String? @unique @db.Uuid
+
+  successorOperation AuthOperation? @relation("AuthOperationEnrollmentHandoff", fields: [successorOperationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  predecessorOperation AuthOperation? @relation("AuthOperationEnrollmentHandoff")
+
+  preparationRequest AuthPreparationRequest?
+
+  @@index([contextId, status])
+  @@index([status, expiresAt])
+  @@index([userId, createdAt])
+  @@index([sessionId, createdAt])
+}
+
+enum AuthRefreshOperationOutcome {
+  REFRESH_ROTATED
+  REFRESH_REPLAY_REVOKED
+}
+
+enum AuthPreparationRequestStatus {
+  PREPARED
+  CANCELLED
+}
+
+model AuthPreparationRequest {
+  contextId       String                       @db.Uuid
+  requestId       String                       @db.Uuid
+  contextRevision BigInt
+  kind            AuthOperationKind
+  status          AuthPreparationRequestStatus
+  operationId     String?                      @unique @db.Uuid
+  createdAt       DateTime
+  cancelledAt     DateTime?
+
+  context   AuthBrowserContext @relation(fields: [contextId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operation AuthOperation?     @relation(fields: [operationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([contextId, requestId])
+  @@index([contextId, contextRevision])
 }

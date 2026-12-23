@@ -14,6 +14,7 @@ import {
 
 import {
   GoogleCredentialVerificationService,
+  getVerifiedGoogleSubject,
   type GoogleIdTokenVerifier,
 } from './google-credential-verification.service.js';
 
@@ -695,5 +696,130 @@ describe('Google credential verification - full name', () => {
       emailOwnership: 'LOCAL_VERIFICATION_REQUIRED',
       fullName: 'Synthetic Player',
     });
+  });
+});
+
+
+describe('Trusted Google verification evidence', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('recognizes the exact verified identity', async () => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    expect(getVerifiedGoogleSubject(identity, NONCE))
+      .toBe(identity.subject);
+  });
+
+  it('rejects a structurally identical copied identity', async () => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    expect(getVerifiedGoogleSubject(
+      { ...identity }, NONCE,
+    )).toBeNull();
+  });
+
+  it('rejects a fabricated identity', () => {
+    expect(getVerifiedGoogleSubject(
+      Object.freeze({
+        subject: 'fabricated-subject',
+        email: 'fixture@example.com',
+        emailOwnership: 'GOOGLE_AUTHORITATIVE',
+        fullName: null,
+      }),
+      NONCE,
+    )).toBeNull();
+  });
+
+  it('rejects evidence for a different nonce', async () => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    expect(getVerifiedGoogleSubject(
+      identity, OTHER_NONCE,
+    )).toBeNull();
+  });
+
+  it('preserves the exact case-sensitive subject', async () => {
+    const identity = await fixture(
+      CLIENT_ID, claims({ sub: 'AbC-123' }),
+    ).service.verify(CREDENTIAL, NONCE);
+
+    expect(getVerifiedGoogleSubject(identity, NONCE))
+      .toBe('AbC-123');
+  });
+
+  it('accepts evidence immediately before expiry', async () => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    vi.mocked(Date.now).mockReturnValue(
+      (NOW + 3540) * 1000 - 1,
+    );
+
+    expect(getVerifiedGoogleSubject(identity, NONCE))
+      .toBe(identity.subject);
+  });
+
+  it.each([0, 1, 60])(
+    'rejects evidence at or after expiry: %s',
+    async (offset) => {
+      const identity = await fixture().service.verify(
+        CREDENTIAL, NONCE,
+      );
+
+      vi.mocked(Date.now).mockReturnValue(
+        (NOW + 3540 + offset) * 1000,
+      );
+
+      expect(getVerifiedGoogleSubject(identity, NONCE))
+        .toBeNull();
+    },
+  );
+
+  it.each([
+    undefined, null, false, 123, '', {}, [],
+  ])('rejects untrusted identity %#', (identity) => {
+    expect(getVerifiedGoogleSubject(identity, NONCE))
+      .toBeNull();
+  });
+
+  it.each([
+    undefined, null, false, 123, '', 'invalid',
+  ])('rejects invalid nonce %#', async (nonce) => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    expect(getVerifiedGoogleSubject(identity, nonce))
+      .toBeNull();
+  });
+
+  it('does not expose private evidence on the identity', async () => {
+    const identity = await fixture().service.verify(
+      CREDENTIAL, NONCE,
+    );
+
+    expect(Object.keys(identity).sort()).toEqual([
+      'email',
+      'emailOwnership',
+      'fullName',
+      'subject',
+    ]);
+
+    expect(JSON.stringify(identity)).not.toContain(NONCE);
+    expect(JSON.stringify(identity)).not.toContain(CREDENTIAL);
+    expect(Object.isFrozen(identity)).toBe(true);
   });
 });

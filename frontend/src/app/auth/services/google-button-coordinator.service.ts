@@ -248,6 +248,36 @@ export class GoogleButtonCoordinatorService {
     }
   }
 
+  /**
+   * Keep an existing preparation mounted while its current
+   * startup inspection temporarily restricts authentication.
+   *
+   * This cannot start a mount, render the SDK, accept a
+   * credential, release recovery, or authorize a challenge.
+   */
+  canRetainPendingChallengeMount(): boolean {
+    if (
+      this.#status() !== 'PREPARING' ||
+      !this.#recovery.isOnlyPendingStartupInspection()
+    ) {
+      return false;
+    }
+
+    const active = this.#active;
+
+    return (
+      active !== null &&
+      this.#pendingChallengeMount === active &&
+      this.#pendingAuthenticationMount === null &&
+      active.options.parent.isConnected &&
+      active.generation !== null &&
+      this.#state.isCurrentGeneration(active.generation) &&
+      this.#state.status() === 'ANONYMOUS' &&
+      !active.accepted &&
+      !active.completed
+    );
+  }
+
   unmount(parent: HTMLElement): void {
     const active = this.#active;
 

@@ -167,6 +167,15 @@ function fixture() {
       create: createHistory,
     },
     authSession: {
+      findUnique: vi.fn().mockResolvedValue({
+        id: SESSION_ID,
+        userId: USER_ID,
+        browserContextId: null,
+        refreshCookieSlot: null,
+        refreshGeneration: null,
+        isContextAuthoritative: false,
+        creationOperationId: null,
+      }),
       update: updateSession,
     },
   } as unknown as Prisma.TransactionClient;
@@ -311,6 +320,13 @@ describe('Atomic refresh-token mutation policy', () => {
         id: SESSION_ID,
         userId: USER_ID,
         refreshTokenHash: OLD_HASH,
+        browserContextId: null,
+        AND: [
+          { refreshCookieSlot: null },
+          { creationOperationId: null },
+        ],
+        refreshGeneration: null,
+        isContextAuthoritative: false,
         revokedAt: null,
         expiresAt: {
           gt: new Date(NOW),

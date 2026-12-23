@@ -26,6 +26,7 @@ export interface AuthPublicState {
 }
 
 interface AuthenticatedSession {
+  readonly serverSessionId: string | null;
   readonly credentials: AccessCredentialsResponse;
   readonly account: OwnAccountResponse;
   readonly expiresAt: number;
@@ -116,6 +117,18 @@ export class AuthStateService {
       : null;
   }
 
+  /**
+   * Internal session identity for coordinated refresh.
+   * Never exposed through public reactive state.
+   */
+  getServerSessionId(): string | null {
+    const current = this.#internal();
+
+    return current.status === 'AUTHENTICATED'
+      ? current.session?.serverSessionId ?? null
+      : null;
+  }
+
   getGeneration(): number {
     return this.#internal().generation;
   }
@@ -191,6 +204,7 @@ export class AuthStateService {
     credentials: AccessCredentialsResponse,
     account: OwnAccountResponse,
     receivedAt: number,
+    serverSessionId: string | null = null,
   ): boolean {
     if (!this.isCurrentGeneration(generation)) {
       return false;
@@ -209,6 +223,7 @@ export class AuthStateService {
       credentials,
       account,
       receivedAt,
+      serverSessionId,
     );
 
     const establishedGeneration =
@@ -234,6 +249,7 @@ export class AuthStateService {
     generation: number,
     credentials: AccessCredentialsResponse,
     receivedAt: number,
+    serverSessionId: string | null = null,
   ): boolean {
     if (!this.isCurrentGeneration(generation)) {
       return false;
@@ -248,10 +264,17 @@ export class AuthStateService {
       throw new AuthStateTransitionError();
     }
 
+    if (
+      current.session.serverSessionId !== serverSessionId
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
     const session = this.createSession(
       credentials,
       current.session.account,
       receivedAt,
+      serverSessionId,
     );
 
     this.#internal.set({
@@ -416,7 +439,21 @@ export class AuthStateService {
     credentials: AccessCredentialsResponse,
     account: OwnAccountResponse,
     receivedAt: number,
+    serverSessionId: string | null,
   ): AuthenticatedSession {
+    if (
+      serverSessionId !== null &&
+      (
+        typeof serverSessionId !== 'string' ||
+        serverSessionId.length !== 36 ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          serverSessionId,
+        )
+      )
+    ) {
+      throw new AuthStateTransitionError();
+    }
+
     const validatedCredentials =
       parseAccessCredentialsResponse(credentials);
 
@@ -458,6 +495,7 @@ export class AuthStateService {
     }
 
     return {
+      serverSessionId,
       credentials: Object.freeze(
         validatedCredentials,
       ),

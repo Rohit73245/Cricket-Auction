@@ -9,18 +9,37 @@
     </a>
 
     <nav aria-label="Main navigation">
-      <a routerLink="/"
-         routerLinkActive="active"
-         [routerLinkActiveOptions]="{ exact: true }">
+      <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
         Home
       </a>
 
-      <a routerLink="/player-stats"
-         routerLinkActive="active">
-        Player Stats
-      </a>
+      <a routerLink="/player-stats" routerLinkActive="active"> Player Stats </a>
+
+      @if (authState.isAuthenticated()) {
+        <span class="auth-username">
+          {{ authState.account()?.username }}
+        </span>
+
+        <button
+          type="button"
+          class="auth-logout"
+          [disabled]="logoutPending()"
+          [attr.aria-busy]="logoutPending()"
+          (click)="logout()"
+        >
+          {{ logoutPending() ? 'Logging out...' : 'Logout' }}
+        </button>
+      } @else if (authState.status() === 'ANONYMOUS') {
+        <a class="auth-login" routerLink="/login">Login</a>
+        <a class="auth-register" routerLink="/register">Register</a>
+      }
 
       <app-theme-toggle />
     </nav>
   </div>
+  @if (logoutError()) {
+    <p class="auth-logout-error" role="alert">
+      {{ logoutError() }}
+    </p>
+  }
 </header>

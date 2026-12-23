@@ -1,4 +1,8 @@
 import {
+  isLockedLegacyRefreshSession,
+} from './legacy-refresh-isolation.policy.js';
+
+import {
   ConflictException,
   HttpException,
   HttpStatus,
@@ -433,6 +437,16 @@ export class SessionRotationService {
             );
 
           if (!sessionLocked) {
+            return INVALID;
+          }
+
+          if (
+            !(await isLockedLegacyRefreshSession(
+              tx,
+              identified.userId,
+              identified.sessionId,
+            ))
+          ) {
             return INVALID;
           }
 

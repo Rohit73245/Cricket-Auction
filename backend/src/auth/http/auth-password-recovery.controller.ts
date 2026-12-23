@@ -14,25 +14,15 @@ import type {
   ResetPasswordDto,
 } from '../dto/password-recovery.dto.js';
 
-import {
-  AuthBody,
-} from '../validation/auth-body.decorator.js';
+import { AuthBody } from '../validation/auth-body.decorator.js';
 
-import {
-  AuthRateLimit,
-} from '../rate-limit/auth-rate-limit.decorator.js';
+import { AuthRateLimit } from '../rate-limit/auth-rate-limit.decorator.js';
 
-import {
-  ForgotPasswordWorkflowService,
-} from '../workflow/forgot-password-workflow.service.js';
+import { AuthEmailRequestQueueService } from '../workflow/auth-email-request-queue.service.js';
 
-import {
-  PasswordResetConsumptionService,
-} from '../token/password-reset-consumption.service.js';
+import { PasswordResetConsumptionService } from '../token/password-reset-consumption.service.js';
 
-import {
-  AuthOriginGuard,
-} from './auth-origin.guard.js';
+import { AuthOriginGuard } from './auth-origin.guard.js';
 
 export type ForgotPasswordHttpResponse = Readonly<{
   message: string;
@@ -42,29 +32,26 @@ export type ResetPasswordHttpResponse = Readonly<{
   reset: true;
 }>;
 
-const FORGOT_RESPONSE: ForgotPasswordHttpResponse =
-  Object.freeze({
-    message:
-      'If an eligible account exists, a password reset email will be sent.',
-  });
+const FORGOT_RESPONSE: ForgotPasswordHttpResponse = Object.freeze({
+  message:
+    'If an eligible account exists, a password reset email will be sent.',
+});
 
 /**
  * Password recovery never issues authentication credentials.
  *
- * Awaited email delivery remains a timing-based account
- * enumeration risk and blocks production activation.
+ * Public email requests use bounded asynchronous admission.
+ * Deployment still requires timing and delivery verification.
  */
 @Controller('auth')
 @UseGuards(AuthOriginGuard)
 export class AuthPasswordRecoveryController {
   constructor(
-    @Inject(ForgotPasswordWorkflowService)
-    private readonly forgotWorkflow:
-      ForgotPasswordWorkflowService,
+    @Inject(AuthEmailRequestQueueService)
+    private readonly emailQueue: AuthEmailRequestQueueService,
 
     @Inject(PasswordResetConsumptionService)
-    private readonly resetConsumption:
-      PasswordResetConsumptionService,
+    private readonly resetConsumption: PasswordResetConsumptionService,
   ) {}
 
   @Post('forgot-password')
@@ -74,7 +61,11 @@ export class AuthPasswordRecoveryController {
   async forgotPassword(
     @AuthBody('FORGOT_PASSWORD') body: ForgotPasswordDto,
   ): Promise<ForgotPasswordHttpResponse> {
-    await this.forgotWorkflow.request(body.email);
+    try {
+      this.emailQueue.enqueue('FORGOT_PASSWORD', body.email);
+    } catch {
+      // Preserve the generic response on admission failure.
+    }
 
     return FORGOT_RESPONSE;
   }

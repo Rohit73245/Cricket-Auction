@@ -251,6 +251,53 @@ describe('authentication API configuration', () => {
 
   describe('authentication endpoint inventory', () => {
     const expectedEndpoints = [
+      ['coordinatedContextPrepare', 'coordinated/context/prepare'],
+      ['coordinatedContextConfirm', 'coordinated/context/confirm'],
+      [
+        'coordinatedPreparationPrepare',
+        'coordinated/operation/preparation-prepare',
+      ],
+      [
+        'coordinatedPreparationStatus',
+        'coordinated/operation/preparation-status',
+      ],
+      [
+        'coordinatedPreparationCancel',
+        'coordinated/operation/preparation-cancel',
+      ],
+      ['coordinatedOperationPrepare', 'coordinated/operation/prepare'],
+      ['coordinatedOperationConfirm', 'coordinated/operation/confirm'],
+      ['coordinatedOperationStatus', 'coordinated/operation/status'],
+      ['coordinatedOperationFinalizeFailure', 'coordinated/operation/finalize-failure'],
+      ['coordinatedGoogleSuccessorVerification', 'coordinated/google/enrollment/verify-successor'],
+      ['coordinatedAbandonmentStatus', 'coordinated/operation/abandonment-status'],
+      ['coordinatedOperationAbandon', 'coordinated/operation/abandon'],
+      ['coordinatedLogin', 'coordinated/login'],
+      ['coordinatedGoogleChallengeIssue', 'coordinated/google/challenge/issue'],
+      ['coordinatedGoogleChallengeAcknowledge', 'coordinated/google/challenge/acknowledge'],
+      ['coordinatedGoogleLogin', 'coordinated/google/login'],
+      ['coordinatedGoogleEnrollment', 'coordinated/google/enrollment'],
+      ['coordinatedGoogleEnrollmentContinue', 'coordinated/google/enrollment/continue'],
+      ['coordinatedSessionRefresh', 'coordinated/session/refresh'],
+      ['coordinatedSessionRestore', 'coordinated/session/restore'],
+      ['coordinatedAcknowledgedLoginRestore', 'coordinated/session/restore-acknowledged-login'],
+      ['coordinatedRestorationRecovery', 'coordinated/session/recover-restoration'],
+      ['coordinatedSessionRecover', 'coordinated/session/recover'],
+      ['coordinatedSessionAcknowledge', 'coordinated/session/acknowledge'],
+      ['coordinatedSessionReconcile', 'coordinated/session/reconcile'],
+      ['coordinatedSessionInspect', 'coordinated/session/inspect'],
+      ['coordinatedSessionInspectExpired', 'coordinated/session/inspect-expired'],
+      ['coordinatedLogoutPrepare', 'coordinated/logout/prepare'],
+      ['coordinatedLogoutConfirm', 'coordinated/logout/confirm'],
+      ['coordinatedLogoutPreparationStatus', 'coordinated/logout/preparation-status'],
+      ['coordinatedLogoutCancelPreparation', 'coordinated/logout/cancel-preparation'],
+      ['coordinatedLogoutExecute', 'coordinated/logout/execute'],
+      ['coordinatedLogoutRecoverReloaded', 'coordinated/logout/recover-reloaded'],
+      ['coordinatedLogoutResolveExpired', 'coordinated/logout/resolve-expired'],
+      ['coordinatedLogoutStatus', 'coordinated/logout/status'],
+      ['coordinatedLogoutAcknowledge', 'coordinated/logout/acknowledge'],
+      ['coordinatedRevocationReconcile', 'coordinated/revocation/reconcile'],
+      ['coordinatedRevocationReconcileExpired', 'coordinated/revocation/reconcile-expired'],
       ['register', 'register'],
       ['usernameAvailability', 'username-availability'],
       ['login', 'login'],
@@ -267,14 +314,14 @@ describe('authentication API configuration', () => {
       ['googleEnrollment', 'google/enrollment'],
     ] as const;
 
-    it('contains exactly the fourteen approved endpoints', () => {
+    it('contains exactly the fifty-two approved endpoints', () => {
       expect(AUTH_API_ENDPOINTS).toEqual(
         Object.fromEntries(expectedEndpoints),
       );
 
       expect(
         Object.keys(AUTH_API_ENDPOINTS),
-      ).toHaveLength(14);
+      ).toHaveLength(52);
     });
 
     it('freezes the endpoint inventory', () => {

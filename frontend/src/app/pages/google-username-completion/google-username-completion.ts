@@ -46,10 +46,16 @@ export class GoogleUsernameCompletion implements OnInit {
 
   private readonly recovery = inject(AuthRecoveryService);
 
-  readonly recoveryRequired = this.recovery.required;
+  readonly recoveryRequired =
+    this.recovery.recoveryActionRequired ??
+    this.recovery.required;
 
   readonly recoveryRetrying = this.recovery.retrying;
   readonly hasRecoveryCredential =
+    this.recovery.hasRecoveryCredential;
+
+  readonly hasRecoveryAction =
+    this.recovery.hasRecoveryAction ??
     this.recovery.hasRecoveryCredential;
 
   readonly recoveryFeedback = signal('');

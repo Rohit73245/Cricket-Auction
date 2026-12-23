@@ -375,3 +375,46 @@ describe('Email authentication JSON method policy', () => {
     }
   });
 });
+
+describe('Abandonment JSON route policy', () => {
+  const routes = [
+    '/api/v1/auth/coordinated/operation/abandonment-status',
+    '/api/v1/auth/coordinated/operation/abandon',
+  ];
+
+  it.each(routes)('protects POST %s', route => {
+    for (const path of [
+      route,
+      route.toUpperCase(),
+      route + '/',
+      route + '//',
+    ]) {
+      expect(requiresStrictAuthJson('POST', path))
+        .toBe(true);
+    }
+  });
+
+  it.each(routes)('rejects unrelated route variants %s', route => {
+    for (const path of [
+      route + '-extra',
+      route + '/extra',
+    ]) {
+      expect(requiresStrictAuthJson('POST', path))
+        .toBe(false);
+    }
+  });
+
+  it.each([
+    'GET',
+    'HEAD',
+    'OPTIONS',
+    'PUT',
+    'PATCH',
+    'DELETE',
+  ])('does not select %s abandonment requests', method => {
+    for (const route of routes) {
+      expect(requiresStrictAuthJson(method, route))
+        .toBe(false);
+    }
+  });
+});

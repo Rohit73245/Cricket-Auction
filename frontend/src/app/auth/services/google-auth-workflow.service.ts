@@ -2,6 +2,7 @@ import { AuthRecoveryService } from './auth-recovery.service';
 import {
   Injectable,
   inject,
+  Injector,
 } from '@angular/core';
 
 import { HttpErrorResponse } from '@angular/common/http';
@@ -29,6 +30,28 @@ import {
   isValidRegistrationFullName,
   isValidRegistrationUsername,
 } from '../validation/registration-validation.policy';
+
+import {
+  PRODUCTION_COORDINATED_AUTH,
+} from '../config/production-coordinated-auth.config';
+
+import {
+  BrowserAuthCoordinationService,
+} from '../coordination/browser-auth-coordination.service';
+
+import type {
+  BrowserGoogleChallengeEvidence,
+  BrowserGoogleEnrollmentEvidence,
+  FinalizedSessionEvidence,
+} from '../coordination/browser-session-execution';
+
+import {
+  ProductionAuthContextService,
+} from './production-auth-context.service';
+
+import {
+  SessionValidationRestrictionService,
+} from './session-validation-restriction.service';
 
 export type GoogleWorkflowFailureKind =
   | 'BUSY'
@@ -82,6 +105,7 @@ export type GoogleEnrollmentResult =
 export type GoogleEnrollmentIdentity = symbol;
 
 interface PendingGoogleEnrollment {
+  readonly coordinated?: BrowserGoogleEnrollmentEvidence;
   readonly identity: GoogleEnrollmentIdentity;
   readonly token: string;
   readonly fullName: string | null;
@@ -91,6 +115,7 @@ interface PendingGoogleEnrollment {
 }
 
 interface PendingGoogleChallenge {
+  readonly coordinated?: BrowserGoogleChallengeEvidence;
   readonly nonce: string;
   readonly expiresAt: number;
   readonly generation: number;
@@ -145,6 +170,12 @@ function mapGoogleFailure(
   providedIn: 'root',
 })
 export class GoogleAuthWorkflowService {
+  readonly #injector = inject(Injector);
+
+  readonly #productionCoordinated = inject(
+    PRODUCTION_COORDINATED_AUTH,
+  );
+
   readonly #api = inject(AuthApiService);
   readonly #session = inject(AuthSessionService);
   readonly #state = inject(AuthStateService);
@@ -210,6 +241,13 @@ export class GoogleAuthWorkflowService {
 
           const attempt = this.#attempt;
           const generation = this.#state.getGeneration();
+
+          if (this.#productionCoordinated) {
+            return this.#issueCoordinatedChallenge(
+              attempt,
+              generation,
+            );
+          }
 
           try {
             const response = parseGoogleChallengeResponse(
@@ -310,6 +348,15 @@ export class GoogleAuthWorkflowService {
 
           const generation =
             this.#state.beginAuthentication();
+
+          if (this.#productionCoordinated) {
+            return this.#authenticateCoordinated(
+              attempt,
+              generation,
+              challenge,
+              credential,
+            );
+          }
 
           let recoveryToken: string | null = null;
 
@@ -534,6 +581,16 @@ export class GoogleAuthWorkflowService {
 
           this.#enrollment = null;
 
+          if (this.#productionCoordinated) {
+            return this.#enrollCoordinated(
+              attempt,
+              generation,
+              enrollment,
+              username,
+              fullName ?? null,
+            );
+          }
+
           let recoveryToken: string | null = null;
           let retryAllowed = false;
 
@@ -683,6 +740,294 @@ export class GoogleAuthWorkflowService {
     return operation.kind === 'BUSY'
       ? failure('BUSY')
       : operation.value;
+  }
+
+  async #issueCoordinatedChallenge(
+    attempt: number,
+    generation: number,
+  ): Promise<GoogleChallengeResult> {
+    try {
+      const context = this.#injector.get(
+        ProductionAuthContextService,
+      );
+
+      if (!await context.prepare(generation)) {
+        return failure('UNAVAILABLE');
+      }
+
+      if (
+        !this.#isCurrent(attempt, generation) ||
+        this.#recovery.required()
+      ) {
+        return failure('SUPERSEDED');
+      }
+
+      const coordination = this.#injector.get(
+        BrowserAuthCoordinationService,
+      );
+
+      const result = await coordination.issueGoogleChallenge();
+
+      if (
+        !this.#isCurrent(attempt, generation) ||
+        this.#recovery.required()
+      ) {
+        return failure('SUPERSEDED');
+      }
+
+      if (result.kind === 'BUSY') {
+        return failure('BUSY');
+      }
+
+      if (
+        result.kind !== 'COMPLETED' ||
+        result.value.kind !== 'CHALLENGE_AVAILABLE'
+      ) {
+        return failure('UNAVAILABLE');
+      }
+
+      const evidence = result.value;
+      const expiresAt = Date.parse(evidence.expiresAt);
+
+      if (!Number.isFinite(expiresAt)) {
+        return failure('INVALID_RESPONSE');
+      }
+
+      if (expiresAt <= Date.now()) {
+        return failure('EXPIRED');
+      }
+
+      this.#challenge = Object.freeze({
+        coordinated: evidence,
+        nonce: evidence.nonce,
+        expiresAt,
+        generation,
+        attempt,
+      });
+
+      return Object.freeze({
+        kind: 'CHALLENGE_READY' as const,
+        nonce: evidence.nonce,
+        expiresAt: evidence.expiresAt,
+      });
+    } catch {
+      return failure('UNAVAILABLE');
+    }
+  }
+
+  async #authenticateCoordinated(
+    attempt: number,
+    generation: number,
+    challenge: PendingGoogleChallenge,
+    credential: string,
+  ): Promise<GoogleAuthenticationResult> {
+    if (
+      challenge.coordinated === undefined ||
+      !this.#isCurrent(attempt, generation) ||
+      this.#recovery.required()
+    ) {
+      return failure('SUPERSEDED');
+    }
+
+    try {
+      const coordination = this.#injector.get(
+        BrowserAuthCoordinationService,
+      );
+
+      const result = await coordination.executeGoogleLogin(
+        {
+          generation,
+          lifecycleId: null,
+          mode: 'ESTABLISH',
+        },
+        challenge.coordinated,
+        credential,
+        () => this.#attempt === attempt,
+      );
+
+      if (this.#attempt !== attempt) {
+        return failure('SUPERSEDED');
+      }
+
+      if (result.kind === 'BUSY') {
+        return failure('BUSY');
+      }
+
+      if (result.kind !== 'COMPLETED') {
+        return failure('SESSION_CLEANUP_UNCONFIRMED');
+      }
+
+      if (result.value.kind === 'SESSION_FINALIZED') {
+        return this.#completeCoordinatedResult(
+          generation,
+          result.value,
+        );
+      }
+
+      if (
+        result.value.kind !== 'ENROLLMENT_AVAILABLE' ||
+        !this.#isCurrent(attempt, generation) ||
+        this.#recovery.required()
+      ) {
+        return failure('SESSION_CLEANUP_UNCONFIRMED');
+      }
+
+      // Retain the exact original evidence object.
+      // BrowserSessionExecution tracks its identity
+      // with a WeakSet and authorizes it only once.
+      const evidence = result.value;
+
+      const expiresAt = Date.parse(
+        evidence.enrollmentExpiresAt,
+      );
+
+      if (!Number.isFinite(expiresAt)) {
+        return failure('INVALID_RESPONSE');
+      }
+
+      if (expiresAt <= Date.now()) {
+        return failure('EXPIRED');
+      }
+
+      const enrollment = Object.freeze({
+        coordinated: evidence,
+        identity: Symbol('coordinated-google-enrollment'),
+        token: evidence.token,
+        fullName: evidence.fullName,
+        expiresAt,
+        generation,
+        attempt,
+      });
+
+      this.#enrollment = enrollment;
+      this.#attemptOwner = null;
+
+      return Object.freeze({
+        kind: 'REGISTRATION_REQUIRED' as const,
+        enrollmentIdentity: enrollment.identity,
+        fullName: evidence.fullName,
+        expiresAt: evidence.enrollmentExpiresAt,
+      });
+    } catch {
+      return failure('SESSION_CLEANUP_UNCONFIRMED');
+    }
+  }
+
+  async #enrollCoordinated(
+    attempt: number,
+    generation: number,
+    enrollment: PendingGoogleEnrollment,
+    username: string,
+    fallbackName: string | null,
+  ): Promise<GoogleEnrollmentResult> {
+    if (
+      enrollment.coordinated === undefined ||
+      !this.#isCurrent(attempt, generation) ||
+      this.#recovery.required()
+    ) {
+      return failure('SUPERSEDED');
+    }
+
+    try {
+      const coordination = this.#injector.get(
+        BrowserAuthCoordinationService,
+      );
+
+      const result =
+        await coordination.executeGoogleEnrollment(
+          {
+            generation,
+            lifecycleId: null,
+            mode: 'ESTABLISH',
+          },
+          enrollment.coordinated,
+          username,
+          fallbackName,
+          () => this.#attempt === attempt,
+        );
+
+      if (this.#attempt !== attempt) {
+        return failure('SUPERSEDED');
+      }
+
+      if (
+        result.kind === 'COMPLETED' &&
+        result.value.kind === 'SESSION_FINALIZED'
+      ) {
+        return this.#completeCoordinatedResult(
+          generation,
+          result.value,
+          {
+            username,
+            fullName: enrollment.fullName ?? fallbackName,
+          },
+        );
+      }
+
+      // Never restore enrollment credentials after
+      // an attempted coordinated completion.
+      // Account-committed continuation is a separate
+      // authoritative recovery workflow.
+      return failure('SESSION_CLEANUP_UNCONFIRMED');
+    } catch {
+      return failure('SESSION_CLEANUP_UNCONFIRMED');
+    }
+  }
+
+  #completeCoordinatedResult(
+    generation: number,
+    evidence: FinalizedSessionEvidence,
+    expectedEnrollment?: Readonly<{
+      username: string;
+      fullName: string | null;
+    }>,
+  ): GoogleEnrollmentResult {
+    const account = this.#state.account();
+
+    const lifecycleId =
+      this.#state.getSessionLifecycleId();
+
+    if (
+      account === null ||
+      this.#state.status() !== 'AUTHENTICATED' ||
+      this.#state.getGeneration() !== generation + 1 ||
+      lifecycleId !== generation + 1 ||
+      account.id !== evidence.session.userId ||
+      this.#state.getServerSessionId() !==
+        evidence.session.sessionId
+    ) {
+      return failure('SUPERSEDED');
+    }
+
+    if (
+      expectedEnrollment !== undefined &&
+      (
+        account.username.toLowerCase() !==
+          expectedEnrollment.username.toLowerCase() ||
+        account.fullName !== expectedEnrollment.fullName
+      )
+    ) {
+      // Restrict only the exact adopted lifecycle.
+      // Never clear or revoke a newer session.
+      this.#injector.get(
+        SessionValidationRestrictionService,
+      ).restrict(
+        lifecycleId,
+        this.#state.getSessionLifecycleId(),
+      );
+
+      return failure('INVALID_RESPONSE');
+    }
+
+    if (this.#recovery.required()) {
+      return failure('SESSION_CLEANUP_UNCONFIRMED');
+    }
+
+    return Object.freeze({
+      kind: 'AUTHENTICATED' as const,
+      account: Object.freeze({ ...account }),
+      sessionLifecycleId: lifecycleId,
+    });
   }
 
   getPendingEnrollment(): Readonly<{

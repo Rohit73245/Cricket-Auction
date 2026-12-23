@@ -4,33 +4,21 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
-import {
-  describe,
-  it,
-  expect,
-  beforeEach,
-  vi,
-} from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-import {
-  AuthEmailController,
-} from './auth-email.controller.js';
+import { AuthEmailController } from './auth-email.controller.js';
 
-import {
-  EmailVerificationConsumptionService,
-} from '../token/email-verification-consumption.service.js';
+import { EmailVerificationConsumptionService } from '../token/email-verification-consumption.service.js';
 
-import {
-  ResendVerificationWorkflowService,
-  RESEND_VERIFICATION_RESPONSE,
-} from '../workflow/resend-verification-workflow.service.js';
+import { AuthEmailRequestQueueService } from '../workflow/auth-email-request-queue.service.js';
+import { RESEND_VERIFICATION_RESPONSE } from '../workflow/resend-verification-workflow.service.js';
 
 describe('AuthEmailController', () => {
   const TOKEN = Buffer.alloc(32, 7).toString('base64url');
   const EMAIL = 'player@example.com';
 
   const consume = vi.fn();
-  const resend = vi.fn();
+  const enqueue = vi.fn();
 
   let controller: AuthEmailController;
 
@@ -39,17 +27,15 @@ describe('AuthEmailController', () => {
 
     consume.mockResolvedValue({ verified: true });
 
-    resend.mockResolvedValue(
-      RESEND_VERIFICATION_RESPONSE,
-    );
+    enqueue.mockReturnValue(true);
 
     controller = new AuthEmailController(
       {
         consume,
       } as unknown as EmailVerificationConsumptionService,
       {
-        resend,
-      } as unknown as ResendVerificationWorkflowService,
+        enqueue,
+      } as unknown as AuthEmailRequestQueueService,
     );
   });
 
@@ -58,7 +44,7 @@ describe('AuthEmailController', () => {
       await controller.verifyEmail({ token: TOKEN });
 
       expect(consume).toHaveBeenCalledExactlyOnceWith(TOKEN);
-      expect(resend).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
     });
 
     it('returns a frozen minimal response', async () => {
@@ -82,9 +68,9 @@ describe('AuthEmailController', () => {
         userId: 'synthetic-user',
       });
 
-      expect(
-        await controller.verifyEmail({ token: TOKEN }),
-      ).toEqual({ verified: true });
+      expect(await controller.verifyEmail({ token: TOKEN })).toEqual({
+        verified: true,
+      });
     });
 
     it('does not mutate the submitted DTO', async () => {
@@ -96,9 +82,7 @@ describe('AuthEmailController', () => {
     });
 
     it.each([
-      new BadRequestException(
-        'Invalid or expired authentication token.',
-      ),
+      new BadRequestException('Invalid or expired authentication token.'),
       new HttpException(
         'Too many authentication requests. Please try again.',
         429,
@@ -106,15 +90,15 @@ describe('AuthEmailController', () => {
       new ServiceUnavailableException(
         'Authentication temporarily unavailable. Please try again.',
       ),
-    ])('preserves approved verification errors', async error => {
+    ])('preserves approved verification errors', async (error) => {
       consume.mockRejectedValue(error);
 
-      await expect(
-        controller.verifyEmail({ token: TOKEN }),
-      ).rejects.toBe(error);
+      await expect(controller.verifyEmail({ token: TOKEN })).rejects.toBe(
+        error,
+      );
 
       expect(consume).toHaveBeenCalledTimes(1);
-      expect(resend).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -124,7 +108,7 @@ describe('AuthEmailController', () => {
       { verified: false },
       { verified: 1 },
       { verified: 'true' },
-    ])('fails closed on invalid service outcomes', async outcome => {
+    ])('fails closed on invalid service outcomes', async (outcome) => {
       consume.mockResolvedValue(outcome);
 
       await expect(
@@ -136,19 +120,21 @@ describe('AuthEmailController', () => {
       let complete!: (value: { verified: true }) => void;
 
       consume.mockReturnValue(
-        new Promise<{ verified: true }>(resolve => {
+        new Promise<{ verified: true }>((resolve) => {
           complete = resolve;
         }),
       );
 
       let finished = false;
 
-      const pending = controller.verifyEmail({
-        token: TOKEN,
-      }).then(result => {
-        finished = true;
-        return result;
-      });
+      const pending = controller
+        .verifyEmail({
+          token: TOKEN,
+        })
+        .then((result) => {
+          finished = true;
+          return result;
+        });
 
       await Promise.resolve();
 
@@ -162,16 +148,18 @@ describe('AuthEmailController', () => {
   });
 
   describe('resendVerification', () => {
-    it.each([
-      EMAIL,
-      'PLAYER@EXAMPLE.COM',
-      '  Player@Example.COM  ',
-    ])('delegates the submitted email unchanged', async email => {
-      await controller.resendVerification({ email });
+    it.each([EMAIL, 'PLAYER@EXAMPLE.COM', '  Player@Example.COM  '])(
+      'delegates the submitted email unchanged',
+      async (email) => {
+        await controller.resendVerification({ email });
 
-      expect(resend).toHaveBeenCalledExactlyOnceWith(email);
-      expect(consume).not.toHaveBeenCalled();
-    });
+        expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+          'RESEND_VERIFICATION',
+          email,
+        );
+        expect(consume).not.toHaveBeenCalled();
+      },
+    );
 
     it('returns the frozen generic response', async () => {
       const result = await controller.resendVerification({
@@ -201,8 +189,8 @@ describe('AuthEmailController', () => {
         userId: 'synthetic-user',
         tokenHash: 'synthetic-hash',
       },
-    ])('never serializes internal workflow outcomes', async outcome => {
-      resend.mockResolvedValue(outcome);
+    ])('never serializes queue admission outcomes', async (outcome) => {
+      enqueue.mockReturnValue(outcome);
 
       const result = await controller.resendVerification({
         email: EMAIL,
@@ -222,35 +210,27 @@ describe('AuthEmailController', () => {
       expect(body).toEqual({ email: EMAIL });
     });
 
-    it('waits for the workflow before returning', async () => {
-      let complete!: (value: unknown) => void;
+    it('preserves the generic response when the queue is full', async () => {
+      enqueue.mockReturnValue(false);
 
-      resend.mockReturnValue(
-        new Promise<unknown>(resolve => {
-          complete = resolve;
-        }),
-      );
-
-      let finished = false;
-
-      const pending = controller.resendVerification({
-        email: EMAIL,
-      }).then(result => {
-        finished = true;
-        return result;
-      });
-
-      await Promise.resolve();
-
-      expect(finished).toBe(false);
-
-      complete(RESEND_VERIFICATION_RESPONSE);
-
-      expect(await pending).toEqual(
+      expect(await controller.resendVerification({ email: EMAIL })).toEqual(
         RESEND_VERIFICATION_RESPONSE,
       );
 
-      expect(finished).toBe(true);
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+        'RESEND_VERIFICATION',
+        EMAIL,
+      );
+    });
+
+    it('preserves the generic response when admission throws', async () => {
+      enqueue.mockImplementationOnce(() => {
+        throw new Error('synthetic private admission failure');
+      });
+
+      expect(await controller.resendVerification({ email: EMAIL })).toEqual(
+        RESEND_VERIFICATION_RESPONSE,
+      );
     });
   });
 });

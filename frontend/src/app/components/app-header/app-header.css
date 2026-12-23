@@ -89,3 +89,87 @@ nav a.active {
     font-size: 12px;
   }
 }
+
+nav .auth-login,
+.auth-logout {
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: transparent;
+  color: #e2e8f0;
+  padding: 9px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+nav .auth-register {
+  background: #2563eb;
+  color: white;
+  padding: 10px 14px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.auth-logout {
+  cursor: pointer;
+}
+
+.auth-logout:not(:disabled):hover,
+nav .auth-login:hover {
+  background: #ffffff15;
+  color: white;
+}
+
+nav .auth-register:hover {
+  background: #1d4ed8;
+}
+
+.auth-logout:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.auth-username {
+  max-width: 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: #bfdbfe;
+}
+
+.auth-logout-error {
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: 0 24px 12px;
+  color: #fecaca;
+  font-size: 14px;
+}
+
+nav button:focus-visible,
+nav a:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 4px;
+}
+
+@media (max-width: 800px) {
+  .header-inner,
+  nav {
+    flex-wrap: wrap;
+  }
+
+  nav {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  nav .auth-login,
+  nav .auth-register,
+  .auth-logout,
+  .auth-username {
+    font-size: 12px;
+  }
+}

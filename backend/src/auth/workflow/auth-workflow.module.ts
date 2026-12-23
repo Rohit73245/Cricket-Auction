@@ -1,3 +1,4 @@
+import { AuthEmailRequestQueueService } from './auth-email-request-queue.service.js';
 import { AuthConfigModule } from '../../config/auth-config.module.js';
 import { PrismaModule } from '../../prisma.module.js';
 import { PrismaService } from '../../prisma.service.js';
@@ -8,9 +9,7 @@ import { GoogleIdentityResolutionService } from '../google/google-identity-resol
 import { GoogleAuthenticationWorkflowService } from './google-authentication-workflow.service.js';
 import { GoogleEnrollmentWorkflowService } from './google-enrollment-workflow.service.js';
 
-import {
-  ForgotPasswordWorkflowService,
-} from './forgot-password-workflow.service.js';
+import { ForgotPasswordWorkflowService } from './forgot-password-workflow.service.js';
 
 import { AuthRateLimitModule } from '../rate-limit/auth-rate-limit.module.js';
 import { ResendVerificationWorkflowService } from './resend-verification-workflow.service.js';
@@ -20,29 +19,17 @@ import { AuthModule } from '../auth.module.js';
 import { AccountModule } from '../account/account.module.js';
 import { SessionModule } from '../session/session.module.js';
 
-import {
-  AccountLoginRateLimitModule,
-} from '../rate-limit/account-login-rate-limit.module.js';
+import { AccountLoginRateLimitModule } from '../rate-limit/account-login-rate-limit.module.js';
 
-import {
-  RegistrationWorkflowService,
-} from './registration-workflow.service.js';
+import { RegistrationWorkflowService } from './registration-workflow.service.js';
 
-import {
-  DummyPasswordVerificationService,
-} from './dummy-password-verification.service.js';
+import { DummyPasswordVerificationService } from './dummy-password-verification.service.js';
 
-import {
-  LoginWorkflowService,
-} from './login-workflow.service.js';
+import { LoginWorkflowService } from './login-workflow.service.js';
 
-import {
-  RefreshWorkflowService,
-} from './refresh-workflow.service.js';
+import { RefreshWorkflowService } from './refresh-workflow.service.js';
 
-import {
-  AuthEmailModule,
-} from '../email/auth-email.module.js';
+import { AuthEmailModule } from '../email/auth-email.module.js';
 
 @Module({
   imports: [
@@ -73,6 +60,7 @@ import {
     RefreshWorkflowService,
     ResendVerificationWorkflowService,
     ForgotPasswordWorkflowService,
+    AuthEmailRequestQueueService,
   ],
   exports: [
     GoogleAuthenticationWorkflowService,
@@ -82,6 +70,7 @@ import {
     RefreshWorkflowService,
     ResendVerificationWorkflowService,
     ForgotPasswordWorkflowService,
+    AuthEmailRequestQueueService,
   ],
 })
 export class AuthWorkflowModule {}

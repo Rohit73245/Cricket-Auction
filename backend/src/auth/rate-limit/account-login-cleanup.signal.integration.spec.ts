@@ -88,6 +88,9 @@ const expectedReadinessTables = [
   'AuthLoginAttempt',
   'AuthGoogleChallenge',
   'AuthGoogleEnrollment',
+  'AuthBrowserContext',
+  'AuthOperation',
+  'AuthPreparationRequest',
 ];
 
 const readinessTables: string[] = [];

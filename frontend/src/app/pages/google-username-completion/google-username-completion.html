@@ -8,12 +8,12 @@
     </p>
       <button
         type="button"
-        [disabled]="recoveryRetrying() || !hasRecoveryCredential()"
+        [disabled]="recoveryRetrying() || !hasRecoveryAction()"
         (click)="retrySessionRecovery()"
       >
         {{ recoveryRetrying() ? 'Recovering session…' : 'Retry session recovery' }}
       </button>
-      @if (!hasRecoveryCredential()) {
+      @if (!hasRecoveryAction()) {
         <p role="status">
           A usable recovery credential is unavailable.
         </p>

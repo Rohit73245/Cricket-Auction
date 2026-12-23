@@ -123,7 +123,7 @@ describe('Google enrollments - actual PostgreSQL', () => {
         AND "rolled_back_at" IS NULL
     `;
 
-    expect(migrations).toEqual([{ count: 32 }]);
+    expect(migrations).toEqual([{ count: 42 }]);
 
     expect(await accountCounts(prisma))
       .toEqual([0, 0, 0, 0, 0]);

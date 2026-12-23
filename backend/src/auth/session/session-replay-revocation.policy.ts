@@ -1,3 +1,7 @@
+import {
+  isLockedLegacyRefreshSession,
+} from './legacy-refresh-isolation.policy.js';
+
 import type {
   Prisma,
 } from '../../../generated/prisma/client.js';
@@ -108,6 +112,16 @@ export async function revokeLockedReplaySession(
     throw revocationFailure();
   }
 
+  if (
+    !(await isLockedLegacyRefreshSession(
+      tx,
+      session.userId,
+      session.sessionId,
+    ))
+  ) {
+    return INVALID;
+  }
+
   const checked = await revalidateLockedSession(
     tx,
     session.userId,
@@ -203,6 +217,13 @@ export async function revokeLockedReplaySession(
       id: session.sessionId,
       userId: session.userId,
       refreshTokenHash: current.refreshTokenHash,
+      browserContextId: null,
+      AND: [
+        { refreshCookieSlot: null },
+        { creationOperationId: null },
+      ],
+      refreshGeneration: null,
+      isContextAuthoritative: false,
       revokedAt: null,
       expiresAt: {
         gt: revokedAt,

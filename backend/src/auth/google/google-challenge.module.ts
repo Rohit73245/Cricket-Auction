@@ -1,3 +1,7 @@
+import {
+  GoogleChallengeAcknowledgementService,
+} from './google-challenge-acknowledgement.service.js';
+
 import { Module } from '@nestjs/common';
 
 import {
@@ -47,6 +51,17 @@ import {
     AuthConfigModule,
   ],
   providers: [
+    {
+      provide: GoogleChallengeAcknowledgementService,
+      inject: [PrismaService, GoogleChallengeSecretService],
+      useFactory: (
+        prisma: PrismaService,
+        secrets: GoogleChallengeSecretService,
+      ) => new GoogleChallengeAcknowledgementService(
+        prisma,
+        secrets,
+      ),
+    },
     GoogleChallengeSecretService,
     {
       provide: GoogleChallengeIssuanceService,
@@ -103,6 +118,7 @@ import {
     },
   ],
   exports: [
+    GoogleChallengeAcknowledgementService,
     GoogleChallengeIssuanceService,
     GoogleChallengeConsumptionService,
     GoogleChallengePreflightService,

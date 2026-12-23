@@ -27,6 +27,10 @@ import type {
 } from './auth-rate-limit.policy.js';
 
 const cases = [
+  ['coordinatedContextPrepare', 30, 900_000],
+  ['coordinatedContextConfirm', 120, 60_000],
+  ['coordinatedOperationPrepare', 120, 60_000],
+  ['coordinatedOperationConfirm', 120, 60_000],
   ['registration', 20, 900_000],
   ['login', 50, 900_000],
   ['googleAuthentication', 50, 900_000],
@@ -92,11 +96,50 @@ describe('Authentication rate limit decorator', () => {
       expect(keys.length).toBeGreaterThan(0);
 
       for (const key of keys) {
-        expect(
-          Reflect.getOwnMetadata(key, actual),
-        ).toEqual(
-          Reflect.getOwnMetadata(key, expected),
-        );
+        const actualMetadata = Reflect.getOwnMetadata(key, actual);
+const expectedMetadata = Reflect.getOwnMetadata(key, expected);
+
+if (
+  typeof actualMetadata === 'function'
+  && expectedMetadata === undefined
+  && actualMetadata.name === 'generateKey'
+) {
+  const firstContext = {
+    getClass: () => class LegacyController {},
+    getHandler: () => function legacyHandler() {},
+  };
+
+  const secondContext = {
+    getClass: () => class CoordinatedController {},
+    getHandler: () => function coordinatedHandler() {},
+  };
+
+  const tracker = '192.0.2.10';
+
+  const firstKey = actualMetadata(
+    firstContext, tracker, 'default',
+  );
+
+  expect(firstKey).toMatch(/^[a-f0-9]{64}$/);
+
+  expect(
+    actualMetadata(secondContext, tracker, 'default'),
+  ).toBe(firstKey);
+
+  expect(
+    actualMetadata(firstContext, tracker, 'default'),
+  ).toBe(firstKey);
+
+  expect(
+    actualMetadata(firstContext, '192.0.2.11', 'default'),
+  ).not.toBe(firstKey);
+
+  expect(
+    actualMetadata(firstContext, tracker, 'another-policy'),
+  ).not.toBe(firstKey);
+} else {
+  expect(actualMetadata).toEqual(expectedMetadata);
+}
       }
 
       expect(

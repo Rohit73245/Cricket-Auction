@@ -61,6 +61,11 @@ import {
   parseGoogleEnrollmentResponse,
 } from '../models/auth-response.validation';
 
+import {
+  PRODUCTION_COORDINATED_AUTH,
+  isLegacyAuthMutationEndpoint,
+} from '../config/production-coordinated-auth.config';
+
 export class AuthRequestValidationError extends Error {
   constructor() {
     super('Invalid authentication request.');
@@ -84,12 +89,23 @@ export class AuthRequestValidationError extends Error {
 export class AuthApiService {
   private readonly http = inject(HttpClient);
 
+  private readonly productionCoordinated =
+    inject(PRODUCTION_COORDINATED_AUTH);
+
   private readonly baseUrl =
     normalizeAuthApiBaseUrl(
       inject(AUTH_API_BASE_URL),
     );
 
   private url(endpoint: AuthApiEndpoint): string {
+    if (
+      this.productionCoordinated &&
+      isLegacyAuthMutationEndpoint(endpoint)
+    ) {
+      // Reject before constructing or sending the HTTP request.
+      throw new AuthRequestValidationError();
+    }
+
     return buildAuthApiUrl(
       this.baseUrl,
       endpoint,

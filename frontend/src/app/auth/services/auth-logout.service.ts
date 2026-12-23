@@ -1,6 +1,7 @@
 import {
   inject,
   Injectable,
+  Injector,
 } from '@angular/core';
 
 import { firstValueFrom } from 'rxjs';
@@ -14,6 +15,14 @@ import {
 import {
   AuthStateService,
 } from '../state/auth-state.service';
+
+import {
+  PRODUCTION_COORDINATED_AUTH,
+} from '../config/production-coordinated-auth.config';
+
+import {
+  ProductionLogoutWorkflowService,
+} from './production-logout-workflow.service';
 
 export type LogoutWorkflowKind =
   | 'LOGGED_OUT'
@@ -37,6 +46,12 @@ function outcome(
   providedIn: 'root',
 })
 export class AuthLogoutService {
+  readonly #injector = inject(Injector);
+
+  readonly #productionCoordinated = inject(
+    PRODUCTION_COORDINATED_AUTH,
+  );
+
   readonly #api = inject(AuthApiService);
 
   readonly #session = inject(AuthSessionService);
@@ -87,6 +102,12 @@ export class AuthLogoutService {
 
           if (accessToken === null) {
             return outcome('REVOCATION_UNCONFIRMED');
+          }
+
+          if (this.#productionCoordinated) {
+            return this.#injector.get(
+              ProductionLogoutWorkflowService,
+            ).run();
           }
 
           try {
