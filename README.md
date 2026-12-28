@@ -10,7 +10,7 @@ The Cricket Auction Management Platform aims to provide a structured digital env
 
 Organizers can configure auction settings, manage participating teams, prepare player pools, and manage the bidding process.
 
-✨ Planned Platform Capabilities
+✨ Platform Capabilities (In Development)
 
 - Create and configure cricket auctions.
 - Manage teams and team budgets.
@@ -55,10 +55,6 @@ The project includes work on:
 - Team and player management
 - Live auction workflows
 - Application security and reliability
-
-🚀 Development Status
-
-This project is actively under development. Features, architecture, documentation, and testing are being improved incrementally.
 
 👨‍💻 Developer
 
