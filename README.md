@@ -35,9 +35,8 @@ Features are being developed incrementally. Not all capabilities are currently a
 | Version Control | Git, GitHub |
 
 📁 Project Structure
-
-Cricket-Auction/
 ```text
+Cricket-Auction/
 ├── backend/    # NestJS backend application
 ├── frontend/   # Angular frontend application
 ├── shared/     # Shared project resources
