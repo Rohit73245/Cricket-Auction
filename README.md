@@ -37,12 +37,13 @@ Features are being developed incrementally. Not all capabilities are currently a
 📁 Project Structure
 
 Cricket-Auction/
+```text
 ├── backend/    # NestJS backend application
 ├── frontend/   # Angular frontend application
 ├── shared/     # Shared project resources
 ├── docs/       # Project documentation
 └── README.md
-
+```
 🔐 Development Focus
 
 The project includes work on:
