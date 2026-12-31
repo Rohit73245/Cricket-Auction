@@ -128,18 +128,17 @@ describe.skipIf(!enabled)(
 
     beforeAll(async () => {
       if (
-        !['cp20_publication_utc', 'cp20_publication_ist']
+        !['cp20_closure_utc', 'cp20_closure_ist']
           .includes(database) ||
-        !['UTC', 'Asia/Kolkata'].includes(zone) ||
-        systemId !== '7722482719269615694' ||
-        port !== 60942 ||
+        zone !== (database === 'cp20_closure_utc' ? 'UTC' : 'Asia/Kolkata') ||
+        systemId !== '7725089508074859698' ||
+        port !== 60943 ||
         process.env.DATABASE_URL !== undefined ||
         process.env.DIRECT_URL !== undefined ||
-        !socket.startsWith('/private/tmp/cp20-pg-') ||
+        socket !== '/private/tmp/cp20-socket.7U6Ik1T0' ||
         realpathSync(socket) !== socket ||
-        !pgdata.endsWith(
-          '/step-1230.26A-checkpoint20-runtime-corrected-UI6i1RCx/runtime/pgdata',
-        )
+        pgdata !== '/Users/rohit/Documents/CRICKET-CP20-TESTS/closure-runtime.swUmNm4X/pgdata' ||
+        realpathSync(pgdata) !== pgdata
       ) {
         throw new Error('Unsafe test runtime configuration.');
       }

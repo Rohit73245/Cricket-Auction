@@ -141,16 +141,16 @@ describe.skipIf(!enabled)(
 
     beforeAll(async () => {
       if (
-        !['cp20_publication_utc', 'cp20_publication_ist']
+        !['cp20_closure_utc', 'cp20_closure_ist']
           .includes(database) ||
-        !['UTC', 'Asia/Kolkata'].includes(zone) ||
-        systemId !== '7722482719269615694' ||
-        port !== 60942 ||
+        zone !== (database === 'cp20_closure_utc' ? 'UTC' : 'Asia/Kolkata') ||
+        systemId !== '7725089508074859698' ||
+        port !== 60943 ||
         process.env.DATABASE_URL !== undefined ||
         process.env.DIRECT_URL !== undefined ||
-        !socket.startsWith('/private/tmp/cp20-pg-') ||
+        socket !== '/private/tmp/cp20-socket.7U6Ik1T0' ||
         realpathSync(socket) !== socket ||
-        !/^\/private\/tmp\/cp20-init-runtime-[A-Za-z0-9]+\/pgdata$/.test(pgdata) ||
+        pgdata !== '/Users/rohit/Documents/CRICKET-CP20-TESTS/closure-runtime.swUmNm4X/pgdata' ||
         realpathSync(pgdata) !== pgdata
       ) {
         throw new Error('Unsafe test runtime configuration.');
@@ -506,10 +506,31 @@ describe.skipIf(!enabled)(
       const pair = await publishedPair();
       const bound = await createBoundDraft(pair.scope);
 
-      await guarded(tx => tx.auction.update({
-        where: { id: bound.auction.id },
-        data: { selectedTeams: ['TEST', 'TEST2'] },
-      }));
+      await guarded(async tx => {
+        await tx.user.upsert({
+          where: { id: ownerId },
+          update: {},
+          create: {
+            id: ownerId,
+            fullName: 'Synthetic Auction Owner',
+            username: `auc${ownerId.replace(/-/g, '').slice(0, 12)}`,
+            usernameNormalized: `auc${ownerId.replace(/-/g, '').slice(0, 12)}`,
+            email: `${ownerId}@example.invalid`,
+            passwordHash: null,
+            emailVerifiedAt: new Date(),
+          },
+        });
+
+        await tx.auction.update({
+          where: { id: bound.auction.id },
+          data: { hostUserId: ownerId },
+        });
+
+        await tx.auction.update({
+          where: { id: bound.auction.id },
+          data: { selectedTeams: ['TEST', 'TEST2'] },
+        });
+      });
 
       return {
         pair,

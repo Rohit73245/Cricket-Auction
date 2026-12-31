@@ -79,6 +79,12 @@ function harness() {
   };
 
   const authority = {
+    lockActorBeforeAuction: vi.fn(
+      async (
+        _tx: unknown,
+        _actorId: string,
+      ): Promise<void> => {},
+    ),
     authorizeAndLoadConfiguration: vi.fn(
       async (): Promise<
         AuthorizedInitializationConfiguration | null
@@ -835,5 +841,124 @@ describe('Persisted Fresh Squad team selection', () => {
     });
 
     await expect(h.run()).resolves.toBeDefined();
+  });
+});
+
+
+describe('Pre-auction actor authentication', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('authenticates before acquiring the parent auction lock', async () => {
+    const h = harness();
+
+    h.authority.lockActorBeforeAuction.mockImplementation(
+      async () => {
+        h.events.push('authenticate');
+      },
+    );
+
+    await h.run();
+
+    expect(h.events.indexOf('authenticate'))
+      .toBeGreaterThan(-1);
+
+    expect(h.events.indexOf('authenticate'))
+      .toBeLessThan(h.events.indexOf('lock'));
+
+    expect(h.events.indexOf('lock'))
+      .toBeLessThan(h.events.indexOf('authorize'));
+  });
+
+  it('passes the same transaction and exact actor identity', async () => {
+    const h = harness();
+
+    await h.run();
+
+    expect(h.authority.lockActorBeforeAuction)
+      .toHaveBeenCalledExactlyOnceWith(h.tx, actorId);
+  });
+
+  it('rejects authentication failure before auction locking', async () => {
+    const h = harness();
+
+    h.authority.lockActorBeforeAuction.mockRejectedValueOnce(
+      new Error('Authentication denied'),
+    );
+
+    await expect(h.run()).rejects.toThrow();
+
+    expect(h.events).not.toContain('lock');
+
+    expect(h.authority.authorizeAndLoadConfiguration)
+      .not.toHaveBeenCalled();
+
+    expect(loadBoundFreshSquadSnapshots)
+      .not.toHaveBeenCalled();
+
+    expect(h.tx.auctionTeam.createMany)
+      .not.toHaveBeenCalled();
+
+    expect(h.tx.auctionPlayer.createMany)
+      .not.toHaveBeenCalled();
+  });
+
+  it('cannot recover from a swallowed authentication failure', async () => {
+    const h = harness();
+
+    h.authority.lockActorBeforeAuction.mockRejectedValueOnce(
+      new Error('Authentication denied'),
+    );
+
+    await expect(
+      h.store.transaction(async adapter => {
+        try {
+          await adapter.lockAuthorizeAndLoad(
+            auctionId,
+            actorId,
+          );
+        } catch {
+          // Deliberately swallow the authentication error.
+        }
+
+        await adapter.lockAuthorizeAndLoad(
+          auctionId,
+          actorId,
+        );
+
+        return true;
+      }),
+    ).rejects.toThrow();
+
+    expect(h.authority.lockActorBeforeAuction)
+      .toHaveBeenCalledTimes(1);
+
+    expect(h.tx.auctionTeam.createMany)
+      .not.toHaveBeenCalled();
+
+    expect(h.tx.auctionPlayer.createMany)
+      .not.toHaveBeenCalled();
+  });
+
+  it('does not persist records when ownership is denied after authentication', async () => {
+    const h = harness();
+
+    h.authority.authorizeAndLoadConfiguration
+      .mockResolvedValueOnce(null);
+
+    await expect(h.run()).rejects.toThrow();
+
+    expect(h.authority.lockActorBeforeAuction)
+      .toHaveBeenCalledTimes(1);
+
+    expect(loadBoundFreshSquadSnapshots)
+      .not.toHaveBeenCalled();
+
+    expect(h.tx.auctionTeam.createMany)
+      .not.toHaveBeenCalled();
+
+    expect(h.tx.auctionPlayer.createMany)
+      .not.toHaveBeenCalled();
   });
 });

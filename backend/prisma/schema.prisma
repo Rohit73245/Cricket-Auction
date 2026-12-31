@@ -25,6 +25,7 @@ enum AuctionPhase {
   SET_PREPARATION
   BIDDING
   UNSOLD_NOMINATION
+  FINAL_REVIEW
   FINISHED
 }
 
@@ -45,6 +46,7 @@ enum PlayerAuctionStatus {
   LIVE
   SOLD
   UNSOLD
+  NOT_AUCTIONED
 }
 
 enum BidStatus {
@@ -65,6 +67,24 @@ enum PlayerStatsSourceType {
 }
 
 model Auction {
+
+  // Persistent emergency pause state.
+  finalReviewStartedAt DateTime?
+  finalReviewEndsAt    DateTime?
+  emergencyPausedAt          DateTime?
+  emergencyPauseRemainingMs Int?
+  emergencyPausePhase       AuctionPhase?
+  emergencyPausePlayerId    String?
+
+
+  queueMode             AuctionQueueMode?
+  excludedPlayerIds     Json?
+  configurationLockedAt DateTime?
+  queueFinalizedAt      DateTime?
+  hostUserId String? @db.Uuid
+  hostUser User? @relation("AuctionHost", fields: [hostUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  memberships AuctionMembership[]
+
   playerAllocations AuctionPlayerAllocation[]
 
   datasetId       String? @db.Uuid
@@ -101,6 +121,9 @@ model Auction {
   @@index([leagueRulesId])
   @@index([rulebookId])
   @@index([datasetId])
+  @@index([hostUserId])
+
+  reauctionRounds ReauctionRound[]
 }
 
 model LeagueRules {
@@ -150,7 +173,19 @@ model Player {
   @@index([role])
 }
 
+enum SquadCompletionSource {
+  DECLARE
+  AUTO_MAXIMUM
+}
+
 model AuctionTeam {
+  // Permanent squad completion state.
+  squadCompletedAt DateTime?
+  squadCompletionSource SquadCompletionSource?
+
+  ownerUserId String? @db.Uuid
+  ownerUser User? @relation("AuctionTeamOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   retentionDeduction Decimal @default(0) @db.Decimal(12, 2)
   retentionInitializedAt DateTime?
   retainedPlayers AuctionRetainedPlayer[]
@@ -172,6 +207,10 @@ model AuctionTeam {
   @@unique([auctionId, teamCode])
   @@index([auctionId])
   @@unique([auctionId, id])
+  @@index([ownerUserId])
+
+  reauctionRequests ReauctionRequest[]
+  reauctionWins ReauctionAttempt[]
 }
 
 model AuctionPlayer {
@@ -203,6 +242,11 @@ model AuctionPlayer {
   @@unique([auctionId, playerId])
   @@unique([auctionId, queueOrder])
   @@index([auctionId, status])
+
+  reauctionAttempts ReauctionAttempt[]
+  reauctionRequests ReauctionRequest[]
+
+  @@unique([auctionId, id])
 }
 
 model Bid {
@@ -221,6 +265,12 @@ model Bid {
 
   @@index([auctionId, createdAt])
   @@index([auctionPlayerId, createdAt])
+
+  reauctionAttemptId String? @db.Uuid
+
+  reauctionAttempt ReauctionAttempt? @relation(fields: [auctionId, auctionPlayerId, reauctionAttemptId], references: [auctionId, auctionPlayerId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([reauctionAttemptId, createdAt])
 }
 
 model PlayerSeasonStats {
@@ -328,6 +378,10 @@ enum AuthTokenPurpose {
 }
 
 model User {
+  hostedAuctions Auction[] @relation("AuctionHost")
+  ownedAuctionTeams AuctionTeam[] @relation("AuctionTeamOwner")
+  auctionMemberships AuctionMembership[]
+
   id                 String    @id @default(uuid()) @db.Uuid
   fullName           String
   username           String
@@ -802,4 +856,121 @@ model AuctionPlayerAllocation {
 
   @@id([auctionId, playerId])
   @@index([playerId])
+}
+
+enum AuctionMembershipRole {
+  CO_HOST
+  SPECTATOR
+}
+
+model AuctionMembership {
+  auctionId String @db.Uuid
+  userId String @db.Uuid
+  role AuctionMembershipRole
+  createdAt DateTime @default(now())
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([auctionId, userId])
+  @@index([userId])
+}
+
+enum AuctionQueueMode {
+  ALL_PLAYERS
+  SET_WISE
+}
+
+
+enum ReauctionRoundStatus {
+  DRAFT
+  FINALIZED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ReauctionAttemptStatus {
+  QUEUED
+  LIVE
+  SOLD
+  UNSOLD
+  NOT_AUCTIONED
+}
+
+model ReauctionRound {
+  id          String @id @default(uuid()) @db.Uuid
+  auctionId   String @db.Uuid
+  roundNumber Int
+  status      ReauctionRoundStatus @default(DRAFT)
+
+  finalizedAt DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  attempts ReauctionAttempt[]
+  requests ReauctionRequest[]
+
+  @@unique([auctionId, id])
+  @@unique([auctionId, roundNumber])
+  @@index([auctionId, status])
+}
+
+model ReauctionAttempt {
+  id              String @id @default(uuid()) @db.Uuid
+  auctionId       String @db.Uuid
+  roundId         String @db.Uuid
+  auctionPlayerId String @db.Uuid
+  queueOrder      Int
+  status          ReauctionAttemptStatus @default(QUEUED)
+
+  basePrice Decimal @db.Decimal(12, 2)
+  soldPrice Decimal? @db.Decimal(12, 2)
+  teamId    String? @db.Uuid
+
+  biddingStartedAt DateTime?
+  biddingEndsAt    DateTime?
+  completedAt      DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  round ReauctionRound @relation(fields: [auctionId, roundId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  auctionPlayer AuctionPlayer @relation(fields: [auctionId, auctionPlayerId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  team AuctionTeam? @relation(fields: [auctionId, teamId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  bids Bid[]
+
+  @@unique([auctionId, auctionPlayerId, id])
+  @@unique([roundId, auctionPlayerId])
+  @@unique([roundId, queueOrder])
+  @@index([auctionId, status])
+}
+
+model ReauctionRequest {
+  id              String @id @default(uuid()) @db.Uuid
+  auctionId       String @db.Uuid
+  roundId         String @db.Uuid
+  auctionPlayerId String @db.Uuid
+  teamId          String @db.Uuid
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  withdrawnAt DateTime?
+
+  round ReauctionRound @relation(fields: [auctionId, roundId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  auctionPlayer AuctionPlayer @relation(fields: [auctionId, auctionPlayerId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  team AuctionTeam @relation(fields: [auctionId, teamId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([roundId, teamId, auctionPlayerId])
+  @@index([auctionId, roundId, withdrawnAt])
 }

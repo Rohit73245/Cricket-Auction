@@ -1,3 +1,4 @@
+import { AuctionAccessService } from './auction-access.service.js';
 import {
   ConnectedSocket,
   MessageBody,
@@ -28,48 +29,174 @@ export class AuctionsGateway
   @WebSocketServer()
   private server!: Server;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: AuctionAccessService,
+  ) {}
+
+  private readonly subscriptions =
+    new Map<Socket, Map<string, object>>();
+
+  private readonly readySubscriptions =
+    new WeakSet<object>();
+
+  private deliveryQueue: Promise<void> =
+    Promise.resolve();
+
+  private eventSequence = 0;
+
+  private readonly recoveryWatermarks =
+    new WeakMap<object, number>();
 
   handleConnection(_client: Socket): void {}
 
-  handleDisconnect(_client: Socket): void {}
+  handleDisconnect(client: Socket): void {
+    this.subscriptions.delete(client);
+  }
 
   @SubscribeMessage('auction:join')
   async joinAuction(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { auctionId?: unknown },
   ): Promise<void> {
-    const auctionId = payload?.auctionId;
-    if (typeof auctionId !== 'string' || auctionId.length === 0) {
-      client.emit('auction:error', { message: 'A valid auction ID is required.' });
-      return;
-    }
+    if (!this.access || !client.connected) return;
 
-    const auctionExists = await this.prisma.auction.findUnique({
-      where: { id: auctionId },
-      select: { id: true },
-    });
-    if (!auctionExists) {
-      client.emit('auction:error', { message: 'Auction not found.' });
-      return;
-    }
+    try {
+      const auctionId =
+        this.access.normalizeAuctionId(payload?.auctionId);
 
-    await client.join(this.roomName(auctionId));
-    await this.emitAuctionState(auctionId, client.id);
+      let entries = this.subscriptions.get(client);
+
+      if (!entries) {
+        entries = new Map<string, object>();
+        this.subscriptions.set(client, entries);
+      }
+
+      const subscription = {};
+      entries.set(auctionId, subscription);
+
+      const delivery = this.deliveryQueue.then(async () => {
+        if (
+          !this.subscriptionIsCurrent(
+            client, auctionId, subscription,
+          )
+        ) return;
+
+        await this.emitAuctionState(auctionId, client.id);
+      });
+
+      this.deliveryQueue = delivery.catch(() => {
+        // Never fall back to unrestricted delivery.
+      });
+
+      await this.deliveryQueue;
+    } catch {
+      if (client.connected) {
+        client.emit('auction:error', {
+          message: 'Auction unavailable.',
+        });
+      }
+    }
   }
 
   @SubscribeMessage('auction:leave')
-  async leaveAuction(
+  leaveAuction(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: { auctionId?: unknown },
-  ): Promise<void> {
-    if (typeof payload?.auctionId === 'string') {
-      await client.leave(this.roomName(payload.auctionId));
+  ): void {
+    if (!this.access) return;
+
+    try {
+      this.removeSubscription(
+        client,
+        this.access.normalizeAuctionId(payload?.auctionId),
+      );
+    } catch {
+      // Invalid identifiers cannot change subscriptions.
     }
   }
 
-  async emitAuctionState(auctionId: string, clientId?: string): Promise<void> {
-    const auction = await this.prisma.auction.findUnique({
+  private removeSubscription(
+    client: Socket,
+    auctionId: string,
+    expected?: object,
+  ): void {
+    const entries = this.subscriptions.get(client);
+
+    if (!entries) return;
+
+    if (
+      expected !== undefined &&
+      entries.get(auctionId) !== expected
+    ) return;
+
+    entries.delete(auctionId);
+
+    if (entries.size === 0) {
+      this.subscriptions.delete(client);
+    }
+  }
+
+  private subscriptionIsCurrent(
+    client: Socket,
+    auctionId: string,
+    subscription: object,
+  ): boolean {
+    return client.connected &&
+      this.subscriptions.get(client)?.get(auctionId)
+        === subscription;
+  }
+
+  async emitAuctionState(
+    auctionId: string,
+    clientId?: string,
+  ): Promise<void> {
+    // Fail closed until the recipient has been identified.
+    if (!this.access || !clientId) return;
+
+    const client = this.server.sockets.sockets.get(clientId);
+    if (!client || !client.connected) return;
+
+    let subscription: object | undefined;
+
+    try {
+      auctionId = this.access.normalizeAuctionId(auctionId);
+
+      subscription =
+        this.subscriptions.get(client)?.get(auctionId);
+
+      if (!subscription) return;
+
+      const authenticated = await this.access.authenticateSocketToken(
+        client.handshake.auth?.token,
+      );
+
+      const delivery = await this.prisma.$transaction(async tx => {
+        const sessionExpiresAt = await this.access!.authorizeLegacyWatch(
+          tx, authenticated, auctionId,
+        );
+
+        if (
+          !subscription ||
+          !this.subscriptionIsCurrent(
+            client, auctionId, subscription,
+          )
+        ) return;
+
+        if (
+          authenticated !== null && (
+          !Number.isSafeInteger(
+            authenticated.identity.expiresAt,
+          ) ||
+          authenticated.identity.expiresAt <=
+            Math.floor(Date.now() / 1000) ||
+          sessionExpiresAt === null ||
+          !Number.isSafeInteger(sessionExpiresAt) ||
+          sessionExpiresAt <= Date.now()
+        )
+        ) return;
+
+    const auction = await tx.auction.findUnique({
       where: { id: auctionId },
       include: {
         leagueRules: true,
@@ -90,15 +217,39 @@ export class AuctionsGateway
       },
     });
 
-    if (!auction) {
+    if (!auction || auction.format !== null) {
       return;
     }
 
     const currentPlayer =
       auction.auctionPlayers.find((player) => player.status === 'LIVE') ?? null;
-    const target = clientId ?? this.roomName(auctionId);
 
-    this.server.to(target).emit('auction:state', {
+    if (
+      !subscription ||
+      !this.subscriptionIsCurrent(
+        client, auctionId, subscription,
+      )
+    ) return;
+
+    if (
+      authenticated !== null && (
+          !Number.isSafeInteger(
+            authenticated.identity.expiresAt,
+          ) ||
+          authenticated.identity.expiresAt <=
+            Math.floor(Date.now() / 1000) ||
+          sessionExpiresAt === null ||
+          !Number.isSafeInteger(sessionExpiresAt) ||
+          sessionExpiresAt <= Date.now()
+        )
+    ) {
+      this.removeSubscription(
+        client, auctionId, subscription,
+      );
+      return;
+    }
+
+    return { sessionExpiresAt, payload: {
       auction: {
         id: auction.id,
         name: auction.name,
@@ -115,12 +266,60 @@ export class AuctionsGateway
       biddingEndsAt: currentPlayer?.biddingEndsAt ?? null,
       players: auction.auctionPlayers,
       teams: auction.auctionTeams,
-    });
+    }};
+      });
+
+      if (!subscription) return;
+
+      if (
+        !this.subscriptionIsCurrent(
+          client, auctionId, subscription,
+        )
+      ) return;
+
+      if (
+        !delivery ||
+        !this.deliveryDeadlineValid(
+          authenticated,
+          delivery.sessionExpiresAt,
+        )
+      ) {
+        this.removeSubscription(
+          client, auctionId, subscription,
+        );
+        return;
+      }
+
+      client.emit('auction:state', delivery.payload);
+      this.readySubscriptions.add(subscription);
+    } catch {
+      if (subscription) {
+        if (
+          !this.subscriptionIsCurrent(
+            client, auctionId, subscription,
+          )
+        ) return;
+
+        this.removeSubscription(
+          client, auctionId, subscription,
+        );
+      }
+
+      if (!client.connected) return;
+
+      client.emit('auction:error', {
+        message: 'Auction unavailable.',
+      });
+    }
   }
 
   emitAuctionStatus(
     auctionId: string,
-    payload: { status: string; phase?: AuctionPhase; auction?: object },
+    payload: {
+      status: string;
+      phase?: import('../../generated/prisma/client.js').AuctionPhase;
+      auction?: object;
+    },
   ): void {
     this.broadcast(auctionId, 'auction:status', payload);
   }
@@ -173,14 +372,206 @@ export class AuctionsGateway
   }
 
   private broadcast(
-    auctionId: string,
+    requestedId: string,
     event: string,
     payload: object,
   ): void {
-    this.server.to(this.roomName(auctionId)).emit(event, payload);
+    if (!this.access) return;
+
+    let auctionId: string;
+
+    try {
+      auctionId =
+        this.access.normalizeAuctionId(requestedId);
+    } catch {
+      return;
+    }
+
+    const eventSequence = ++this.eventSequence;
+
+    const recipients: Array<{
+      client: Socket;
+      subscription: object;
+      needsSnapshot: boolean;
+    }> = [];
+
+    for (const [client, entries] of this.subscriptions) {
+      const subscription = entries.get(auctionId);
+
+      if (subscription && client.connected) {
+        recipients.push({
+          client,
+          subscription,
+          needsSnapshot: !this.readySubscriptions.has(subscription),
+        });
+      }
+    }
+
+    this.deliveryQueue = this.deliveryQueue
+      .then(async () => {
+        for (const recipient of recipients) {
+          if (
+            !this.subscriptionIsCurrent(
+              recipient.client,
+              auctionId,
+              recipient.subscription,
+            )
+          ) continue;
+
+          if (
+            !this.readySubscriptions.has(recipient.subscription)
+          ) continue;
+
+          const recoveredThrough =
+            this.recoveryWatermarks.get(
+              recipient.subscription,
+            ) ?? 0;
+
+          if (eventSequence <= recoveredThrough) {
+            continue;
+          }
+
+          if (recipient.needsSnapshot) {
+            // Events already queued before this read are
+            // represented by the committed recovery snapshot.
+            const recoveryThrough = this.eventSequence;
+
+            await this.emitAuctionState(
+              auctionId,
+              recipient.client.id,
+            );
+
+            if (
+              this.subscriptionIsCurrent(
+                recipient.client,
+                auctionId,
+                recipient.subscription,
+              ) &&
+              this.readySubscriptions.has(
+                recipient.subscription,
+              )
+            ) {
+              this.recoveryWatermarks.set(
+                recipient.subscription,
+                recoveryThrough,
+              );
+            }
+
+            continue;
+          }
+
+          await this.deliverAuthorizedEvent(
+            recipient.client,
+            auctionId,
+            recipient.subscription,
+            event,
+            payload,
+          );
+        }
+      })
+      .catch(() => {
+        // Never fall back to unrestricted delivery.
+      });
   }
 
-  private roomName(auctionId: string): string {
-    return `auction:${auctionId}`;
+  private deliveryDeadlineValid(
+    authenticated: Awaited<
+      ReturnType<AuctionAccessService['authenticateSocketToken']>
+    >,
+    sessionExpiresAt: number | null,
+  ): boolean {
+    if (authenticated === null) {
+      return sessionExpiresAt === null;
+    }
+
+    return (
+      Number.isSafeInteger(authenticated.identity.expiresAt) &&
+      authenticated.identity.expiresAt >
+        Math.floor(Date.now() / 1000) &&
+      sessionExpiresAt !== null &&
+      Number.isSafeInteger(sessionExpiresAt) &&
+      sessionExpiresAt > Date.now()
+    );
   }
+
+  private async deliverAuthorizedEvent(
+    client: Socket,
+    auctionId: string,
+    subscription: object,
+    event: string,
+    payload: object,
+  ): Promise<void> {
+    if (!this.access) return;
+
+    if (
+      !this.subscriptionIsCurrent(
+        client, auctionId, subscription,
+      )
+    ) return;
+
+    try {
+      const authenticated =
+        await this.access.authenticateSocketToken(
+          client.handshake.auth?.token,
+        );
+
+      const delivery = await this.prisma.$transaction(async tx => {
+        const sessionExpiresAt = await this.access!.authorizeLegacyWatch(
+          tx, authenticated, auctionId,
+        );
+
+        if (
+          !this.subscriptionIsCurrent(
+            client, auctionId, subscription,
+          )
+        ) return;
+
+        if (
+          authenticated !== null && (
+          !Number.isSafeInteger(
+            authenticated.identity.expiresAt,
+          ) ||
+          authenticated.identity.expiresAt <=
+            Math.floor(Date.now() / 1000) ||
+          sessionExpiresAt === null ||
+          !Number.isSafeInteger(sessionExpiresAt) ||
+          sessionExpiresAt <= Date.now()
+        )
+        ) {
+          this.removeSubscription(
+            client, auctionId, subscription,
+          );
+          return;
+        }
+
+        return { sessionExpiresAt };
+      });
+
+      if (
+        !this.subscriptionIsCurrent(
+          client, auctionId, subscription,
+        )
+      ) return;
+
+      if (
+        !delivery ||
+        !this.deliveryDeadlineValid(
+          authenticated,
+          delivery.sessionExpiresAt,
+        )
+      ) {
+        this.removeSubscription(
+          client, auctionId, subscription,
+        );
+        return;
+      }
+
+      client.emit(event, payload);
+    } catch {
+      this.removeSubscription(
+        client, auctionId, subscription,
+      );
+    }
+  }
+
 }

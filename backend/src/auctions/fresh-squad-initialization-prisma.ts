@@ -34,6 +34,21 @@ export interface AuthorizedInitializationConfiguration {
 }
 
 export interface FreshSquadInitializationAuthority {
+  /**
+   * Production authority implementations must authenticate
+   * and lock the actor before the parent auction lock.
+   * Optional only for existing internal test authorities.
+   */
+  lockActorBeforeAuction?(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+  ): Promise<void>;
+
+  assertAuthorizationFresh?(
+    tx: Prisma.TransactionClient,
+    auctionId: string,
+  ): void;
+
   authorizeAndLoadConfiguration(
     tx: Prisma.TransactionClient,
     auctionId: string,
@@ -66,6 +81,8 @@ export class PrismaFreshSquadInitializationStore
       tx: FreshSquadInitializationTransaction,
     ) => Promise<T>,
   ): Promise<T> {
+
+    const authority = this.authority;
 
     return this.prisma.$transaction(async tx => {
 
@@ -129,6 +146,13 @@ export class PrismaFreshSquadInitializationStore
           lockAttempted = true;
 
           try {
+            if (this.authority.lockActorBeforeAuction) {
+              await this.authority.lockActorBeforeAuction(
+                tx,
+                actorId,
+              );
+            }
+
 
             const rows = await tx.$queryRaw<
               Array<{ id: string }>
@@ -317,6 +341,11 @@ export class PrismaFreshSquadInitializationStore
 
           try {
 
+            authority.assertAuthorizationFresh?.(
+              tx,
+              auctionId,
+            );
+
             const result =
               await tx.auctionTeam.createMany({
                 data: trustedTeams.map(team => ({
@@ -366,6 +395,11 @@ export class PrismaFreshSquadInitializationStore
 
           try {
 
+            authority.assertAuthorizationFresh?.(
+              tx,
+              auctionId,
+            );
+
             const result =
               await tx.auctionPlayer.createMany({
                 data: trustedPlayers.map(player => ({
@@ -413,6 +447,11 @@ export class PrismaFreshSquadInitializationStore
             'Incomplete initialization transaction.',
           );
         }
+
+        authority.assertAuthorizationFresh?.(
+          tx,
+          lockedAuctionId,
+        );
 
         return result;
 

@@ -1,3 +1,42 @@
+import {
+  placeAuthorizedFreshSquadBid,
+  type AuthorizedFreshSquadBidInput,
+} from './fresh-squad-authorized-bid.js';
+
+import { activateAuthorizedFreshSquadAuction } from './fresh-squad-activation-prisma.js';
+import { controlAuthorizedAuctionPause } from './shared-auction-pause-prisma.js';
+import { declareAuthorizedFreshSquadComplete } from './shared-auction-squad-declaration-prisma.js';
+import { readAuthorizedFreshSquadSnapshot } from './shared-auction-authorized-snapshot.js';
+import type {
+  AuthenticatedSession,
+} from '../auth/http/authenticated-session.service.js';
+import {
+  closeOrRecoverAuthorizedFreshSquadAuction,
+} from './shared-auction-closure-prisma.js';
+import {
+  processExpiredFreshSquadFinalReviews,
+  type FinalReviewScanCursor,
+} from './shared-auction-final-review-processor.js';
+import { completeFreshSquadAtMaximum } from './shared-auction-auto-completion.js';
+import { enterFreshSquadFinalReview } from './shared-auction-final-review-prisma.js';
+import {
+  assertLegacyAutomaticCompletionAllowed,
+  isSharedAuctionSchedulerEligible,
+} from './shared-auction-scheduler.policy.js';
+import {
+  FRESH_SQUAD_BIDDING_MS,
+  FRESH_SQUAD_PREPARATION_MS,
+  planFreshSquadQueueProgression,
+} from './fresh-squad-live-timer.policy.js';
+import {
+  validateOfficialFreshSquadBidTransaction,
+  validateOfficialFreshSquadSettlementTransaction,
+  validateOfficialFreshSquadUnsoldTransaction,
+} from './shared-auction-transactional-bid.js';
+import {
+  auctionBidAmountToMinorUnits,
+  calculateExactNextBid,
+} from './shared-auction-rules.js';
 import { orderAuctionQueue, finalizeAuctionQueue } from './auction-queue.js';
 import { HISTORICAL_TEAMS } from '../data/historical-teams.js';
 
@@ -25,6 +64,24 @@ import { AuctionsGateway } from './auctions.gateway.js';
 export class AuctionsService {
   private readonly logger = new Logger(AuctionsService.name);
 
+  // Internal final-review scan state. Restarting the service
+  // simply begins another scan of persisted deadlines.
+  private finalReviewScanCursor:
+    FinalReviewScanCursor | undefined;
+
+  private finalReviewScanRunning = false;
+
+
+  private assertLegacyAuction(
+    auction: { format: string | null },
+  ): void {
+    if (auction.format !== null) {
+      throw new BadRequestException(
+        'Formatted auctions require their dedicated auction workflow.',
+      );
+    }
+  }
+
   private isAuctionConcurrencyConflict(error: unknown): boolean {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
       return false;
@@ -49,8 +106,10 @@ export class AuctionsService {
     return (
       directCode === '55P03' ||
       directCode === '40001' ||
+      directCode === '40P01' ||
       nestedCode === '55P03' ||
-      nestedCode === '40001'
+      nestedCode === '40001' ||
+      nestedCode === '40P01'
     );
   }
 
@@ -70,15 +129,216 @@ export class AuctionsService {
     private readonly auctionsGateway: AuctionsGateway,
   ) {}
 
+
+  /**
+   * Internal authenticated Fresh Squad bidding boundary.
+   */
+  async placeAuthorizedFreshSquadBid(
+    authenticated: AuthenticatedSession,
+    input: AuthorizedFreshSquadBidInput,
+  ) {
+    try {
+      return await placeAuthorizedFreshSquadBid(
+        this.prisma,
+        authenticated,
+        input,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Bid conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+  /**
+   * Internal authorized Fresh Squad service boundary.
+   * Public routing remains disabled pending live verification.
+   */
+  async activateAuthorizedFreshSquadAuction(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+  ) {
+    try {
+      return await activateAuthorizedFreshSquadAuction(
+        this.prisma,
+        authenticated,
+        auctionId,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Auction activation conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+
+  /**
+   * Internal authorized Fresh Squad service boundary.
+   * Public routing remains disabled pending live verification.
+   */
+  async controlAuthorizedFreshSquadPause(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+    action: 'PAUSE' | 'RESUME',
+  ) {
+    try {
+      return await controlAuthorizedAuctionPause(
+        this.prisma,
+        authenticated,
+        auctionId,
+        action,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Emergency pause control conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+
+  /**
+   * Internal authorized Fresh Squad service boundary.
+   * Public routing remains disabled pending live verification.
+   */
+  async declareAuthorizedFreshSquadComplete(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+    teamId: string,
+  ) {
+    try {
+      return await declareAuthorizedFreshSquadComplete(
+        this.prisma,
+        authenticated,
+        auctionId,
+        teamId,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Squad declaration conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+
+  /**
+   * Internal authorized Fresh Squad service boundary.
+   * Public routing remains disabled pending live verification.
+   */
+  async readAuthorizedFreshSquadSnapshot(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+  ) {
+    try {
+      return await readAuthorizedFreshSquadSnapshot(
+        this.prisma,
+        authenticated,
+        auctionId,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Auction snapshot recovery conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+  /**
+   * Internal host-authorized Fresh Squad closure.
+   * Authorization and parent locking remain inside the
+   * existing recovery-aware transaction adapter.
+   *
+   * Not exposed by HTTP or WebSocket routing.
+   */
+  async closeAuthorizedFreshSquadAuction(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+  ) {
+    try {
+      return await closeOrRecoverAuthorizedFreshSquadAuction(
+        this.prisma,
+        authenticated,
+        auctionId,
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Auction closure conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+  /**
+   * Internal bounded final-review processor.
+   *
+   * Overlapping calls in this service instance are prevented.
+   * Database transaction locking remains authoritative
+   * across processes and separate service instances.
+   *
+   * Intentionally not registered with the active scheduler.
+   */
+  async processExpiredFreshSquadFinalReviewBatch() {
+    if (this.finalReviewScanRunning) {
+      return Object.freeze({
+        kind: 'BUSY' as const,
+      });
+    }
+
+    this.finalReviewScanRunning = true;
+
+    try {
+      const batch =
+        await processExpiredFreshSquadFinalReviews(
+          this.prisma,
+          this.finalReviewScanCursor,
+        );
+
+      this.finalReviewScanCursor =
+        batch.nextCursor ?? undefined;
+
+      return Object.freeze({
+        kind: 'PROCESSED' as const,
+        ...batch,
+      });
+    } finally {
+      this.finalReviewScanRunning = false;
+    }
+  }
+
   // Create a new auction draft.
 
   // Automatically attach verified rules for Existing League auctions.
 
-  async create(dto: CreateAuctionDto) {
+  private runMutationTransaction<T>(
+    client: Prisma.TransactionClient | undefined,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+    options?: { isolationLevel: 'Serializable' },
+  ): Promise<T> {
+    return client
+      ? work(client)
+      : this.prisma.$transaction(work, options);
+  }
+
+  private publishMutationEvent(
+    afterCommit: Array<() => void> | undefined,
+    emit: () => void,
+  ): void {
+    if (afterCommit) afterCommit.push(emit);
+    else emit();
+  }
+
+  async create(
+    dto: CreateAuctionDto,
+    client: Prisma.TransactionClient = this.prisma,
+    hostUserId?: string,
+  ) {
 
     if (dto.mode === 'CUSTOM') {
 
-      return this.prisma.auction.create({
+      return client.auction.create({
 
         data: {
 
@@ -87,6 +347,7 @@ export class AuctionsService {
           mode: dto.mode,
 
           visibility: dto.visibility,
+          ...(hostUserId !== undefined ? { hostUserId } : {}),
 
         },
 
@@ -94,7 +355,7 @@ export class AuctionsService {
 
     }
 
-    const rules = await this.prisma.leagueRules.findUnique({
+    const rules = await client.leagueRules.findUnique({
 
       where: {
 
@@ -104,7 +365,7 @@ export class AuctionsService {
 
     });
 
-    return this.prisma.auction.create({
+    return client.auction.create({
 
       data: {
 
@@ -113,6 +374,7 @@ export class AuctionsService {
         mode: dto.mode,
 
         visibility: dto.visibility,
+          ...(hostUserId !== undefined ? { hostUserId } : {}),
 
         leagueId: dto.leagueId,
 
@@ -144,6 +406,7 @@ export class AuctionsService {
   findAll() {
 
     return this.prisma.auction.findMany({
+      where: { format: null },
 
       orderBy: {
 
@@ -155,11 +418,50 @@ export class AuctionsService {
 
   }
 
+  async findAuthorizedAuctions(
+    client: Prisma.TransactionClient,
+    actorId: string | null,
+  ) {
+    return client.auction.findMany({
+      where: {
+        format: null,
+        OR: [
+          { visibility: 'PUBLIC' },
+          ...(actorId === null ? [] : [
+            {
+              visibility: 'PRIVATE' as const,
+              OR: [
+                { hostUserId: actorId },
+                {
+                  memberships: {
+                    some: {
+                      userId: actorId,
+                      role: { in: ['CO_HOST' as const, 'SPECTATOR' as const] },
+                    },
+                  },
+                },
+                {
+                  auctionTeams: {
+                    some: { ownerUserId: actorId },
+                  },
+                },
+              ],
+            },
+          ]),
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   // Get one auction with its attached league rules.
 
-  async findOne(id: string) {
+  async findOne(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
 
-    const auction = await this.prisma.auction.findUnique({
+    const auction = await client.auction.findUnique({
 
       where: { id },
 
@@ -171,7 +473,7 @@ export class AuctionsService {
 
     });
 
-    if (!auction) {
+    if (!auction || auction.format !== null) {
 
       throw new NotFoundException('Auction not found');
 
@@ -196,10 +498,12 @@ export class AuctionsService {
       selectedTeams: string[];
 
     },
-
+    client?: Prisma.TransactionClient,
+    afterCommit?: Array<() => void>,
   ) {
 
-    const auction = await this.findOne(id);
+    const auction = await (client ? this.findOne(id, client) : this.findOne(id));
+    this.assertLegacyAuction(auction);
 
     if (auction.status !== 'DRAFT') {
 
@@ -294,7 +598,7 @@ export class AuctionsService {
       );
     }
 
-    const initializedTeams = await this.prisma.auctionTeam.findMany({
+    const initializedTeams = await (client ?? this.prisma).auctionTeam.findMany({
       where: { auctionId: id },
     });
 
@@ -309,7 +613,7 @@ export class AuctionsService {
       }
     }
 
-    return this.prisma.auction.update({
+    return (client ?? this.prisma).auction.update({
 
       where: { id },
 
@@ -331,9 +635,10 @@ export class AuctionsService {
 
   // Attach verified official rules to an Existing League auction.
 
-  async attachLeagueRules(id: string) {
+  async attachLeagueRules(id: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
 
-    const auction = await this.findOne(id);
+    const auction = await (client ? this.findOne(id, client) : this.findOne(id));
+    this.assertLegacyAuction(auction);
 
     if (auction.status !== 'DRAFT') {
 
@@ -365,7 +670,7 @@ export class AuctionsService {
 
     }
 
-    const rules = await this.prisma.leagueRules.findUnique({
+    const rules = await (client ?? this.prisma).leagueRules.findUnique({
 
       where: {
 
@@ -385,7 +690,7 @@ export class AuctionsService {
 
     }
 
-    return this.prisma.auction.update({
+    return (client ?? this.prisma).auction.update({
 
       where: { id },
 
@@ -408,9 +713,12 @@ export class AuctionsService {
 
   // Start an auction and initialize its teams safely.
 
-  async startAuction(id: string) {
+  async startAuction(id: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-    const auction = await this.findOne(id);
+
+    const auction = await (client ? this.findOne(id, client) : this.findOne(id));
+    this.assertLegacyAuction(auction);
 
     if (auction.status !== 'DRAFT') {
 
@@ -477,7 +785,7 @@ export class AuctionsService {
 
     }
 
-    const startedAuction = await this.prisma.$transaction(async (tx) => {
+    const startedAuction = await this.runMutationTransaction(client, async (tx) => {
       await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
       await tx.$queryRaw`
@@ -501,6 +809,8 @@ export class AuctionsService {
         throw new NotFoundException('Auction not found.');
 
       }
+
+      this.assertLegacyAuction(currentAuction);
 
       if (currentAuction.status !== 'DRAFT') {
 
@@ -715,7 +1025,7 @@ export class AuctionsService {
       // Start preparation only after the queue is finalized.
       const preparationEndsAt =
         firstSetNumber !== null
-          ? new Date(Date.now() + 60_000)
+          ? new Date(Date.now() + FRESH_SQUAD_PREPARATION_MS)
           : null;
 
       // Activate only after team initialization succeeds.
@@ -758,20 +1068,21 @@ export class AuctionsService {
       );
     });
 
-    this.auctionsGateway.emitAuctionStatus(id, {
+    this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitAuctionStatus(id, {
       status: startedAuction.status,
       phase: startedAuction.phase,
       auction: startedAuction,
-    });
+    }); });
     return startedAuction;
 
   }
 
   // Initialize participating teams and their purses manually if needed.
 
-  async initializeTeams(id: string) {
+  async initializeTeams(id: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
 
-    const auction = await this.findOne(id);
+    const auction = await (client ? this.findOne(id, client) : this.findOne(id));
+    this.assertLegacyAuction(auction);
 
     if (auction.status !== 'DRAFT') {
 
@@ -827,7 +1138,7 @@ export class AuctionsService {
 
     }
 
-    const existingTeams = await this.prisma.auctionTeam.findMany({
+    const existingTeams = await (client ?? this.prisma).auctionTeam.findMany({
 
       where: { auctionId: id },
 
@@ -845,7 +1156,7 @@ export class AuctionsService {
 
     const purse = auction.leagueRules.teamPurse;
 
-    await this.prisma.auctionTeam.createMany({
+    await (client ?? this.prisma).auctionTeam.createMany({
 
       data: (auction.selectedTeams as string[]).map((teamCode) => ({
 
@@ -863,7 +1174,7 @@ export class AuctionsService {
 
     });
 
-    return this.prisma.auctionTeam.findMany({
+    return (client ?? this.prisma).auctionTeam.findMany({
 
       where: { auctionId: id },
 
@@ -875,12 +1186,15 @@ export class AuctionsService {
 
   // Add an existing player to an auction queue.
 
-  async getEligiblePlayers(id: string) {
-    const auction = await this.prisma.auction.findUnique({
+  async getEligiblePlayers(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const auction = await client.auction.findUnique({
       where: { id },
     });
 
-    if (!auction) {
+    if (!auction || auction.format !== null) {
       throw new NotFoundException('Auction not found');
     }
 
@@ -891,7 +1205,7 @@ export class AuctionsService {
       );
     }
 
-    return this.prisma.leagueAuctionPlayer.findMany({
+    return client.leagueAuctionPlayer.findMany({
       where: {
         leagueId: auction.leagueId,
         season: auction.season,
@@ -902,7 +1216,7 @@ export class AuctionsService {
     });
   }
 
-  async savePlayerPool(id: string, playerIds: string[]) {
+  async savePlayerPool(id: string, playerIds: string[], client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
     if (
       !Array.isArray(playerIds) ||
       playerIds.length === 0 ||
@@ -916,7 +1230,7 @@ export class AuctionsService {
       throw new BadRequestException('Duplicate players are not allowed.');
     }
 
-    return this.prisma.$transaction(async tx => {
+    return this.runMutationTransaction(client, async (tx) => {
 
       await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -934,6 +1248,8 @@ export class AuctionsService {
       if (!auction) {
         throw new NotFoundException('Auction not found.');
       }
+
+      this.assertLegacyAuction(auction);
 
       if (auction.status !== 'DRAFT') {
         throw new BadRequestException(
@@ -1032,8 +1348,8 @@ export class AuctionsService {
     });
   }
 
-  async addPlayerToAuction(id: string, playerId: string) {
-    return this.prisma.$transaction(async tx => {
+  async addPlayerToAuction(id: string, playerId: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    return this.runMutationTransaction(client, async (tx) => {
 
       await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -1056,6 +1372,8 @@ export class AuctionsService {
         throw new NotFoundException('Auction not found');
 
       }
+
+      this.assertLegacyAuction(auction);
 
       // Players can only be added before the auction starts.
 
@@ -1254,9 +1572,11 @@ export class AuctionsService {
 
   // Start bidding on the next queued player.
 
-  async startBidding(id: string) {
+  async startBidding(id: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-    const livePlayer = await this.prisma.$transaction(async (tx) => {
+
+    const livePlayer = await this.runMutationTransaction(client, async (tx) => {
 
       await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -1278,6 +1598,8 @@ export class AuctionsService {
         throw new NotFoundException('Auction not found.');
 
       }
+
+      this.assertLegacyAuction(auction);
 
       if (auction.status !== 'ACTIVE') {
 
@@ -1354,7 +1676,7 @@ export class AuctionsService {
 
       const now = new Date();
 
-      const biddingEndsAt = new Date(now.getTime() + 30_000);
+      const biddingEndsAt = new Date(now.getTime() + FRESH_SQUAD_BIDDING_MS);
 
       const updated = await tx.auctionPlayer.updateMany({
 
@@ -1419,11 +1741,11 @@ export class AuctionsService {
     });
 
     if (livePlayer) {
-      this.auctionsGateway.emitPlayerLive(id, {
+      this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitPlayerLive(id, {
         phase: 'BIDDING',
         player: livePlayer,
         biddingEndsAt: livePlayer.biddingEndsAt,
-      });
+    }); });
     }
     return livePlayer;
 
@@ -1431,9 +1753,11 @@ export class AuctionsService {
 
   // Restart the timer for the current LIVE player.
 
-async restartBiddingTimer(auctionId: string) {
+async restartBiddingTimer(auctionId: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-  const livePlayer = await this.prisma.$transaction(async (tx) => {
+
+  const livePlayer = await this.runMutationTransaction(client, async (tx) => {
 
     await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -1456,6 +1780,8 @@ async restartBiddingTimer(auctionId: string) {
       throw new NotFoundException('Auction not found.');
 
     }
+
+      this.assertLegacyAuction(auction);
 
     if (auction.status !== 'ACTIVE') {
 
@@ -1503,7 +1829,7 @@ async restartBiddingTimer(auctionId: string) {
 
     const now = new Date();
 
-    const biddingEndsAt = new Date(now.getTime() + 30_000);
+    const biddingEndsAt = new Date(now.getTime() + FRESH_SQUAD_BIDDING_MS);
 
     return tx.auctionPlayer.update({
 
@@ -1528,10 +1854,10 @@ async restartBiddingTimer(auctionId: string) {
     );
   });
 
-  this.auctionsGateway.emitPlayerLive(auctionId, {
+  this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitPlayerLive(auctionId, {
     player: livePlayer,
     biddingEndsAt: livePlayer.biddingEndsAt,
-  });
+    }); });
   return livePlayer;
 
 }
@@ -1549,10 +1875,13 @@ async placeBid(
     amount: number;
 
   },
+    client?: Prisma.TransactionClient,
+    afterCommit?: Array<() => void>,
+  ) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-) {
 
-  const result = await this.prisma.$transaction(async (tx) => {
+  const result = await this.runMutationTransaction(client, async (tx) => {
 
     await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -1577,6 +1906,8 @@ async placeBid(
       throw new NotFoundException('Auction not found.');
 
     }
+
+      this.assertLegacyAuction(auction);
 
     if (auction.status !== 'ACTIVE') {
 
@@ -1743,172 +2074,209 @@ async placeBid(
 
     }
 
-    // Determine the current bid amount.
-
-    const currentBid = previousBid
-
-      ? Number(previousBid.amount)
-
-      : Number(
-
-          livePlayer.basePrice,
-
-        );
-
-    const config = auction.bidIncrements as {
-
-      mode?: string;
-      tiers?: {
-
-        upTo: number;
-        below?: number;
-
-        increment: number;
-
-      }[];
-
-      aboveLastTier?: {
-
-        mode: string;
-
-        minimumIncrement: number;
-        increment?: number;
-
-      };
-
-    } | null;
-
-    if (!config) {
-
-      throw new BadRequestException(
-
-        'Bidding increments are not configured for this league.',
-
-      );
-
-    }
-
-    let minimumBid: number;
-
-    if (!previousBid) {
-
-      minimumBid = currentBid;
-
-    } else if (config.mode === 'FIXED_EXACT') {
-      const tier = config.tiers?.find(
-        (item) => item.below !== undefined && currentBid < item.below,
-      );
-
-      const increment = tier?.increment ??
-        (config.aboveLastTier?.mode === 'FIXED'
-          ? config.aboveLastTier.increment
-          : undefined);
-
-      if (increment === undefined || !Number.isFinite(increment) || increment <= 0) {
-        throw new BadRequestException('Invalid fixed bidding increment.');
-      }
-
-      minimumBid = currentBid + increment;
-    } else {
-
-      const tier = config.tiers?.find(
-
-        (item) => currentBid <= item.upTo,
-
-      );
-
-      if (tier) {
-
-        minimumBid = currentBid + tier.increment;
-
-      } else if (
-
-        config.aboveLastTier?.mode === 'AUCTIONEER_DISCRETION'
-
+    if (
+        auction.format === 'FRESH_SQUAD' &&
+        auction.mode === 'EXISTING_LEAGUE'
       ) {
-
-        minimumBid =
-
-          currentBid + config.aboveLastTier.minimumIncrement;
-
+        try {
+          await validateOfficialFreshSquadBidTransaction(tx, {
+            auctionId,
+            auctionPlayerId: livePlayer.id,
+            teamId: team.id,
+            amount: data.amount,
+          });
+        } catch {
+          throw new BadRequestException(
+            'Bid rejected by verified auction rules.',
+          );
+        }
       } else {
+  // Determine the current bid amount.
+
+      const currentBid = previousBid
+
+        ? Number(previousBid.amount)
+
+        : Number(
+
+            livePlayer.basePrice,
+
+          );
+
+      const config = auction.bidIncrements as {
+
+        mode?: string;
+        tiers?: {
+
+          upTo: number;
+          below?: number;
+
+          increment: number;
+
+        }[];
+
+        aboveLastTier?: {
+
+          mode: string;
+
+          minimumIncrement: number;
+          increment?: number;
+
+        };
+
+      } | null;
+
+      if (!config) {
 
         throw new BadRequestException(
 
-          'No bidding increment is configured for this bid amount.',
+          'Bidding increments are not configured for this league.',
 
         );
 
       }
 
-    }
+      let minimumBid: number;
 
-    if (config.mode === 'FIXED_EXACT' && data.amount !== minimumBid) {
-      throw new BadRequestException(
-        `The next valid bid must be exactly ${minimumBid}.`,
-      );
-    }
+      if (!previousBid) {
 
-    if (data.amount < minimumBid) {
+        minimumBid = currentBid;
 
-      throw new BadRequestException(
+      } else if (config.mode === 'FIXED_EXACT') {
+        const tier = config.tiers?.find(
+          (item) => item.below !== undefined && currentBid < item.below,
+        );
 
-        `The minimum next bid is ${minimumBid}.`,
+        const increment = tier?.increment ??
+          (config.aboveLastTier?.mode === 'FIXED'
+            ? config.aboveLastTier.increment
+            : undefined);
 
-      );
+        if (increment === undefined || !Number.isFinite(increment) || increment <= 0) {
+          throw new BadRequestException('Invalid fixed bidding increment.');
+        }
 
-    }
+        minimumBid = (() => {
+          try {
+            const current = auctionBidAmountToMinorUnits(currentBid);
+            const step = auctionBidAmountToMinorUnits(increment);
 
-    if (
+            const next = calculateExactNextBid(
+              {
+                bidMode: 'FIXED_EXACT',
+                bidTiers: [],
+                aboveLastTierIncrement: step,
+              },
+              auctionBidAmountToMinorUnits(Number(livePlayer.basePrice)),
+              current,
+            );
 
-      config.mode !== 'FIXED_EXACT' &&
-      previousBid &&
+            return Number(next) / 100;
+          } catch {
+            throw new BadRequestException('Invalid fixed bidding increment.');
+          }
+        })();
+      } else {
 
-      config.aboveLastTier?.mode !== 'AUCTIONEER_DISCRETION'
+        const tier = config.tiers?.find(
 
-    ) {
+          (item) => currentBid <= item.upTo,
 
-      const tier = config.tiers?.find(
+        );
 
-        (item) => currentBid <= item.upTo,
+        if (tier) {
 
-      );
+          minimumBid = currentBid + tier.increment;
+
+        } else if (
+
+          config.aboveLastTier?.mode === 'AUCTIONEER_DISCRETION'
+
+        ) {
+
+          minimumBid =
+
+            currentBid + config.aboveLastTier.minimumIncrement;
+
+        } else {
+
+          throw new BadRequestException(
+
+            'No bidding increment is configured for this bid amount.',
+
+          );
+
+        }
+
+      }
+
+      if (config.mode === 'FIXED_EXACT' && data.amount !== minimumBid) {
+        throw new BadRequestException(
+          `The next valid bid must be exactly ${minimumBid}.`,
+        );
+      }
+
+      if (data.amount < minimumBid) {
+
+        throw new BadRequestException(
+
+          `The minimum next bid is ${minimumBid}.`,
+
+        );
+
+      }
 
       if (
 
-        tier &&
+        config.mode !== 'FIXED_EXACT' &&
+        previousBid &&
 
-        (data.amount - currentBid) % tier.increment !== 0
+        config.aboveLastTier?.mode !== 'AUCTIONEER_DISCRETION'
 
       ) {
 
+        const tier = config.tiers?.find(
+
+          (item) => currentBid <= item.upTo,
+
+        );
+
+        if (
+
+          tier &&
+
+          (data.amount - currentBid) % tier.increment !== 0
+
+        ) {
+
+          throw new BadRequestException(
+
+            `The bid must increase in increments of ${tier.increment}.`,
+
+          );
+
+        }
+
+      }
+
+      // Check whether the team has enough remaining purse.
+
+      if (Number(team.remainingPurse) < data.amount) {
+
         throw new BadRequestException(
 
-          `The bid must increase in increments of ${tier.increment}.`,
+          'The team does not have enough remaining purse.',
 
         );
 
       }
+      }
 
-    }
-
-    // Check whether the team has enough remaining purse.
-
-    if (Number(team.remainingPurse) < data.amount) {
-
-      throw new BadRequestException(
-
-        'The team does not have enough remaining purse.',
-
-      );
-
-    }
-
-    // Reset the timer only after a valid bid is accepted.
+      // Reset the timer only after a valid bid is accepted.
 
     const now = new Date();
 
-    const biddingEndsAt = new Date(now.getTime() + 30_000);
+    const biddingEndsAt = new Date(now.getTime() + FRESH_SQUAD_BIDDING_MS);
 
     // Save the valid bid.
 
@@ -1948,21 +2316,23 @@ async placeBid(
     );
   });
 
-  this.auctionsGateway.emitBid(auctionId, {
+  this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitBid(auctionId, {
     amount: Number(result.bid.amount),
     team: result.bid.team,
     player: result.player,
     biddingEndsAt: result.biddingEndsAt,
-  });
+    }); });
   return result;
 
 }
 
 // Sell the current LIVE player to the highest bidder.
 
-async sellPlayer(auctionId: string) {
+async sellPlayer(auctionId: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-  const soldPlayer = await this.prisma.$transaction(async (tx) => {
+
+  const soldPlayer = await this.runMutationTransaction(client, async (tx) => {
 
     await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -1987,6 +2357,8 @@ async sellPlayer(auctionId: string) {
       throw new NotFoundException('Auction not found.');
 
     }
+
+      this.assertLegacyAuction(auction);
 
     if (auction.status !== 'ACTIVE') {
 
@@ -2251,10 +2623,11 @@ async sellPlayer(auctionId: string) {
   });
 
   if (soldPlayer?.team) {
-    this.auctionsGateway.emitPlayerSold(auctionId, {
+    const soldTeam = soldPlayer.team;
+    this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitPlayerSold(auctionId, {
       phase: 'IDLE',
       player: soldPlayer.player,
-      team: soldPlayer.team,
+      team: soldTeam,
       soldPrice: soldPlayer.soldPrice,
       result: {
         id: soldPlayer.id,
@@ -2267,14 +2640,14 @@ async sellPlayer(auctionId: string) {
         basePrice: soldPlayer.basePrice,
         soldPrice: soldPlayer.soldPrice,
         player: soldPlayer.player,
-        team: soldPlayer.team,
+        team: soldTeam,
       },
-    });
-    this.auctionsGateway.emitTeamUpdated(auctionId, {
-      teamName: soldPlayer.team.teamName,
-      remainingPurse: soldPlayer.team.remainingPurse,
-      team: soldPlayer.team,
-    });
+    }); });
+    this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitTeamUpdated(auctionId, {
+      teamName: soldTeam.teamName,
+      remainingPurse: soldTeam.remainingPurse,
+      team: soldTeam,
+    }); });
   }
   return soldPlayer;
 
@@ -2282,9 +2655,11 @@ async sellPlayer(auctionId: string) {
 
 // Mark the current LIVE player as UNSOLD.
 
-async markPlayerUnsold(auctionId: string) {
+async markPlayerUnsold(auctionId: string, client?: Prisma.TransactionClient, afterCommit?: Array<() => void>) {
+    if (client && !afterCommit) throw new Error('Post-commit event queue required.');
 
-  const unsoldPlayer = await this.prisma.$transaction(async (tx) => {
+
+  const unsoldPlayer = await this.runMutationTransaction(client, async (tx) => {
 
     await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
 
@@ -2309,6 +2684,8 @@ async markPlayerUnsold(auctionId: string) {
       throw new NotFoundException('Auction not found.');
 
     }
+
+      this.assertLegacyAuction(auction);
 
     if (auction.status !== 'ACTIVE') {
 
@@ -2507,10 +2884,10 @@ async markPlayerUnsold(auctionId: string) {
   });
 
   if (unsoldPlayer) {
-    this.auctionsGateway.emitPlayerUnsold(auctionId, {
+    this.publishMutationEvent(afterCommit, () => { this.auctionsGateway.emitPlayerUnsold(auctionId, {
       phase: 'IDLE',
       player: unsoldPlayer,
-    });
+    }); });
   }
   return unsoldPlayer;
 
@@ -2518,21 +2895,24 @@ async markPlayerUnsold(auctionId: string) {
 
   // Get all players in an auction, ordered by queue position.
 
-  async getAuctionPlayers(id: string) {
+  async getAuctionPlayers(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
 
-    const auction = await this.prisma.auction.findUnique({
+    const auction = await client.auction.findUnique({
 
       where: { id },
 
     });
 
-    if (!auction) {
+    if (!auction || auction.format !== null) {
 
       throw new NotFoundException('Auction not found');
 
     }
 
-    return this.prisma.auctionPlayer.findMany({
+    return client.auctionPlayer.findMany({
 
       where: {
 
@@ -2582,21 +2962,24 @@ async markPlayerUnsold(auctionId: string) {
 
   // Get participating teams and their purse details.
 
-  async getAuctionTeams(id: string) {
+  async getAuctionTeams(
+    id: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
 
-    const auction = await this.prisma.auction.findUnique({
+    const auction = await client.auction.findUnique({
 
       where: { id },
 
     });
 
-    if (!auction) {
+    if (!auction || auction.format !== null) {
 
       throw new NotFoundException('Auction not found.');
 
     }
 
-    return this.prisma.auctionTeam.findMany({
+    return client.auctionTeam.findMany({
 
       where: {
 
@@ -2619,6 +3002,7 @@ async markPlayerUnsold(auctionId: string) {
   async processExpiredPreparationTimers(): Promise<void> {
     const candidates = await this.prisma.auction.findMany({
       where: {
+        format: null,
         status: 'ACTIVE',
         phase: 'SET_PREPARATION',
         preparationEndsAt: { lte: new Date() },
@@ -2644,8 +3028,9 @@ async markPlayerUnsold(auctionId: string) {
 
           if (
             !auction ||
-            auction.status !== 'ACTIVE' ||
-            auction.phase !== 'SET_PREPARATION' ||
+            !isSharedAuctionSchedulerEligible(
+              auction, 'SET_PREPARATION',
+            ) ||
             !auction.preparationEndsAt ||
             auction.preparationEndsAt > new Date()
           ) {
@@ -2691,8 +3076,26 @@ async markPlayerUnsold(auctionId: string) {
             );
           }
 
-          const now = new Date();
-          const biddingEndsAt = new Date(now.getTime() + 30_000);
+          const transition = planFreshSquadQueueProgression(
+            'SET_WISE',
+            auction.currentSetNumber,
+            nextPlayer,
+            new Date(),
+          );
+
+          if (
+            transition.phase !== 'BIDDING' ||
+            transition.livePlayerId !== nextPlayer.id ||
+            !transition.biddingStartedAt ||
+            !transition.biddingEndsAt
+          ) {
+            throw new ConflictException(
+              'Invalid shared preparation transition.',
+            );
+          }
+
+          const now = transition.biddingStartedAt;
+          const biddingEndsAt = transition.biddingEndsAt;
 
           const playerUpdate = await tx.auctionPlayer.updateMany({
             where: {
@@ -2826,6 +3229,690 @@ async markPlayerUnsold(auctionId: string) {
   }
 
   // Process expired bidding timers independently.
+  /**
+   * Called inside the parent-locked expiry transaction,
+   * before any winning-team purse or player mutation.
+   *
+   * Legacy settlement remains unchanged.
+   * Unsupported formatted settlements fail closed.
+   */
+  private async completeAutomaticWinningSquad(
+    tx: Prisma.TransactionClient,
+    auction: {
+      format: string | null;
+      mode: string;
+    },
+    auctionId: string,
+    teamId: string,
+    settledPlayerId: string,
+  ): Promise<void> {
+    if (auction.format === null) {
+      return;
+    }
+
+    if (
+      auction.format !== 'FRESH_SQUAD' ||
+      auction.mode !== 'EXISTING_LEAGUE'
+    ) {
+      throw new BadRequestException(
+        'Unsupported automatic squad completion format.',
+      );
+    }
+
+    await completeFreshSquadAtMaximum(
+      tx,
+      auctionId,
+      teamId,
+      settledPlayerId,
+    );
+  }
+
+  /**
+   * Evaluate completion after SOLD or UNSOLD persistence.
+   * The caller retains the parent lock and settlement transaction.
+   * Legacy progression remains unchanged.
+   */
+  private async evaluateAutomaticSettlementLifecycle(
+    tx: Prisma.TransactionClient,
+    auction: {
+      format: string | null;
+      mode: string;
+    },
+    auctionId: string,
+    settledPlayerId: string,
+  ): Promise<boolean> {
+    if (auction.format === null) {
+      return true;
+    }
+
+    if (
+      auction.format !== 'FRESH_SQUAD' ||
+      auction.mode !== 'EXISTING_LEAGUE'
+    ) {
+      throw new ConflictException(
+        'Unsupported automatic settlement lifecycle format.',
+      );
+    }
+
+    const lifecycle = await enterFreshSquadFinalReview(
+      tx,
+      auctionId,
+      {
+        kind: 'POST_SETTLEMENT',
+        settledPlayerId,
+      },
+    );
+
+    switch (lifecycle.action) {
+      case 'CONTINUE':
+        if (lifecycle.allowNewPlayerActivation !== true) {
+          throw new ConflictException(
+            'Invalid settlement lifecycle continuation.',
+          );
+        }
+        return true;
+
+      case 'ENTER_FINAL_REVIEW':
+      case 'ALREADY_IN_FINAL_REVIEW':
+        if (
+          lifecycle.allowNewPlayerActivation !== false ||
+          lifecycle.auctionId !== auctionId ||
+          lifecycle.phase !== 'FINAL_REVIEW'
+        ) {
+          throw new ConflictException(
+            'Invalid settlement final review result.',
+          );
+        }
+        return false;
+
+      case 'RESOLVE_OUTSTANDING':
+        // A completed Fresh Squad settlement must have
+        // no unresolved LIVE transaction or RTM obligation.
+        throw new ConflictException(
+          'Unexpected outstanding obligation after settlement.',
+        );
+
+      default:
+        throw new ConflictException(
+          'Invalid automatic settlement lifecycle result.',
+        );
+    }
+  }
+
+
+
+  private freshSquadSettlementRunning = false;
+
+  private freshSquadSettlementCursor: string | null = null;
+
+  /**
+   * Internal bounded settlement dispatch.
+   * Deliberately not registered with the production scheduler.
+   */
+  async processExpiredFreshSquadBiddingBatch() {
+    if (this.freshSquadSettlementRunning) {
+      return { kind: 'BUSY' as const };
+    }
+
+    this.freshSquadSettlementRunning = true;
+
+    try {
+      const scanTime = new Date();
+
+      const candidates = await this.prisma.auctionPlayer.findMany({
+        where: {
+          status: 'LIVE',
+          biddingEndsAt: { lte: scanTime },
+          ...(this.freshSquadSettlementCursor
+            ? { id: { gt: this.freshSquadSettlementCursor } }
+            : {}),
+          auction: {
+            format: 'FRESH_SQUAD',
+            mode: 'EXISTING_LEAGUE',
+            status: 'ACTIVE',
+            phase: 'BIDDING',
+            emergencyPausedAt: null,
+            emergencyPauseRemainingMs: null,
+            emergencyPausePhase: null,
+            emergencyPausePlayerId: null,
+            finalReviewStartedAt: null,
+            finalReviewEndsAt: null,
+          },
+        },
+        select: {
+          id: true,
+          auctionId: true,
+        },
+        orderBy: { id: 'asc' },
+        take: 25,
+      });
+
+      const uuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+      let previousId = this.freshSquadSettlementCursor ?? '';
+
+      if (candidates.length > 25) {
+        throw new ConflictException('Invalid settlement batch.');
+      }
+
+      for (const candidate of candidates) {
+        if (
+          !uuid.test(candidate.id) ||
+          !uuid.test(candidate.auctionId) ||
+          candidate.id <= previousId
+        ) {
+          throw new ConflictException(
+            'Invalid settlement candidate.',
+          );
+        }
+
+        previousId = candidate.id;
+      }
+
+      const outcomes: Array<{
+        auctionId: string;
+        auctionPlayerId: string;
+        kind: string;
+      }> = [];
+
+      for (const candidate of candidates) {
+        try {
+          const result = await this.prisma.$transaction(
+            async (tx) => {
+              await tx.$executeRaw`
+                SET LOCAL lock_timeout = '3s'
+              `;
+
+              return this.settleLockedFreshSquadPlayer(
+                tx,
+                candidate.auctionId,
+                candidate.id,
+              );
+            },
+            {
+              isolationLevel: 'Serializable',
+              maxWait: 5000,
+              timeout: 15000,
+            },
+          );
+
+          outcomes.push({
+            auctionId: candidate.auctionId,
+            auctionPlayerId: candidate.id,
+            kind: result?.kind ?? 'UNCHANGED',
+          });
+        } catch {
+          outcomes.push({
+            auctionId: candidate.auctionId,
+            auctionPlayerId: candidate.id,
+            kind: 'FAILED',
+          });
+        }
+      }
+
+      this.freshSquadSettlementCursor =
+        candidates.length === 25
+          ? candidates[candidates.length - 1].id
+          : null;
+
+      return {
+        kind: 'PROCESSED' as const,
+        scannedCount: candidates.length,
+        outcomes,
+        nextCursor: this.freshSquadSettlementCursor,
+      };
+    } finally {
+      this.freshSquadSettlementRunning = false;
+    }
+  }
+
+  /**
+   * Internal Fresh Squad settlement primitive.
+   *
+   * Not registered with any scheduler or controller.
+   * The caller must complete queue progression in this
+   * same transaction before committing.
+   */
+  private async settleLockedFreshSquadPlayer(
+    tx: Prisma.TransactionClient,
+    auctionId: string,
+    auctionPlayerId: string,
+  ) {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM public."Auction"
+      WHERE "id" = ${auctionId}::uuid
+      FOR UPDATE
+    `;
+
+    if (locked.length !== 1 || locked[0]?.id !== auctionId) {
+      throw new ConflictException('Auction unavailable.');
+    }
+
+    const auction = await tx.auction.findUnique({
+      where: { id: auctionId },
+    });
+
+    if (
+      !auction ||
+      auction.format !== 'FRESH_SQUAD' ||
+      auction.mode !== 'EXISTING_LEAGUE' ||
+      auction.status !== 'ACTIVE' ||
+      auction.phase !== 'BIDDING' ||
+      auction.emergencyPausedAt !== null ||
+      auction.emergencyPauseRemainingMs !== null ||
+      auction.emergencyPausePhase !== null ||
+      auction.emergencyPausePlayerId !== null ||
+      auction.finalReviewStartedAt !== null ||
+      auction.finalReviewEndsAt !== null
+    ) {
+      throw new ConflictException(
+        'Fresh Squad settlement is unavailable.',
+      );
+    }
+
+    const playerLock = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM public."AuctionPlayer"
+      WHERE "id" = ${auctionPlayerId}::uuid
+        AND "auctionId" = ${auctionId}::uuid
+      FOR UPDATE
+    `;
+
+    if (
+      playerLock.length !== 1 ||
+      playerLock[0]?.id !== auctionPlayerId
+    ) {
+      throw new ConflictException('Auction player unavailable.');
+    }
+
+    const livePlayer = await tx.auctionPlayer.findFirst({
+      where: {
+        id: auctionPlayerId,
+        auctionId,
+        status: 'LIVE',
+        biddingEndsAt: { lte: new Date() },
+      },
+    });
+
+    if (!livePlayer) {
+      return null;
+    }
+
+    if (
+      auction.currentSetNumber != null &&
+      livePlayer.setNumber !== auction.currentSetNumber
+    ) {
+      throw new ConflictException(
+        'Invalid live player set.',
+      );
+    }
+
+    const candidate = { auctionId };
+
+    const highestBid = await tx.bid.findFirst({
+      where: {
+        auctionId,
+        auctionPlayerId,
+        status: 'VALID',
+      },
+      orderBy: [
+        { amount: 'desc' },
+        { createdAt: 'asc' },
+        { id: 'asc' },
+      ],
+    });
+
+          let winningTeam = null;
+          if (!highestBid) {
+            await this.validateAutomaticUnsoldSettlement(
+              tx,
+              auction,
+              candidate.auctionId,
+              livePlayer.id,
+            );
+
+            const unsoldUpdate = await tx.auctionPlayer.updateMany({
+              where: {
+                id: livePlayer.id,
+                auctionId: candidate.auctionId,
+                status: 'LIVE',
+              },
+              data: {
+                status: 'UNSOLD',
+                completedAt: new Date(),
+                teamId: null,
+                soldPrice: null,
+              },
+            });
+            if (unsoldUpdate.count !== 1) {
+              throw new BadRequestException(
+                'Could not automatically mark the expired player as UNSOLD.',
+              );
+            }
+          } else {
+            await this.validateAutomaticWinningPurchase(
+              tx,
+              auction,
+              candidate.auctionId,
+              livePlayer.id,
+              highestBid,
+            );
+
+            const purseUpdate = await tx.auctionTeam.updateMany({
+              where: {
+                id: highestBid.teamId,
+                auctionId: candidate.auctionId,
+                remainingPurse: { gte: highestBid.amount },
+              },
+              data: { remainingPurse: { decrement: highestBid.amount } },
+            });
+            if (purseUpdate.count !== 1) {
+              throw new BadRequestException(
+                'The winning team does not have enough remaining purse.',
+              );
+            }
+
+            const soldUpdate = await tx.auctionPlayer.updateMany({
+              where: {
+                id: livePlayer.id,
+                auctionId: candidate.auctionId,
+                status: 'LIVE',
+              },
+              data: {
+                status: 'SOLD',
+                completedAt: new Date(),
+                teamId: highestBid.teamId,
+                soldPrice: highestBid.amount,
+              },
+            });
+            if (soldUpdate.count !== 1) {
+              throw new BadRequestException(
+                'Could not automatically sell the expired player.',
+              );
+            }
+
+            // Complete eligible full squads inside the same
+            // transaction, before queue progression.
+            // Legacy auctions retain their existing behaviour.
+            await completeFreshSquadAtMaximum(
+              tx,
+              candidate.auctionId,
+              highestBid.teamId,
+              livePlayer.id,
+            );
+
+            winningTeam = await tx.auctionTeam.findUnique({
+              where: { id: highestBid.teamId },
+            });
+          }
+
+          const settledPlayer = await tx.auctionPlayer.findUnique({
+            where: { id: livePlayer.id },
+            include: { player: true, team: true },
+          });
+          if (!settledPlayer) {
+            throw new BadRequestException(
+              'Could not load the automatically settled player.',
+            );
+          }
+
+
+    const allowNewPlayerActivation =
+      await this.evaluateAutomaticSettlementLifecycle(
+        tx,
+        auction,
+        auctionId,
+        auctionPlayerId,
+      );
+
+    if (!allowNewPlayerActivation) {
+      return {
+        kind: 'FINAL_REVIEW' as const,
+        settledPlayer,
+        winningTeam,
+      };
+    }
+
+    const liveCount = await tx.auctionPlayer.count({
+      where: {
+        auctionId,
+        status: 'LIVE',
+      },
+    });
+
+    if (liveCount !== 0) {
+      throw new ConflictException(
+        'Unexpected live player after settlement.',
+      );
+    }
+
+    const nextPlayer = await tx.auctionPlayer.findFirst({
+      where: {
+        auctionId,
+        status: 'QUEUED',
+      },
+      orderBy: { queueOrder: 'asc' },
+    });
+
+    // Exhaustion is not legacy automatic completion.
+    // Preserve the settled result and leave recovery to
+    // the dedicated Fresh Squad exhaustion workflow.
+    if (!nextPlayer) {
+      return {
+        kind: 'POOL_EXHAUSTED' as const,
+        settledPlayer,
+        winningTeam,
+      };
+    }
+
+    if (
+      nextPlayer.teamId !== null ||
+      nextPlayer.soldPrice !== null ||
+      nextPlayer.biddingStartedAt !== null ||
+      nextPlayer.biddingEndsAt !== null ||
+      nextPlayer.completedAt !== null
+    ) {
+      throw new ConflictException(
+        'Next queued player is not pristine.',
+      );
+    }
+
+    if (
+      auction.queueMode !== 'ALL_PLAYERS' &&
+      auction.queueMode !== 'SET_WISE'
+    ) {
+      throw new ConflictException('Invalid queue mode.');
+    }
+
+    if (
+      auction.queueMode === 'SET_WISE' &&
+      (
+        auction.currentSetNumber === null ||
+        nextPlayer.setNumber === null ||
+        nextPlayer.setNumber < auction.currentSetNumber
+      )
+    ) {
+      throw new ConflictException('Invalid queue set.');
+    }
+
+    const transition = planFreshSquadQueueProgression(
+      auction.queueMode,
+      auction.currentSetNumber ?? null,
+      nextPlayer,
+      new Date(),
+    );
+
+    if (transition.phase === 'SET_PREPARATION') {
+      const updated = await tx.auction.updateMany({
+        where: {
+          id: auctionId,
+          status: 'ACTIVE',
+          phase: 'BIDDING',
+          currentSetNumber: auction.currentSetNumber,
+          emergencyPausedAt: null,
+          emergencyPauseRemainingMs: null,
+          emergencyPausePhase: null,
+          emergencyPausePlayerId: null,
+        },
+        data: {
+          phase: 'SET_PREPARATION',
+          currentSetNumber: transition.currentSetNumber,
+          setPreparationEndsAt: transition.preparationEndsAt,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new ConflictException(
+          'Could not enter set preparation.',
+        );
+      }
+
+      return {
+        kind: 'SET_PREPARATION' as const,
+        settledPlayer,
+        winningTeam,
+      };
+    }
+
+    if (
+      transition.phase !== 'BIDDING' ||
+      !transition.biddingStartedAt ||
+      !transition.biddingEndsAt
+    ) {
+      throw new ConflictException(
+        'Invalid next player transition.',
+      );
+    }
+
+    const activated = await tx.auctionPlayer.updateMany({
+      where: {
+        id: nextPlayer.id,
+        auctionId,
+        status: 'QUEUED',
+        teamId: null,
+        soldPrice: null,
+        biddingStartedAt: null,
+        biddingEndsAt: null,
+        completedAt: null,
+      },
+      data: {
+        status: 'LIVE',
+        biddingStartedAt: transition.biddingStartedAt,
+        biddingEndsAt: transition.biddingEndsAt,
+      },
+    });
+
+    if (activated.count !== 1) {
+      throw new ConflictException(
+        'Could not activate next player.',
+      );
+    }
+
+    return {
+      kind: 'NEXT_PLAYER' as const,
+      settledPlayer,
+      winningTeam,
+      nextPlayerId: nextPlayer.id,
+    };
+  }
+
+  private async validateAutomaticWinningPurchase(
+    tx: Prisma.TransactionClient,
+    auction: {
+      format: string | null;
+      mode?: string | null;
+    },
+    auctionId: string,
+    auctionPlayerId: string,
+    winningBid: {
+      teamId: string;
+      amount: Prisma.Decimal;
+    },
+  ): Promise<void> {
+    if (auction.format === null) {
+      return;
+    }
+
+    if (
+      auction.format !== 'FRESH_SQUAD' ||
+      auction.mode !== 'EXISTING_LEAGUE'
+    ) {
+      throw new BadRequestException(
+        'Unsupported formatted auction settlement.',
+      );
+    }
+
+    try {
+      const amount = Number(winningBid.amount);
+
+      // Never silently round a persisted winning bid.
+      if (!winningBid.amount.equals(amount)) {
+        throw new Error('Winning bid precision mismatch.');
+      }
+
+      const expectedAmount = auctionBidAmountToMinorUnits(amount);
+
+      const validatedAmount =
+        await validateOfficialFreshSquadSettlementTransaction(
+          tx,
+          {
+            auctionId,
+            auctionPlayerId,
+            teamId: winningBid.teamId,
+            amount,
+          },
+        );
+
+      if (validatedAmount !== expectedAmount) {
+        throw new Error('Validated winning amount mismatch.');
+      }
+    } catch {
+      throw new BadRequestException(
+        'Settlement rejected by verified auction rules.',
+      );
+    }
+  }
+
+  /**
+   * Validate UNSOLD before mutating the expired player.
+   * Legacy behavior remains unchanged.
+   */
+  private async validateAutomaticUnsoldSettlement(
+    tx: Prisma.TransactionClient,
+    auction: {
+      format: string | null;
+      mode?: string | null;
+    },
+    auctionId: string,
+    auctionPlayerId: string,
+  ): Promise<void> {
+    if (auction.format === null) {
+      return;
+    }
+
+    if (
+      auction.format !== 'FRESH_SQUAD' ||
+      auction.mode !== 'EXISTING_LEAGUE'
+    ) {
+      throw new BadRequestException(
+        'Unsupported formatted auction settlement.',
+      );
+    }
+
+    try {
+      await validateOfficialFreshSquadUnsoldTransaction(
+        tx,
+        { auctionId, auctionPlayerId },
+      );
+    } catch {
+      throw new BadRequestException(
+        'UNSOLD settlement rejected by verified auction rules.',
+      );
+    }
+  }
+
   async processExpiredBiddingTimers(): Promise<void> {
     const now = new Date();
 
@@ -2836,6 +3923,7 @@ async markPlayerUnsold(auctionId: string) {
           lte: now,
         },
         auction: {
+          format: null,
           status: 'ACTIVE',
           phase: 'BIDDING',
         },
@@ -2861,6 +3949,8 @@ async markPlayerUnsold(auctionId: string) {
           const auction = await tx.auction.findUnique({
             where: { id: candidate.auctionId },
             select: {
+              format: true,
+              mode: true,
               status: true,
               phase: true,
               currentSetNumber: true,
@@ -2868,8 +3958,9 @@ async markPlayerUnsold(auctionId: string) {
           });
           if (
             !auction ||
-            auction.status !== 'ACTIVE' ||
-            auction.phase !== 'BIDDING'
+            !isSharedAuctionSchedulerEligible(
+              auction, 'BIDDING',
+            )
           ) {
             return null;
           }
@@ -2917,6 +4008,13 @@ async markPlayerUnsold(auctionId: string) {
 
           let winningTeam = null;
           if (!highestBid) {
+            await this.validateAutomaticUnsoldSettlement(
+              tx,
+              auction,
+              candidate.auctionId,
+              livePlayer.id,
+            );
+
             const unsoldUpdate = await tx.auctionPlayer.updateMany({
               where: {
                 id: livePlayer.id,
@@ -2936,6 +4034,14 @@ async markPlayerUnsold(auctionId: string) {
               );
             }
           } else {
+            await this.validateAutomaticWinningPurchase(
+              tx,
+              auction,
+              candidate.auctionId,
+              livePlayer.id,
+              highestBid,
+            );
+
             const purseUpdate = await tx.auctionTeam.updateMany({
               where: {
                 id: highestBid.teamId,
@@ -2969,6 +4075,17 @@ async markPlayerUnsold(auctionId: string) {
               );
             }
 
+            // Complete eligible full squads inside the same
+            // transaction, before queue progression.
+            // Legacy auctions retain their existing behaviour.
+            await this.completeAutomaticWinningSquad(
+              tx,
+              auction,
+              candidate.auctionId,
+              highestBid.teamId,
+              livePlayer.id,
+            );
+
             winningTeam = await tx.auctionTeam.findUnique({
               where: { id: highestBid.teamId },
             });
@@ -2982,6 +4099,24 @@ async markPlayerUnsold(auctionId: string) {
             throw new BadRequestException(
               'Could not load the automatically settled player.',
             );
+          }
+
+          const allowNewPlayerActivation =
+            await this.evaluateAutomaticSettlementLifecycle(
+              tx,
+              auction,
+              candidate.auctionId,
+              livePlayer.id,
+            );
+
+          if (!allowNewPlayerActivation) {
+            return {
+              settledPlayer,
+              winningTeam,
+              nextPlayer: null,
+              nextSetPreparation: null,
+              auctionCompleted: false,
+            };
           }
 
           const existingLivePlayer = await tx.auctionPlayer.findFirst({
@@ -3008,7 +4143,24 @@ async markPlayerUnsold(auctionId: string) {
             orderBy: { queueOrder: 'asc' },
           });
 
+          const transition = planFreshSquadQueueProgression(
+            auction.currentSetNumber == null
+              ? 'ALL_PLAYERS'
+              : 'SET_WISE',
+            auction.currentSetNumber ?? null,
+            nextPlayer,
+            new Date(),
+          );
+
           if (!nextPlayer) {
+            assertLegacyAutomaticCompletionAllowed(auction);
+
+            if (transition.phase !== 'FINISHED') {
+              throw new ConflictException(
+                'Invalid shared completion transition.',
+              );
+            }
+
             const remainingPlayers = await tx.auctionPlayer.count({
               where: {
                 auctionId: candidate.auctionId,
@@ -3046,9 +4198,18 @@ async markPlayerUnsold(auctionId: string) {
             }
 
             if (nextPlayer.setNumber > auction.currentSetNumber) {
-              const preparationEndsAt = new Date(
-                Date.now() + 60_000,
-              );
+              if (
+                transition.phase !== 'SET_PREPARATION' ||
+                !transition.preparationEndsAt ||
+                transition.currentSetNumber !== nextPlayer.setNumber
+              ) {
+                throw new ConflictException(
+                  'Invalid shared next-set transition.',
+                );
+              }
+
+              const preparationEndsAt =
+                transition.preparationEndsAt;
 
               const nextSetPreparation = {
                 currentSetNumber: nextPlayer.setNumber,
@@ -3084,8 +4245,19 @@ async markPlayerUnsold(auctionId: string) {
             }
           }
 
-          const nextStartTime = new Date();
-          const nextEndTime = new Date(nextStartTime.getTime() + 30_000);
+          if (
+            transition.phase !== 'BIDDING' ||
+            transition.livePlayerId !== nextPlayer.id ||
+            !transition.biddingStartedAt ||
+            !transition.biddingEndsAt
+          ) {
+            throw new ConflictException(
+              'Invalid shared next-player transition.',
+            );
+          }
+
+          const nextStartTime = transition.biddingStartedAt;
+          const nextEndTime = transition.biddingEndsAt;
           const nextPlayerUpdate = await tx.auctionPlayer.updateMany({
             where: {
               id: nextPlayer.id,

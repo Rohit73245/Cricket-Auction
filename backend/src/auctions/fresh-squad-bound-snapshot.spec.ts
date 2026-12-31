@@ -28,6 +28,9 @@ vi.mock('./auction-snapshot-digest.js', async importOriginal => {
 
 import {
   loadBoundFreshSquadSnapshots,
+  loadBoundLiveFreshSquadSnapshots,
+  loadBoundFinalReviewFreshSquadSnapshots,
+  loadBoundPausedFreshSquadSnapshots,
 } from './fresh-squad-bound-snapshot.js';
 
 const auctionId =
@@ -140,6 +143,78 @@ describe('permanently bound Fresh Squad snapshot loader', () => {
     findDataset.mockResolvedValue(dataset);
     findTeams.mockResolvedValue([team]);
     findPlayers.mockResolvedValue([player]);
+  });
+
+  it('loads permanently bound snapshots during paused bidding', async () => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'PAUSED',
+      phase: 'BIDDING',
+    });
+
+    const result = await loadBoundPausedFreshSquadSnapshots(
+      tx, auctionId,
+    );
+
+    expect(result.rulebook.version).toBe(1);
+    expect(result.dataset.version).toBe(1);
+    expect(result.players[0].basePrice).toBe('3000000.00');
+    expect(Object.isFrozen(result)).toBe(true);
+
+    expect(findRulebook).toHaveBeenCalledWith({
+      where: { id: rulebookId },
+    });
+
+    expect(findDataset).toHaveBeenCalledWith({
+      where: { id: datasetId },
+    });
+
+    expect(findLatestRulebook).not.toHaveBeenCalled();
+    expect(findLatestDataset).not.toHaveBeenCalled();
+  });
+
+  it('preserves active-only snapshot restrictions during pause', async () => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'PAUSED',
+      phase: 'BIDDING',
+    });
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow();
+  });
+
+  it.each([
+    { status: 'ACTIVE', phase: 'BIDDING' },
+    { status: 'DRAFT', phase: 'IDLE' },
+    { status: 'COMPLETED', phase: 'FINISHED' },
+    { status: 'PAUSED', phase: 'SET_PREPARATION' },
+    { status: 'PAUSED', phase: 'FINAL_REVIEW' },
+  ])('rejects incompatible paused snapshot state %j', async patch => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      ...patch,
+    });
+
+    await expect(
+      loadBoundPausedFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow();
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing paused snapshot binding', async () => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'PAUSED',
+      phase: 'BIDDING',
+      datasetId: null,
+    });
+
+    await expect(
+      loadBoundPausedFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow();
   });
 
   it('loads exact permanently bound versions without latest-version queries', async () => {
@@ -296,5 +371,326 @@ describe('permanently bound Fresh Squad snapshot loader', () => {
 
     expect(findAuction).not.toHaveBeenCalled();
     expect(findRulebook).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('permanently bound live Fresh Squad snapshots', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryRaw.mockResolvedValue([
+      { isolation: 'repeatable read' },
+    ]);
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'ACTIVE',
+      phase: 'BIDDING',
+    });
+    findRulebook.mockResolvedValue(rulebook);
+    findDataset.mockResolvedValue(dataset);
+    findTeams.mockResolvedValue([team]);
+    findPlayers.mockResolvedValue([player]);
+  });
+
+  it.each(['BIDDING', 'SET_PREPARATION'])(
+    'loads exact verified snapshots during %s',
+    async phase => {
+      findAuction.mockResolvedValue({
+        ...auction,
+        status: 'ACTIVE',
+        phase,
+      });
+
+      const result =
+        await loadBoundLiveFreshSquadSnapshots(tx, auctionId);
+
+      expect(result.auction.phase).toBe(phase);
+      expect(result.rulebook.id).toBe(rulebookId);
+      expect(result.dataset.id).toBe(datasetId);
+      expect(findLatestRulebook).not.toHaveBeenCalled();
+      expect(findLatestDataset).not.toHaveBeenCalled();
+      expect(Object.isFrozen(result)).toBe(true);
+    },
+  );
+
+  it.each([
+    ['DRAFT', 'IDLE'],
+    ['ACTIVE', 'IDLE'],
+    ['ACTIVE', 'FINISHED'],
+    ['ACTIVE', 'UNSOLD_NOMINATION'],
+    ['PAUSED', 'BIDDING'],
+    ['COMPLETED', 'FINISHED'],
+    ['CANCELLED', 'BIDDING'],
+  ])('rejects %s / %s', async (status, phase) => {
+    findAuction.mockResolvedValue({
+      ...auction, status, phase,
+    });
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad live auction state/i);
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { format: null },
+    { format: 'OFFICIAL_RETENTION' },
+    { mode: 'CUSTOM' },
+    { leagueRulesId: otherId },
+    { id: otherId },
+  ])('rejects incompatible auction identity or scope: %j',
+    async overrides => {
+      findAuction.mockResolvedValue({
+        ...auction,
+        status: 'ACTIVE',
+        phase: 'BIDDING',
+        ...overrides,
+      });
+
+      await expect(
+        loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+      ).rejects.toThrow(/invalid Fresh Squad live auction state/i);
+
+      expect(findRulebook).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves the draft-only entry point', async () => {
+    await expect(
+      loadBoundFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad initialization draft/i);
+  });
+
+  it('rejects missing permanent binding', async () => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'ACTIVE',
+      phase: 'BIDDING',
+      datasetId: null,
+    });
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/missing permanent snapshot binding/i);
+  });
+
+  it('rejects rulebook digest mismatch', async () => {
+    findRulebook.mockResolvedValue({
+      ...rulebook,
+      contentDigest: 'f'.repeat(64),
+    });
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/bound rulebook digest mismatch/i);
+  });
+
+  it('rejects dataset digest mismatch', async () => {
+    findDataset.mockResolvedValue({
+      ...dataset,
+      contentDigest: 'f'.repeat(64),
+    });
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/bound dataset digest mismatch/i);
+  });
+
+  it('rejects cross-dataset inventory', async () => {
+    findPlayers.mockResolvedValue([
+      { ...player, datasetId: otherId },
+    ]);
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/cross-dataset inventory reference/i);
+  });
+
+  it('rejects duplicate inventory identities', async () => {
+    findPlayers.mockResolvedValue([player, player]);
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/duplicate bound inventory identity/i);
+  });
+
+  it('rejects inadequate transaction isolation', async () => {
+    queryRaw.mockResolvedValue([
+      { isolation: 'read committed' },
+    ]);
+
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/consistent transaction isolation/i);
+
+    expect(findAuction).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('permanently bound Fresh Squad final review snapshots', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    queryRaw.mockResolvedValue([
+      { isolation: 'serializable' },
+    ]);
+
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'ACTIVE',
+      phase: 'FINAL_REVIEW',
+    });
+
+    findRulebook.mockResolvedValue(rulebook);
+    findDataset.mockResolvedValue(dataset);
+    findTeams.mockResolvedValue([team]);
+    findPlayers.mockResolvedValue([player]);
+  });
+
+  it('loads only the permanently bound verified snapshots', async () => {
+    const result =
+      await loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId);
+
+    expect(result.auction.phase).toBe('FINAL_REVIEW');
+    expect(result.rulebook.teamPurse).toBe('1250000000.00');
+
+    expect(findRulebook).toHaveBeenCalledExactlyOnceWith({
+      where: { id: rulebookId },
+    });
+
+    expect(findDataset).toHaveBeenCalledExactlyOnceWith({
+      where: { id: datasetId },
+    });
+
+    expect(findLatestRulebook).not.toHaveBeenCalled();
+    expect(findLatestDataset).not.toHaveBeenCalled();
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it.each([
+    ['DRAFT', 'IDLE'],
+    ['ACTIVE', 'IDLE'],
+    ['ACTIVE', 'BIDDING'],
+    ['ACTIVE', 'SET_PREPARATION'],
+    ['ACTIVE', 'UNSOLD_NOMINATION'],
+    ['ACTIVE', 'FINISHED'],
+    ['PAUSED', 'FINAL_REVIEW'],
+    ['COMPLETED', 'FINISHED'],
+    ['COMPLETED', 'FINAL_REVIEW'],
+    ['CANCELLED', 'FINAL_REVIEW'],
+  ])('rejects %s / %s', async (status, phase) => {
+    findAuction.mockResolvedValue({
+      ...auction, status, phase,
+    });
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad final review state/i);
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing live loader restriction', async () => {
+    await expect(
+      loadBoundLiveFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad live auction state/i);
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it('preserves the existing draft loader restriction', async () => {
+    await expect(
+      loadBoundFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad initialization draft/i);
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { format: null },
+    { format: 'OFFICIAL_RETENTION' },
+    { format: 'CUSTOM_RETENTION' },
+    { mode: 'CUSTOM' },
+    { leagueRulesId: otherId },
+  ])('rejects unsupported auction configuration %j', async patch => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'ACTIVE',
+      phase: 'FINAL_REVIEW',
+      ...patch,
+    });
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/invalid Fresh Squad final review state/i);
+
+    expect(findRulebook).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing permanent snapshot binding', async () => {
+    findAuction.mockResolvedValue({
+      ...auction,
+      status: 'ACTIVE',
+      phase: 'FINAL_REVIEW',
+      datasetId: null,
+    });
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/missing permanent snapshot binding/i);
+  });
+
+  it('rejects a corrupted rulebook digest', async () => {
+    findRulebook.mockResolvedValue({
+      ...rulebook,
+      contentDigest: 'f'.repeat(64),
+    });
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/bound rulebook digest mismatch/i);
+  });
+
+  it('rejects a corrupted dataset digest', async () => {
+    findDataset.mockResolvedValue({
+      ...dataset,
+      contentDigest: 'f'.repeat(64),
+    });
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/bound dataset digest mismatch/i);
+  });
+
+  it('rejects cross-dataset player inventory', async () => {
+    findPlayers.mockResolvedValue([
+      { ...player, datasetId: otherId },
+    ]);
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/cross-dataset inventory reference/i);
+  });
+
+  it('rejects duplicate player inventory', async () => {
+    findPlayers.mockResolvedValue([player, player]);
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow(/duplicate bound inventory identity/i);
+  });
+
+  it('rejects an insufficient transaction isolation level', async () => {
+    queryRaw.mockResolvedValue([
+      { isolation: 'read committed' },
+    ]);
+
+    await expect(
+      loadBoundFinalReviewFreshSquadSnapshots(tx, auctionId),
+    ).rejects.toThrow();
+
+    expect(findAuction).not.toHaveBeenCalled();
   });
 });

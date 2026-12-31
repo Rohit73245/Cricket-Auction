@@ -75,6 +75,62 @@ export async function loadBoundFreshSquadSnapshots(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ) {
+  return loadVerifiedFreshSquadSnapshots(
+    tx, auctionId, 'DRAFT',
+  );
+}
+
+/**
+ * Internal live-state loader.
+ * Caller must hold the auction parent lock and enforce
+ * application authorization before invoking this function.
+ */
+export async function loadBoundLiveFreshSquadSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  return loadVerifiedFreshSquadSnapshots(
+    tx, auctionId, 'LIVE',
+  );
+}
+
+/**
+ * Internal final-review snapshot loader.
+ *
+ * Caller must hold the auction parent lock and enforce
+ * closure authorization within the same transaction.
+ *
+ * This loader verifies only permanently bound snapshots.
+ * It does not authorize closure or permit completed auctions.
+ */
+export async function loadBoundFinalReviewFreshSquadSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  return loadVerifiedFreshSquadSnapshots(
+    tx, auctionId, 'FINAL_REVIEW',
+  );
+}
+
+/**
+ * Internal paused-state recovery loader.
+ * Requires the caller's existing WATCH authorization
+ * and auction parent lock. Does not authorize mutations.
+ */
+export async function loadBoundPausedFreshSquadSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  return loadVerifiedFreshSquadSnapshots(
+    tx, auctionId, 'PAUSED_RECOVERY',
+  );
+}
+
+async function loadVerifiedFreshSquadSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+  context: 'DRAFT' | 'LIVE' | 'FINAL_REVIEW' | 'PAUSED_RECOVERY',
+) {
   if (!isUuid(auctionId)) {
     throw new Error('Invalid auction identity');
   }
@@ -104,11 +160,29 @@ export async function loadBoundFreshSquadSnapshots(
     auction.id !== auctionId ||
     auction.format !== 'FRESH_SQUAD' ||
     auction.mode !== 'EXISTING_LEAGUE' ||
-    auction.status !== 'DRAFT' ||
-    auction.phase !== 'IDLE' ||
+    (context === 'DRAFT'
+      ? auction.status !== 'DRAFT' ||
+        auction.phase !== 'IDLE'
+      : context === 'FINAL_REVIEW'
+        ? auction.status !== 'ACTIVE' ||
+          auction.phase !== 'FINAL_REVIEW'
+        : context === 'PAUSED_RECOVERY'
+          ? auction.status !== 'PAUSED' ||
+            auction.phase !== 'BIDDING'
+          : auction.status !== 'ACTIVE' ||
+            (
+              auction.phase !== 'BIDDING' &&
+              auction.phase !== 'SET_PREPARATION'
+            )) ||
     auction.leagueRulesId !== null
   ) {
-    throw new Error('Invalid Fresh Squad initialization draft');
+    throw new Error(
+      context === 'DRAFT'
+        ? 'Invalid Fresh Squad initialization draft'
+        : context === 'FINAL_REVIEW'
+          ? 'Invalid Fresh Squad final review state'
+          : 'Invalid Fresh Squad live auction state',
+    );
   }
 
   if (

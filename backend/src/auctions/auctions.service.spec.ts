@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 function setup(initializedTeams: string[] = []) {
   const auction = {
     id: 'test-auction',
+    format: null,
     status: 'DRAFT',
     mode: 'EXISTING_LEAGUE',
     leagueId: 'IPL',
@@ -779,6 +780,7 @@ describe('Player pool selection', () => {
     const prisma = {
       auction: {
         findUnique: vi.fn().mockResolvedValue({
+          format: null,
           status, mode, leagueId: 'IPL', season: '2026',
         }),
       },
@@ -1127,6 +1129,7 @@ describe('Auction-specific opening bid price', () => {
     const { bid, prisma, gateway } = bidSetup(5000000, 5000000);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       status: 'ACTIVE',
       phase,
     } as any);
@@ -1160,6 +1163,7 @@ describe('Auction-specific opening bid price', () => {
     const prisma = {
       auction: {
         findUnique: vi.fn().mockResolvedValue({
+          format: null,
           id: 'test-auction',
           status: 'ACTIVE',
           phase: 'BIDDING',
@@ -1261,6 +1265,7 @@ describe('Auction-specific opening bid price', () => {
     const { bid, prisma } = bidSetup(5000000, 5000000);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       id: 'test-auction',
       status: 'ACTIVE',
       phase: 'BIDDING',
@@ -1285,6 +1290,7 @@ describe('Auction-specific opening bid price', () => {
     const { bid, prisma } = bidSetup(5000000, 5000000);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       id: 'test-auction',
       status: 'ACTIVE',
       phase: 'BIDDING',
@@ -1315,6 +1321,7 @@ describe('Auction-specific opening bid price', () => {
     const { bid, prisma, gateway } = bidSetup(5000000, 5000000);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       id: 'test-auction',
       status: 'ACTIVE',
       phase: 'BIDDING',
@@ -1396,6 +1403,7 @@ describe('Auction player completion timestamps', () => {
         settlementSetup(false, false, currentSetNumber !== null);
 
       prisma.auction.findUnique.mockResolvedValue({
+        format: null,
         id: 'auction-1',
         status: 'ACTIVE',
         phase: 'BIDDING',
@@ -1628,6 +1636,7 @@ describe('Auction player completion timestamps', () => {
           settlementSetup(true);
 
         prisma.auction.findUnique.mockResolvedValue({
+          format: null,
           status: 'ACTIVE',
           phase,
           currentSetNumber: 1,
@@ -1670,6 +1679,7 @@ describe('Auction player completion timestamps', () => {
           settlementSetup(false);
 
         prisma.auction.findUnique.mockResolvedValue({
+          format: null,
           status: 'ACTIVE',
           phase,
           currentSetNumber: 7,
@@ -1703,6 +1713,7 @@ describe('Auction player completion timestamps', () => {
           settlementSetup(sold, false, false);
 
         prisma.auction.findUnique.mockResolvedValue({
+          format: null,
           status: 'ACTIVE',
           phase: 'BIDDING',
           currentSetNumber: null,
@@ -1753,6 +1764,7 @@ describe('Auction player completion timestamps', () => {
     const { service, prisma, gateway } = settlementSetup(true);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       status: 'ACTIVE',
       phase,
     });
@@ -1786,6 +1798,7 @@ describe('Auction player completion timestamps', () => {
       settlementSetup(true, true);
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       status: 'ACTIVE',
       phase,
     });
@@ -1796,6 +1809,7 @@ describe('Auction player completion timestamps', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           auction: {
+            format: null,
             status: 'ACTIVE',
             phase: 'BIDDING',
           },
@@ -1850,7 +1864,7 @@ describe('Auction player completion timestamps', () => {
 
     const prisma = {
       auction: {
-        findUnique: vi.fn().mockResolvedValue({ status: 'ACTIVE', phase: 'BIDDING' }),
+        findUnique: vi.fn().mockResolvedValue({ format: null, status: 'ACTIVE', phase: 'BIDDING' }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       auctionPlayer: {
@@ -2020,6 +2034,14 @@ describe('Auction player completion timestamps', () => {
     ['nested serialization conflict', 'P2010', {
       driverAdapterError: {
         cause: { originalCode: '40001' },
+      },
+    }],
+    ['direct deadlock conflict', 'P2010', {
+      code: '40P01',
+    }],
+    ['nested deadlock conflict', 'P2010', {
+      driverAdapterError: {
+        cause: { originalCode: '40P01' },
       },
     }],
     ['Prisma write conflict', 'P2034', {}],
@@ -2378,6 +2400,7 @@ describe('Auction player completion timestamps', () => {
     const { prisma, live, now } = fixture;
 
     const auction = {
+      format: null,
       status: 'ACTIVE',
       phase: 'BIDDING',
       currentSetNumber: currentSet,
@@ -2988,7 +3011,10 @@ describe('Auction player completion timestamps', () => {
       .mockReset()
       .mockResolvedValueOnce(live)
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: next.id });
+      .mockResolvedValueOnce({
+        id: next.id,
+        setNumber: null,
+      });
 
     prisma.auctionPlayer.findUnique.mockResolvedValueOnce({
       ...live,
@@ -3037,6 +3063,7 @@ describe('Set-aware individual player addition', () => {
     const prisma = {
       auction: {
         findUnique: vi.fn().mockResolvedValue({
+          format: null,
           status, mode, leagueId: 'IPL', season: '2026',
         }),
       },
@@ -3335,6 +3362,7 @@ describe('Auction bidding phase activation', () => {
     const { service, prisma, gateway } = phaseSetup();
 
     prisma.auction.findUnique.mockResolvedValue({
+      format: null,
       id: 'auction-1',
       status: 'ACTIVE',
       phase,
@@ -3365,6 +3393,7 @@ describe('Auction bidding phase activation', () => {
     const prisma = {
       auction: {
         findUnique: vi.fn().mockResolvedValue({
+          format: null,
           id: 'auction-1',
           status: 'ACTIVE',
           phase: 'IDLE',
@@ -3593,6 +3622,7 @@ describe('Auction transaction concurrency regression', () => {
     const prisma = {
       auction: {
         findUnique: vi.fn().mockResolvedValue({
+          format: null,
           id: auctionId,
           status: 'DRAFT',
           mode: 'EXISTING_LEAGUE',
@@ -3732,6 +3762,7 @@ describe('Automatic preparation expiry', () => {
 
     const auction = {
       id: 'auction-1',
+      format: null,
       status: 'ACTIVE',
       phase: 'SET_PREPARATION',
       currentSetNumber: 4,
@@ -3811,6 +3842,7 @@ describe('Automatic preparation expiry', () => {
 
         expect(prisma.auction.findMany).toHaveBeenCalledWith({
           where: {
+            format: null,
             status: 'ACTIVE',
             phase: 'SET_PREPARATION',
             preparationEndsAt: { lte: now },
@@ -4099,6 +4131,14 @@ describe('Automatic preparation expiry', () => {
     ['nested serialization conflict', 'P2010', {
       driverAdapterError: {
         cause: { originalCode: '40001' },
+      },
+    }],
+    ['direct deadlock conflict', 'P2010', {
+      code: '40P01',
+    }],
+    ['nested deadlock conflict', 'P2010', {
+      driverAdapterError: {
+        cause: { originalCode: '40P01' },
       },
     }],
     ['Prisma write conflict', 'P2034', {}],
