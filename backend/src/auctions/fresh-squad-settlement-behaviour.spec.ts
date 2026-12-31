@@ -344,7 +344,7 @@ describe('Fresh Squad settlement behaviour', () => {
     );
   });
 
-  it('activates the next queued player with a 30-second timer',
+  it('activates the next queued player with a 15-second timer',
     async () => {
       const result = await f.execute();
 
@@ -365,7 +365,7 @@ describe('Fresh Squad settlement behaviour', () => {
       expect(
         activation.data.biddingEndsAt.getTime() -
         activation.data.biddingStartedAt.getTime(),
-      ).toBe(30000);
+      ).toBe(15000);
     },
   );
 

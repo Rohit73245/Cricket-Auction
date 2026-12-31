@@ -1,4 +1,8 @@
 import {
+  parseReviewedOfficialSetCorrection,
+} from './fresh-squad-official-set-correction.policy.js';
+
+import {
   calculateDatasetDigest,
   calculateRulebookDigest,
   matchesSnapshotDigest,
@@ -478,6 +482,8 @@ export class FreshSquadBusinessValidation
     const playerIds = new Set<string>();
     const eligibleIds = new Set<string>();
     const officialSerials = new Set<number>();
+    const reviewedSetNumbers = new Map<number, string>();
+    const reviewedSetCodes = new Map<string, number>();
 
     for (const team of teams) {
       if (team.datasetId !== dataset.id) {
@@ -562,6 +568,12 @@ export class FreshSquadBusinessValidation
         'player source evidence',
       );
 
+      const reviewedCorrection =
+        parseReviewedOfficialSetCorrection(player, {
+          leagueId: dataset.leagueId,
+          season: dataset.season,
+        });
+
       for (const field of [
         'historicalTeamCode',
         'officialRetainedTeamCode',
@@ -611,6 +623,37 @@ export class FreshSquadBusinessValidation
           player.officialSetCode,
           'official set code',
         );
+      }
+
+      // Validate effective official set membership before publication.
+      // Original source fields and reviewed evidence remain digest-bound.
+      const reviewedSetNumber =
+        reviewedCorrection?.correctedSetNumber ??
+        player.officialSetNumber;
+
+      if (
+        player.isOfficialAuctionListed === true &&
+        player.officialRetainedTeamCode === null &&
+        typeof reviewedSetNumber === 'number' &&
+        typeof player.officialSetCode === 'string'
+      ) {
+        const code = player.officialSetCode;
+
+        if (
+          (
+            reviewedSetNumbers.has(reviewedSetNumber) &&
+            reviewedSetNumbers.get(reviewedSetNumber) !== code
+          ) ||
+          (
+            reviewedSetCodes.has(code) &&
+            reviewedSetCodes.get(code) !== reviewedSetNumber
+          )
+        ) {
+          fail('Conflicting reviewed official set assignment.');
+        }
+
+        reviewedSetNumbers.set(reviewedSetNumber, code);
+        reviewedSetCodes.set(code, reviewedSetNumber);
       }
 
       if (isFreshSquadEligiblePlayer(player)) {

@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 import {
@@ -71,7 +72,7 @@ export function verifyFreshSquadLiveReauctionBids(
     !Number.isSafeInteger(end) ||
     start > now ||
     end <= start ||
-    end - now > 30000
+    end - now > FRESH_SQUAD_BIDDING_MS
   ) {
     reject('invalid live attempt context');
   }

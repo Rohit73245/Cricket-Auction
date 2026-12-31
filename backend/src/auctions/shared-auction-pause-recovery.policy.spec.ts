@@ -9,7 +9,7 @@ const pausedAt = new Date('2026-12-30T09:00:00.000Z');
 
 const later = new Date('2026-12-31T09:00:00.000Z');
 
-const deadline = new Date(pausedAt.getTime() + 18432);
+const deadline = new Date(pausedAt.getTime() + 8432);
 
 const player = {
   id: 'player-1',
@@ -20,7 +20,7 @@ const bidding: PersistedAuctionPauseState = {
   status: 'PAUSED',
   phase: 'BIDDING',
   emergencyPausedAt: pausedAt,
-  emergencyPauseRemainingMs: 18432,
+  emergencyPauseRemainingMs: 8432,
   emergencyPausePhase: 'BIDDING',
   emergencyPausePlayerId: player.id,
   preparationEndsAt: null,
@@ -51,7 +51,7 @@ describe('Persistent emergency pause recovery', () => {
       phase: 'BIDDING',
       livePlayerId: player.id,
       emergencyPausedAt: pausedAt.toISOString(),
-      remainingMs: 18432,
+      remainingMs: 8432,
       biddingEndsAt: null,
       preparationEndsAt: null,
     });
@@ -124,8 +124,8 @@ describe('Persistent emergency pause recovery', () => {
     { emergencyPauseRemainingMs: -1 },
     { emergencyPauseRemainingMs: 1.5 },
     { emergencyPauseRemainingMs: NaN },
-    { emergencyPauseRemainingMs: 30001 },
-    { emergencyPauseRemainingMs: 18431 },
+    { emergencyPauseRemainingMs: 15001 },
+    { emergencyPauseRemainingMs: 8431 },
     { emergencyPausePhase: null },
     { emergencyPausePhase: 'SET_PREPARATION' },
     { emergencyPausePlayerId: null },

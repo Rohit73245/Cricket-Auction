@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -141,7 +142,7 @@ export async function readLockedAuthorizedActiveFreshSquadReauction(
     start <= 0 ||
     start > now ||
     deadline <= start ||
-    deadline > now + 30000 ||
+    deadline > now + FRESH_SQUAD_BIDDING_MS ||
     deadline > 8640000000000000 ||
     !Number.isSafeInteger(live.bids.validBidCount) ||
     live.bids.validBidCount < 0

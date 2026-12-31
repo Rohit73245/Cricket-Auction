@@ -48,6 +48,19 @@
             <div class="league-selection">
               <p class="eyebrow">LEAGUE CONFIGURATION</p>
 
+              <label for="auctionFormat">Auction format</label>
+              <select id="auctionFormat" name="auctionFormat"
+                      [(ngModel)]="auctionFormat">
+                <option value="FRESH_SQUAD">Fresh Squad Auction</option>
+                <option value="OFFICIAL_RETENTION" disabled>
+                  Official Retention Auction — Coming Soon
+                </option>
+
+                <option value="CUSTOM_RETENTION" disabled>
+                  Custom Retention Auction — Coming Soon
+                </option>
+              </select>
+
               <label for="league">Select league</label>
               <select
                 id="league"
@@ -89,7 +102,9 @@
           <label for="visibility">Who can join?</label>
           <select id="visibility" name="visibility" [(ngModel)]="visibility">
             <option value="PRIVATE">Private — invite only</option>
-            <option value="PUBLIC">Public — open to everyone</option>
+            <option value="PUBLIC" [disabled]="mode === 'EXISTING_LEAGUE'">
+                Public — open to everyone
+              </option>
           </select>
 
           <button type="submit" [disabled]="saving() || name.trim().length < 3 || name.length > 40">
@@ -162,6 +177,7 @@
         </div>
       }
     </section>
+    <app-fresh-squad-drafts />
   </main>
 
   <footer>Made for cricket fans. Built for unforgettable auctions.</footer>

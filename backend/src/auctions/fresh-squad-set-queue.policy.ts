@@ -1,3 +1,7 @@
+import {
+  parseReviewedOfficialSetCorrection,
+} from './fresh-squad-official-set-correction.policy.js';
+
 import { randomInt } from 'node:crypto';
 
 import {
@@ -113,8 +117,20 @@ export function planFreshSquadSetQueue(
 
   let previousOfficialSet: number | null = null;
 
-  for (const player of plan.officialPlayers) {
-    const number = player.officialSetNumber!;
+  // Preserve official serial order within each source set.
+  const orderedOfficialPlayers = plan.officialPlayers
+    .map(player => ({
+      player,
+      number:
+        parseReviewedOfficialSetCorrection(player)?.correctedSetNumber ??
+        player.officialSetNumber!,
+    }))
+    .sort((a, b) =>
+      a.number - b.number ||
+      a.player.officialSerial! - b.player.officialSerial!,
+    );
+
+  for (const { player, number } of orderedOfficialPlayers) {
     const code = player.officialSetCode!;
 
     if (generatedCodes.has(code)) {

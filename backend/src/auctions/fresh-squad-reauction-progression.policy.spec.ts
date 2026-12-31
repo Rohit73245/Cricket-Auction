@@ -37,7 +37,7 @@ describe('Fresh Squad reauction progression', () => {
       action: 'ACTIVATE_NEXT',
       attemptId: id(1),
       queueOrder: 1,
-      biddingDurationMs: 30000,
+      biddingDurationMs: 15000,
     });
   });
 

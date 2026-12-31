@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 import {
@@ -226,7 +227,7 @@ export function verifyFreshSquadActiveReauction(
       attemptStart < previousEnd ||
       attemptStart > now ||
       attemptEnd <= attemptStart ||
-      attemptEnd - now > 30000 ||
+      attemptEnd - now > FRESH_SQUAD_BIDDING_MS ||
       (
         index === 0 &&
         attemptStart !== started

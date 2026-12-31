@@ -47,7 +47,7 @@ function fixture() {
       soldPrice: null,
       teamId: null,
       biddingStartedAt: date(34000),
-      biddingEndsAt: date(64000),
+      biddingEndsAt: date(49000),
       completedAt: null,
     },
     {
@@ -107,14 +107,14 @@ describe('Active reauction queue integrity', () => {
 
   it('accepts an expired live timer for settlement', () => {
     const f = fixture();
-    f.now = date(65000);
+    f.now = date(50000);
 
     expect(verify(f).expired).toBe(true);
   });
 
   it('treats the exact deadline as expired', () => {
     const f = fixture();
-    f.now = date(64000);
+    f.now = date(49000);
 
     expect(verify(f).expired).toBe(true);
   });
@@ -126,7 +126,7 @@ describe('Active reauction queue integrity', () => {
       ...f.attempts[1],
       queueOrder: 1,
       biddingStartedAt: date(3000),
-      biddingEndsAt: date(33000),
+      biddingEndsAt: date(18000),
     }];
 
     expect(verify(f).settledCount).toBe(0);
@@ -235,7 +235,7 @@ describe('Active reauction queue integrity', () => {
       f.attempts[1].biddingStartedAt = date(32000);
     }],
     ['excessive remaining timer', f => {
-      f.attempts[1].biddingEndsAt = date(80000);
+      f.attempts[1].biddingEndsAt = date(55001);
     }],
     ['invalid timer ordering', f => {
       f.attempts[1].biddingEndsAt = date(30000);

@@ -1,7 +1,10 @@
+import { AuthStateService } from '../auth/state/auth-state.service';
+import { inject as injectAuctionAuth } from '@angular/core';
+import { AUTH_REQUIRED } from '../auth/http/auth-request.context';
 
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { HttpClient, HttpContext } from '@angular/common/http';
+import { defer, Observable } from 'rxjs';
 
 export interface BidIncrements {
   source?: string;
@@ -79,7 +82,7 @@ export interface AuctionPlayer {
   setCode?: string | null;
   setAssignmentSource?: AuctionSetAssignmentSource | null;
   id: string;
-  status: 'QUEUED' | 'LIVE' | 'SOLD' | 'UNSOLD';
+  status: 'QUEUED' | 'LIVE' | 'SOLD' | 'UNSOLD' | 'NOT_AUCTIONED';
   queueOrder: number;
   basePrice: number | string;
   biddingEndsAt: string | null;
@@ -148,26 +151,37 @@ export class AuctionService {
   private readonly apiUrl =
     'http://localhost:3000/api/v1/auctions';
 
+  private readonly auctionAuthState =
+    injectAuctionAuth(AuthStateService);
+
+  private auctionReadContext(): HttpContext {
+    return new HttpContext().set(
+      AUTH_REQUIRED,
+      this.auctionAuthState.status() !== 'ANONYMOUS',
+    );
+  }
+
   getAuctions(): Observable<Auction[]> {
-    return this.http.get<Auction[]>(this.apiUrl);
+    return defer(() => this.http.get<Auction[]>(this.apiUrl, { context: this.auctionReadContext() }));
   }
 
   getAuction(id: string): Observable<Auction> {
-    return this.http.get<Auction>(`${this.apiUrl}/${id}`);
+    return defer(() => this.http.get<Auction>(`${this.apiUrl}/${id}`, { context: this.auctionReadContext() }));
   }
 
   getAuctionTeams(id: string): Observable<AuctionTeam[]> {
-    return this.http.get<AuctionTeam[]>(`${this.apiUrl}/${id}/teams`);
+    return defer(() => this.http.get<AuctionTeam[]>(`${this.apiUrl}/${id}/teams`, { context: this.auctionReadContext() }));
   }
 
   getAuctionPlayers(id: string): Observable<AuctionPlayer[]> {
-    return this.http.get<AuctionPlayer[]>(`${this.apiUrl}/${id}/players`);
+    return defer(() => this.http.get<AuctionPlayer[]>(`${this.apiUrl}/${id}/players`, { context: this.auctionReadContext() }));
   }
 
   getEligiblePlayers(id: string): Observable<EligiblePlayer[]> {
-    return this.http.get<EligiblePlayer[]>(
-      `${this.apiUrl}/${id}/eligible-players`
-    );
+    return defer(() => this.http.get<EligiblePlayer[]>(
+      `${this.apiUrl}/${id}/eligible-players`,
+      { context: this.auctionReadContext() }
+    ));
   }
 
   savePlayerPool(
@@ -176,24 +190,29 @@ export class AuctionService {
   ): Observable<PlayerPoolResponse> {
     return this.http.put<PlayerPoolResponse>(
       `${this.apiUrl}/${id}/player-pool`,
-      { playerIds }
+      { playerIds },
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 
   attachLeagueRules(id: string): Observable<Auction> {
     return this.http.post<Auction>(
-      `${this.apiUrl}/${id}/attach-league-rules`, {}
+      `${this.apiUrl}/${id}/attach-league-rules`, {},
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 
   initializeTeams(id: string): Observable<AuctionTeam[]> {
     return this.http.post<AuctionTeam[]>(
-      `${this.apiUrl}/${id}/initialize-teams`, {}
+      `${this.apiUrl}/${id}/initialize-teams`, {},
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 
   createAuction(data: CreateAuctionRequest): Observable<Auction> {
-    return this.http.post<Auction>(this.apiUrl, data);
+    return this.http.post<Auction>(this.apiUrl, data,
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
+    );
   }
 
   saveLeagueSelection(
@@ -202,14 +221,16 @@ export class AuctionService {
   ): Observable<Auction> {
     return this.http.patch<Auction>(
       `${this.apiUrl}/${id}/league-selection`,
-      data
+      data,
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 
   startAuction(id: string): Observable<Auction> {
     return this.http.post<Auction>(
       `${this.apiUrl}/${id}/start`,
-      {}
+      {},
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 
@@ -219,7 +240,8 @@ export class AuctionService {
   ): Observable<unknown> {
     return this.http.post(
       `${this.apiUrl}/${id}/bids`,
-      data
+      data,
+      { context: new HttpContext().set(AUTH_REQUIRED, true) }
     );
   }
 }

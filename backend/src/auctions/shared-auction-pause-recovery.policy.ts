@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 export interface PersistedAuctionPauseState {
@@ -69,7 +70,7 @@ export function recoverAuctionEmergencyPause(
 
   if (phase === 'BIDDING') {
     if (
-      remainingMs > 30000 ||
+      remainingMs > FRESH_SQUAD_BIDDING_MS ||
       typeof playerId !== 'string' ||
       playerId.length === 0 ||
       livePlayers.length !== 1 ||

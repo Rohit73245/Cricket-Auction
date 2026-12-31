@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import {
   verifyFinalReviewReauctionRequestHistory,
 } from './fresh-squad-reauction-request-history.policy.js';
@@ -202,7 +203,7 @@ async function readVerifiedFreshSquadReauctionEligibility(
           typeof auction.emergencyPauseRemainingMs !== 'number' ||
           !Number.isSafeInteger(auction.emergencyPauseRemainingMs) ||
           auction.emergencyPauseRemainingMs <= 0 ||
-          auction.emergencyPauseRemainingMs > 30000
+          auction.emergencyPauseRemainingMs > FRESH_SQUAD_BIDDING_MS
     ) ||
     (
       finalReview

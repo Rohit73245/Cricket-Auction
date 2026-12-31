@@ -90,7 +90,7 @@ function fixture() {
     roundId: input.roundId,
     auctionPlayerId: candidate.auctionPlayerId,
     status: 'LIVE',
-    biddingEndsAt: new Date(now + 20000),
+    biddingEndsAt: new Date(now + 10000),
   };
 
   const db = {
@@ -276,7 +276,7 @@ describe('reauction financial and persistence boundary', () => {
     ).rejects.toThrow();
   });
 
-  it('persists a valid bid with an exact 30-second reset', async () => {
+  it('persists a valid bid with an exact 15-second reset', async () => {
     const f = fixture();
 
     const result =
@@ -290,7 +290,7 @@ describe('reauction financial and persistence boundary', () => {
     expect(
       Date.parse(result.biddingEndsAt) -
       Date.parse(result.acceptedAt),
-    ).toBe(30000);
+    ).toBe(15000);
 
     expect(
       f.db.reauctionAttempt.updateMany,

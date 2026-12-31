@@ -63,7 +63,7 @@ const BID = uuid(8);
 
 const NOW = Date.parse('2026-12-31T09:00:00.000Z');
 const PAUSED = NOW - 60000;
-const REMAINING = 17000;
+const REMAINING = 12000;
 
 type Actor = Awaited<ReturnType<typeof authorizeAuctionTransaction>>;
 type Projection = Awaited<ReturnType<typeof readLockedPausedFreshSquadReauction>>;
@@ -334,7 +334,7 @@ describe('WATCH-authorized paused reauction recovery', () => {
     { emergencyPausedAt: 'invalid' },
     { emergencyPausedAt: new Date(NOW + 1).toISOString() },
     { remainingMs: 0 },
-    { remainingMs: 30001 },
+    { remainingMs: 15001 },
     { remainingMs: 1.5 },
   ])('rejects invalid recovery projection %j', async patch => {
     const f = fixture();

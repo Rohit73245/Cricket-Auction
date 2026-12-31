@@ -1,3 +1,5 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
+
 export function buildFreshSquadActivationTransition(
   queueMode: unknown,
   firstSetNumber: number | null,
@@ -41,6 +43,6 @@ export function buildFreshSquadActivationTransition(
       : null,
     biddingEndsAt: setWise
       ? null
-      : new Date(now.getTime() + 30_000),
+      : new Date(now.getTime() + FRESH_SQUAD_BIDDING_MS),
   };
 }

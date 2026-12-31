@@ -1148,7 +1148,7 @@ describe('Auction-specific opening bid price', () => {
       id: 'auction-player',
       status: 'LIVE',
       basePrice: auctionPrice,
-      biddingEndsAt: new Date(Date.now() + 30000),
+      biddingEndsAt: new Date(Date.now() + 15000),
       player: {
         id: 'master-player',
         basePrice: masterPrice,
@@ -1364,7 +1364,7 @@ describe('Auction-specific opening bid price', () => {
     expect(gateway.emitBid).not.toHaveBeenCalled();
   });
 
-  it('resets the timer to 30 seconds and broadcasts a valid bid', async () => {
+  it('resets the timer to 15 seconds and broadcasts a valid bid', async () => {
     vi.useFakeTimers();
 
     try {
@@ -1374,7 +1374,7 @@ describe('Auction-specific opening bid price', () => {
       const { bid, prisma, gateway } = bidSetup(5000000, 20000000);
       await bid(20000000);
 
-      const deadline = new Date(now.getTime() + 30000);
+      const deadline = new Date(now.getTime() + 15000);
 
       expect(prisma.auctionPlayer.update).toHaveBeenCalledWith({
         where: { id: 'auction-player' },
@@ -1412,7 +1412,7 @@ describe('Auction player completion timestamps', () => {
 
       const restarted = {
         ...live,
-        biddingEndsAt: new Date(now.getTime() + 30_000),
+        biddingEndsAt: new Date(now.getTime() + 15_000),
         team: null,
       };
 
@@ -1501,7 +1501,7 @@ describe('Auction player completion timestamps', () => {
       expect(update).not.toHaveBeenCalled();
     });
 
-    it('preserves legacy restart with an exact 30-second deadline', async () => {
+    it('preserves legacy restart with an exact 15-second deadline', async () => {
       vi.useFakeTimers();
 
       try {
@@ -1515,7 +1515,7 @@ describe('Auction player completion timestamps', () => {
         expect(update).toHaveBeenCalledExactlyOnceWith({
           where: { id: 'player-1' },
           data: {
-            biddingEndsAt: new Date(now.getTime() + 30_000),
+            biddingEndsAt: new Date(now.getTime() + 15_000),
           },
           include: {
             player: true,
@@ -2674,7 +2674,7 @@ describe('Auction player completion timestamps', () => {
             ...next,
             status: 'LIVE',
             biddingStartedAt: now,
-            biddingEndsAt: new Date(now.getTime() + 30_000),
+            biddingEndsAt: new Date(now.getTime() + 15_000),
             team: null,
           };
 
@@ -2703,7 +2703,7 @@ describe('Auction player completion timestamps', () => {
               data: {
                 status: 'LIVE',
                 biddingStartedAt: now,
-                biddingEndsAt: new Date(now.getTime() + 30_000),
+                biddingEndsAt: new Date(now.getTime() + 15_000),
               },
             });
 
@@ -2977,7 +2977,7 @@ describe('Auction player completion timestamps', () => {
         .mockResolvedValueOnce({
           ...next,
           status: 'LIVE',
-          biddingEndsAt: new Date(now.getTime() + 30_000),
+          biddingEndsAt: new Date(now.getTime() + 15_000),
         });
 
       await service.processExpiredBiddingTimers();
@@ -3387,7 +3387,7 @@ describe('Auction bidding phase activation', () => {
     const live = {
       ...queued,
       status: 'LIVE',
-      biddingEndsAt: new Date(Date.now() + 30_000),
+      biddingEndsAt: new Date(Date.now() + 15_000),
     };
 
     const prisma = {
@@ -3438,7 +3438,7 @@ describe('Auction bidding phase activation', () => {
         data: {
           status: 'LIVE',
           biddingStartedAt: now,
-          biddingEndsAt: new Date(now.getTime() + 30_000),
+          biddingEndsAt: new Date(now.getTime() + 15_000),
         },
       });
 
@@ -3784,7 +3784,7 @@ describe('Automatic preparation expiry', () => {
       ...queued,
       status: 'LIVE',
       biddingStartedAt: now,
-      biddingEndsAt: new Date(now.getTime() + 30_000),
+      biddingEndsAt: new Date(now.getTime() + 15_000),
       player: { name: 'Test Player' },
       team: null,
     };
@@ -3860,7 +3860,7 @@ describe('Automatic preparation expiry', () => {
           data: {
             status: 'LIVE',
             biddingStartedAt: now,
-            biddingEndsAt: new Date(now.getTime() + 30_000),
+            biddingEndsAt: new Date(now.getTime() + 15_000),
           },
         });
 
@@ -3902,7 +3902,7 @@ describe('Automatic preparation expiry', () => {
           {
             phase: 'BIDDING',
             player: live,
-            biddingEndsAt: new Date(now.getTime() + 30_000),
+            biddingEndsAt: new Date(now.getTime() + 15_000),
           },
         );
       } finally {
@@ -4331,7 +4331,7 @@ describe('Automatic preparation expiry', () => {
           data: {
             status: 'LIVE',
             biddingStartedAt: retryTime,
-            biddingEndsAt: new Date(retryTime.getTime() + 30_000),
+            biddingEndsAt: new Date(retryTime.getTime() + 15_000),
           },
         }),
       );

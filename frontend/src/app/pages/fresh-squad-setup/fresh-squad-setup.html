@@ -1,0 +1,272 @@
+<div class="league-page">
+  <main class="league-container">
+    <a routerLink="/" class="back-link">← Back to home</a>
+
+    <section class="intro">
+      <p class="eyebrow">FRESH SQUAD AUCTION</p>
+      <h1>Configure your <span>auction.</span></h1>
+      <p>Official competition and season are permanently bound.</p>
+    </section>
+
+    @if (loading()) {
+      <section class="league-card">
+        <p role="status">Loading verified auction setup...</p>
+      </section>
+    } @else if (error()) {
+      <section class="league-card">
+        <p class="warning" role="alert">{{ error() }}</p>
+      </section>
+    } @else if (setup(); as data) {
+      <section class="league-card">
+        <h2>{{ data.auction.name }}</h2>
+        <div class="locked-details">
+          <div class="locked-item">
+            <span>Competition</span>
+            <strong>{{ data.auction.leagueId }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Season</span>
+            <strong>{{ data.auction.season }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Full purse per team</span>
+            <strong>{{ data.rulebook.currency }} {{ data.rulebook.teamPurse }}</strong>
+          </div>
+        </div>
+        <p>Rulebook version: {{ data.rulebook.version }}</p>
+        <p>Dataset version: {{ data.dataset.version }}</p>
+      </section>
+
+      <section class="teams-section">
+        <div class="teams-heading">
+          <h2>Official teams</h2>
+          <span class="team-count">{{ selectedTeams().length }} / {{ data.officialTeams.length }} selected</span>
+        </div>
+        <div class="team-grid">
+          @for (team of data.officialTeams; track team.teamCode) {
+            <button
+              type="button"
+              class="team-card"
+              [class.selected]="isSelected(team.teamCode)"
+              [attr.aria-pressed]="isSelected(team.teamCode)"
+              [disabled]="configurationLocked() || saving() || initializing()"
+              (click)="toggleTeam(team.teamCode)"
+            >
+              <span class="team-check">
+                {{ isSelected(team.teamCode) ? '✓' : '+' }}
+              </span>
+              <span class="team-badge">{{ team.teamCode }}</span>
+              <span class="team-name">{{ team.teamName }}</span>
+            </button>
+          }
+        </div>
+        @if (configurationLocked()) {
+          <p class="hint">Team configuration is locked.</p>
+        } @else if (!selectionValid()) {
+          <p class="warning">Select at least two official teams.</p>
+        } @else {
+          <p class="hint">
+            Team selection is ready.
+          </p>
+        }
+
+        <section class="league-card">
+          <h2>Auction queue mode</h2>
+
+          <div class="team-grid">
+            <button
+              type="button"
+              class="team-card"
+              [class.selected]="queueMode() === 'ALL_PLAYERS'"
+              [attr.aria-pressed]="queueMode() === 'ALL_PLAYERS'"
+              [disabled]="configurationLocked() || saving() || initializing()"
+              (click)="setQueueMode('ALL_PLAYERS')"
+            >
+              <strong>All Players</strong>
+              <span>Single player queue</span>
+            </button>
+
+            <button
+              type="button"
+              class="team-card"
+              [class.selected]="queueMode() === 'SET_WISE'"
+              [attr.aria-pressed]="queueMode() === 'SET_WISE'"
+              [disabled]="configurationLocked() || saving() || initializing()"
+              (click)="setQueueMode('SET_WISE')"
+            >
+              <strong>Set-wise</strong>
+              <span>Players organized into auction sets</span>
+            </button>
+          </div>
+
+          @if (!queueModeValid()) {
+            <p class="warning">Select an auction queue mode.</p>
+          } @else if (configurationLocked()) {
+            <p class="hint">Queue mode is locked.</p>
+          } @else {
+            <p class="hint">Queue mode selected.</p>
+          }
+        </section>
+
+        <section class="league-card">
+          <h2>Official player pool</h2>
+
+          <p>Bound inventory: {{ data.officialPlayers.length }}</p>
+          <p>Eligible players: {{ eligiblePlayers().length }}</p>
+          <p>Excluded players: {{ excludedPlayerIds().length }}</p>
+          <p>Included players: {{ includedPlayerCount() }}</p>
+
+          @if (configurationLocked()) {
+            <p class="hint">Player pool configuration is locked.</p>
+          } @else {
+            <p class="hint">
+              Uncheck players to exclude them from this auction.
+              Save configuration to persist your changes.
+            </p>
+          }
+
+          @if (!playerPoolValid()) {
+            <p class="warning">
+              At least one eligible player must remain included.
+            </p>
+          }
+
+          <div class="team-grid">
+            @for (player of eligiblePlayers(); track player.playerId) {
+              <label class="team-card">
+                <input
+                  type="checkbox"
+                  [checked]="!isExcluded(player.playerId)"
+                  [disabled]="configurationLocked() || saving() || initializing()"
+                  (change)="togglePlayerExclusion(player.playerId)"
+                />
+                <strong>{{ player.playerName }}</strong>
+                <span>{{ player.role ?? 'N/A' }}</span>
+                <span>{{ player.nationality ?? 'N/A' }}</span>
+                <span>
+                  Base price:
+                  {{ player.basePrice === null
+                    ? 'N/A'
+                    : data.rulebook.currency + ' ' + player.basePrice }}
+                </span>
+              </label>
+            }
+          </div>
+        </section>
+
+        <section class="league-card">
+          <h2>Save auction configuration</h2>
+
+          <p>Selected teams: {{ selectedTeams().length }}</p>
+          <p>Included players: {{ includedPlayerCount() }}</p>
+          <p>Queue mode: {{ queueMode() ?? 'Not selected' }}</p>
+
+          @if (configurationLocked()) {
+            <p class="hint">Configuration is locked.</p>
+          } @else {
+            <button
+              type="button"
+              [disabled]="!canSaveConfiguration()"
+              (click)="saveConfiguration()"
+            >
+              {{ saving() ? 'Saving configuration...' : 'Save configuration' }}
+            </button>
+          }
+
+          @if (saveMessage()) {
+            <p role="status">{{ saveMessage() }}</p>
+          }
+
+          @if (saveError()) {
+            <p role="alert">{{ saveError() }}</p>
+          }
+        </section>
+
+        <section class="league-card">
+          <h2>Initialize auction</h2>
+
+          @if (configurationLocked()) {
+            <p class="hint">Auction configuration is locked.</p>
+
+            <p>
+              Initialized teams: {{ data.initializedTeams.length }}
+            </p>
+
+            <p>
+              Initialized players: {{ data.initializedPlayerCount }}
+            </p>
+
+            <div class="team-grid">
+              @for (team of data.initializedTeams; track team.id) {
+                <div class="team-card">
+                  <strong>{{ team.teamName }}</strong>
+                  <span>
+                    Total purse:
+                    {{ data.rulebook.currency }} {{ team.totalPurse }}
+                  </span>
+                  <span>
+                    Remaining purse:
+                    {{ data.rulebook.currency }} {{ team.remainingPurse }}
+                  </span>
+                  <span>
+                    Retention deduction:
+                    {{ data.rulebook.currency }} {{ team.retentionDeduction }}
+                  </span>
+                </div>
+              }
+            </div>
+          } @else {
+            <p>
+              Save the configuration before initializing.
+              Initialization locks the selected configuration.
+            </p>
+
+            <button
+              type="button"
+              [disabled]="!canInitialize()"
+              (click)="initializeAuction()"
+            >
+              {{ initializing()
+                ? 'Initializing auction...'
+                : 'Initialize teams and players' }}
+            </button>
+          }
+
+          @if (initializationMessage()) {
+            <p role="status">{{ initializationMessage() }}</p>
+          }
+        </section>
+
+        <section class="league-card">
+          <h2>Finalize auction queue</h2>
+
+          @if (data.auction.queueFinalizedAt !== null) {
+            <p role="status">Auction queue finalized.</p>
+            <p>Queue mode: {{ data.auction.queueMode }}</p>
+            <p>Players: {{ data.initializedPlayerCount }}</p>
+            <p>Status: Draft — not started</p>
+          } @else {
+            <p>
+              Initialize teams and players before finalizing the queue.
+              Finalization does not start the auction.
+            </p>
+
+            <button
+              type="button"
+              [disabled]="!canFinalize()"
+              (click)="finalizeAuctionQueue()"
+            >
+              {{ finalizing()
+                ? 'Finalizing queue...'
+                : 'Finalize auction queue' }}
+            </button>
+          }
+
+          @if (finalizationMessage()) {
+            <p role="status">{{ finalizationMessage() }}</p>
+          }
+        </section>
+      </section>
+    }
+  </main>
+</div>

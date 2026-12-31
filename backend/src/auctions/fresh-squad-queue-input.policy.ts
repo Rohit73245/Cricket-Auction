@@ -1,4 +1,8 @@
 import {
+  parseReviewedOfficialSetCorrection,
+} from './fresh-squad-official-set-correction.policy.js';
+
+import {
   buildFreshSquadPlayerPool,
   type FreshSquadPoolDatasetPlayer,
   type FreshSquadPoolEntry,
@@ -27,7 +31,12 @@ export interface FreshSquadQueueInput {
 }
 
 export type FreshSquadPreparedQueuePlayer =
-  Readonly<FreshSquadPoolEntry & FreshSquadSetCandidate>;
+  Readonly<
+    FreshSquadPoolEntry &
+    FreshSquadSetCandidate & {
+      readonly sourceEvidence?: unknown;
+    }
+  >;
 
 /**
  * Pure adapter for server-loaded, verified snapshot rows.
@@ -87,10 +96,20 @@ export function prepareFreshSquadQueueInput(
           ).category
         : null;
 
+    const reviewedCorrection =
+      input.queueMode === 'SET_WISE'
+        ? parseReviewedOfficialSetCorrection(source)
+        : null;
+
     return Object.freeze({
       ...player,
       role: source.role,
       verifiedBowlingCategory,
+      ...(reviewedCorrection === null ? {} : {
+        sourceEvidence: Object.freeze({
+          officialSetCorrection: reviewedCorrection,
+        }),
+      }),
     });
   });
 

@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 type RoundStatus =
@@ -35,7 +36,7 @@ type ProgressionResult =
       action: 'ACTIVATE_NEXT';
       attemptId: string;
       queueOrder: number;
-      biddingDurationMs: 30000;
+      biddingDurationMs: typeof FRESH_SQUAD_BIDDING_MS;
     }>
   | Readonly<{
       action: 'FINAL_REVIEW_REQUIRED';
@@ -181,6 +182,6 @@ export function planFreshSquadReauctionProgression(
     action: 'ACTIVATE_NEXT',
     attemptId: next.id,
     queueOrder: next.queueOrder,
-    biddingDurationMs: 30000,
+    biddingDurationMs: FRESH_SQUAD_BIDDING_MS,
   });
 }

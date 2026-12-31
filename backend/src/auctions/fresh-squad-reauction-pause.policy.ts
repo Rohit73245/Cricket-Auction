@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 import {
@@ -89,7 +90,7 @@ function readAttempt(input: PauseInput) {
   if (
     started > now ||
     deadline <= started ||
-    deadline - now > 30000
+    deadline - now > FRESH_SQUAD_BIDDING_MS
   ) {
     reject('invalid live attempt chronology');
   }
@@ -132,8 +133,8 @@ export function planFreshSquadReauctionPause(
     input.now,
   );
 
-  if (remainingMs > 30000) {
-    reject('remaining duration exceeds thirty seconds');
+  if (remainingMs > FRESH_SQUAD_BIDDING_MS) {
+    reject('remaining duration exceeds fifteen seconds');
   }
 
   return Object.freeze({

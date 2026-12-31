@@ -13,7 +13,7 @@ describe('Fresh Squad activation transition', () => {
     expect(result.currentSetNumber).toBeNull();
     expect(result.preparationEndsAt).toBeNull();
     expect(result.biddingEndsAt?.getTime())
-      .toBe(now.getTime() + 30_000);
+      .toBe(now.getTime() + 15_000);
   });
 
   it('does not use official set metadata in All Players mode', () => {
@@ -71,10 +71,10 @@ describe('Fresh Squad activation transition', () => {
     const result = transition(
       'ALL_PLAYERS',
       null,
-      new Date('2026-12-30T23:59:45.000Z'),
+      new Date('2026-12-30T23:59:50.000Z'),
     );
 
     expect(result.biddingEndsAt?.toISOString())
-      .toBe('2026-12-31T00:00:15.000Z');
+      .toBe('2026-12-31T00:00:05.000Z');
   });
 });

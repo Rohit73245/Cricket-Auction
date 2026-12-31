@@ -225,7 +225,7 @@ describe('Fresh Squad preparation timer transaction', () => {
       livePlayerId: rowId,
       biddingStartedAt: now.toISOString(),
       biddingEndsAt: new Date(
-        now.getTime() + 30_000,
+        now.getTime() + 15_000,
       ).toISOString(),
     });
 
@@ -359,7 +359,7 @@ describe('Fresh Squad preparation timer transaction', () => {
     }
 
     expect(result.biddingEndsAt).toBe(
-      new Date(now.getTime() + 30_000).toISOString(),
+      new Date(now.getTime() + 15_000).toISOString(),
     );
   });
 

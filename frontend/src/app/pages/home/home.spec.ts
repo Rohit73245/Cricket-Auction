@@ -4,6 +4,8 @@ import { of } from 'rxjs';
 import { vi } from 'vitest';
 import { Home } from './home';
 import { AuctionService } from '../../services/auction';
+import { FreshSquadApiService } from '../../services/fresh-squad-api';
+
 
 describe('Home auction name validation', () => {
   function setup() {
@@ -19,6 +21,12 @@ describe('Home auction name validation', () => {
       providers: [
         provideRouter([]),
         { provide: AuctionService, useValue: service },
+        {
+          provide: FreshSquadApiService,
+          useValue: {
+            createDraft: vi.fn(),
+          },
+        },
       ],
     });
 
@@ -26,6 +34,7 @@ describe('Home auction name validation', () => {
       .mockResolvedValue(true);
 
     const fixture = TestBed.createComponent(Home);
+    fixture.componentInstance.mode = 'CUSTOM';
     fixture.detectChanges();
 
     return {

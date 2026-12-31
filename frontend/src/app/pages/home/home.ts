@@ -1,3 +1,4 @@
+import { FreshSquadDrafts } from './fresh-squad-drafts';
 
 import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +13,8 @@ import {
   CreateAuctionRequest,
 } from '../../services/auction';
 
+import { FreshSquadApiService } from '../../services/fresh-squad-api';
+
 interface LeagueOption {
   id: string;
   name: string;
@@ -19,13 +22,17 @@ interface LeagueOption {
 
 @Component({
   selector: 'app-home',
-  imports: [FormsModule, RouterLink],
+  imports: [FreshSquadDrafts, FormsModule, RouterLink],
   templateUrl: './home.html',
   styleUrl: './home.css',
 })
 export class Home implements OnInit {
   private readonly auctionService = inject(AuctionService);
   private readonly router = inject(Router);
+  private readonly freshSquadApi = inject(FreshSquadApiService);
+
+  auctionFormat: 'FRESH_SQUAD' | 'OFFICIAL_RETENTION' =
+    'FRESH_SQUAD';
 
   name = '';
   mode: CreateAuctionRequest['mode'] = 'EXISTING_LEAGUE';
@@ -101,6 +108,7 @@ export class Home implements OnInit {
   }
 
   createAuction(): void {
+    if (this.saving()) return;
     const trimmedName = this.name.trim();
 
     if (trimmedName.length < 3 || trimmedName.length > 40) {
@@ -124,16 +132,47 @@ export class Home implements OnInit {
     this.error.set('');
     this.message.set('');
 
+    if (this.mode === 'EXISTING_LEAGUE') {
+      if (this.auctionFormat !== 'FRESH_SQUAD') {
+        this.saving.set(false);
+        this.error.set('Official Retention Auction is not available yet.');
+        return;
+      }
+
+      if (this.visibility !== 'PRIVATE') {
+        this.saving.set(false);
+        this.error.set('Fresh Squad drafts must be private.');
+        return;
+      }
+
+      this.freshSquadApi.createDraft({
+        name: trimmedName,
+        leagueId: this.selectedLeagueId(),
+        season: this.selectedSeason(),
+      }).subscribe({
+        next: (result) => {
+          this.name = '';
+          this.saving.set(false);
+          void this.router.navigate([
+            '/auctions', result.auction.id, 'fresh-squad',
+          ]);
+        },
+        error: () => {
+          this.saving.set(false);
+          this.error.set(
+            'Unable to create Fresh Squad draft. A verified rulebook and player dataset are required.',
+          );
+        },
+      });
+
+      return;
+    }
+
     const request: CreateAuctionRequest = {
       name: trimmedName,
       mode: this.mode,
       visibility: this.visibility,
-      ...(this.mode === 'EXISTING_LEAGUE'
-        ? {
-            leagueId: this.selectedLeagueId(),
-            season: this.selectedSeason(),
-          }
-        : {}),
+
     };
 
     this.auctionService.createAuction(request).subscribe({

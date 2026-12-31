@@ -35,7 +35,7 @@ function fixture() {
         soldPrice: null,
         teamId: null,
         biddingStartedAt: date(3000),
-        biddingEndsAt: date(33000),
+        biddingEndsAt: date(18000),
         completedAt: null,
       }],
       originalResults: [{
@@ -97,7 +97,7 @@ describe('Combined reauction live state', () => {
 
   it('uses one deadline for queue and bid verification', () => {
     const f = fixture();
-    f.queue.now = date(33000);
+    f.queue.now = date(18000);
 
     const result = verify(f);
 

@@ -253,7 +253,7 @@ describe('Authorized Fresh Squad bidding', () => {
           biddingEndsAt: DEADLINE,
         },
         data: {
-          biddingEndsAt: new Date(NOW.getTime() + 30000),
+          biddingEndsAt: new Date(NOW.getTime() + 15000),
         },
       });
   });
@@ -270,7 +270,7 @@ describe('Authorized Fresh Squad bidding', () => {
       teamId: TEAM,
       amount: '100',
       biddingEndsAt:
-        new Date(NOW.getTime() + 30000).toISOString(),
+        new Date(NOW.getTime() + 15000).toISOString(),
     });
 
     expect(Object.isFrozen(result)).toBe(true);

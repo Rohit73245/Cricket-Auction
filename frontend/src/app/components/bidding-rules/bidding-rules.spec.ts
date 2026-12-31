@@ -60,9 +60,9 @@ describe('BiddingRules', () => {
       .toContain('Platform-standardized IPL');
   });
 
-  it('displays the 30-second timer', () => {
+  it('displays the 15-second timer', () => {
     expect(setup().nativeElement.textContent)
-      .toContain('30 seconds');
+      .toContain('15 seconds');
   });
 
   it('warns when configuration is missing', () => {

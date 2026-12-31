@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -153,7 +154,7 @@ export async function readLockedPausedReauctionHistory(
     typeof auction.emergencyPauseRemainingMs !== 'number' ||
     !Number.isSafeInteger(auction.emergencyPauseRemainingMs) ||
     auction.emergencyPauseRemainingMs <= 0 ||
-    auction.emergencyPauseRemainingMs > 30000 ||
+    auction.emergencyPauseRemainingMs > FRESH_SQUAD_BIDDING_MS ||
     auction.preparationEndsAt !== null ||
     auction.finalReviewStartedAt !== null ||
     auction.finalReviewEndsAt !== null

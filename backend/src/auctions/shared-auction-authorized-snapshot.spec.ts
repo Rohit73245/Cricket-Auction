@@ -127,7 +127,7 @@ function fixture() {
     basePrice: '20000000.00',
     soldPrice: null,
     biddingStartedAt: new Date(NOW.getTime() - 10000),
-    biddingEndsAt: new Date(NOW.getTime() + 18432),
+    biddingEndsAt: new Date(NOW.getTime() + 8432),
     completedAt: null,
     bids: [{
       id: 'bid-1',
@@ -187,7 +187,7 @@ function fixture() {
       ...auction,
       status: 'PAUSED',
       emergencyPausedAt: pausedAt,
-      emergencyPauseRemainingMs: 18432,
+      emergencyPauseRemainingMs: 8432,
       emergencyPausePhase: 'BIDDING',
       emergencyPausePlayerId: PLAYER,
     });
@@ -198,7 +198,7 @@ function fixture() {
         pausedAt.getTime() - 10000,
       ),
       biddingEndsAt: new Date(
-        pausedAt.getTime() + 18432,
+        pausedAt.getTime() + 8432,
       ),
     }]);
   }
@@ -277,7 +277,7 @@ describe('Authorized Fresh Squad recovery snapshot', () => {
 
     expect(result.payload.auction.status).toBe('PAUSED');
     expect(result.payload.emergencyPause?.remainingMs)
-      .toBe(18432);
+      .toBe(8432);
     expect(result.payload.biddingEndsAt).toBeNull();
     expect(result.payload.currentPlayer?.biddingEndsAt)
       .toBeNull();
@@ -608,7 +608,7 @@ describe('Shared paused reauction snapshot routing', () => {
       ...f.auction,
       status: 'PAUSED',
       emergencyPausedAt: pausedAt,
-      emergencyPauseRemainingMs: 18432,
+      emergencyPauseRemainingMs: 8432,
       emergencyPausePhase: 'BIDDING',
       emergencyPausePlayerId: PLAYER,
     });
@@ -623,7 +623,7 @@ describe('Shared paused reauction snapshot routing', () => {
       status: 'PAUSED' as const,
       phase: 'BIDDING' as const,
       emergencyPausedAt: pausedAt.toISOString(),
-      remainingMs: 18432,
+      remainingMs: 8432,
       biddingEndsAt: null,
       preparationEndsAt: null,
       leadingBidId: '10000000-0000-4000-8000-000000000008',
@@ -670,7 +670,7 @@ describe('Shared paused reauction snapshot routing', () => {
     const result = await f.read();
 
     expect(result.payload.biddingEndsAt).toBeNull();
-    expect(result.payload.emergencyPause?.remainingMs).toBe(18432);
+    expect(result.payload.emergencyPause?.remainingMs).toBe(8432);
     expect(result.payload.auction.preparationEndsAt).toBeNull();
   });
 
@@ -727,7 +727,7 @@ describe('Shared paused reauction snapshot routing', () => {
 
     recoverReauction.mockResolvedValue({
       ...f.recovered,
-      remainingMs: 18431,
+      remainingMs: 8431,
     });
 
     await expect(f.read()).rejects.toThrow();
@@ -818,7 +818,7 @@ describe('Shared active reauction snapshot routing', () => {
 
     f.db.auctionPlayer.findMany.mockResolvedValue([original]);
 
-    const deadline = new Date(NOW.getTime() + 18000);
+    const deadline = new Date(NOW.getTime() + 15000);
 
     const recovered = {
       auctionId: AUCTION,
@@ -828,7 +828,7 @@ describe('Shared active reauction snapshot routing', () => {
       status: 'ACTIVE' as const,
       phase: 'BIDDING' as const,
       emergencyPausedAt: null,
-      remainingMs: 18000,
+      remainingMs: 15000,
       biddingEndsAt: deadline.toISOString(),
       preparationEndsAt: null,
       leadingBidId: '10000000-0000-4000-8000-000000000008',
@@ -960,9 +960,9 @@ describe('Shared active reauction snapshot routing', () => {
     { auctionId: TEAM },
     { auctionPlayerId: TEAM },
     { biddingEndsAt: 'invalid' },
-    { biddingEndsAt: new Date(NOW.getTime() + 30001).toISOString() },
+    { biddingEndsAt: new Date(NOW.getTime() + 15001).toISOString() },
     { remainingMs: -1 },
-    { remainingMs: 30001 },
+    { remainingMs: 15001 },
     { remainingMs: 1.5 },
   ])('rejects inconsistent active recovery %j', async patch => {
     const f = activeFixture();

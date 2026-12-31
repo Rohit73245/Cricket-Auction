@@ -137,7 +137,7 @@ function fixture() {
     teamId: null,
     soldPrice: null,
     completedAt: null,
-    biddingEndsAt: new Date(Date.now() + 30000),
+    biddingEndsAt: new Date(Date.now() + 15000),
   };
 
   const players = [sold1, sold2, live];

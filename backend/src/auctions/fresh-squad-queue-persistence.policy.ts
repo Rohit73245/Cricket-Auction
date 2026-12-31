@@ -1,3 +1,7 @@
+import {
+  parseReviewedOfficialSetCorrection,
+} from './fresh-squad-official-set-correction.policy.js';
+
 import type {
   FreshSquadSetQueueEntry,
 } from './fresh-squad-set-queue.policy.js';
@@ -102,6 +106,8 @@ export function buildFreshSquadQueuePersistencePlan(
 
   let previousSet = 0;
   let previousOfficialSerial = 0;
+  let previousOfficialSourceSet = 0;
+  let previousOfficialOperationalSet = 0;
   let officialStarted = false;
 
   const rows: FreshSquadQueuePersistenceRow[] = [];
@@ -172,23 +178,46 @@ export function buildFreshSquadQueuePersistencePlan(
 
       source = 'MOCK_RETAINED';
     } else if (entry.assignmentSource === 'OFFICIAL') {
+      const reviewedCorrection =
+        parseReviewedOfficialSetCorrection(player);
+
+      const sourceSetNumber =
+        reviewedCorrection?.correctedSetNumber ??
+        player.officialSetNumber;
+
       if (
+        !positiveInteger(sourceSetNumber) ||
         player.officialRetainedTeamCode !== null ||
         !positiveInteger(player.officialSerial) ||
         !positiveInteger(player.officialSetNumber) ||
         !canonicalText(player.officialSetCode) ||
         entry.setCode !== player.officialSetCode ||
         serials.has(player.officialSerial) ||
-        player.officialSerial <= previousOfficialSerial
+        sourceSetNumber < previousOfficialSourceSet ||
+        (
+          sourceSetNumber === previousOfficialSourceSet &&
+          (
+            player.officialSerial <= previousOfficialSerial ||
+            entry.operationalSetNumber !== previousOfficialOperationalSet
+          )
+        ) ||
+        (
+          sourceSetNumber > previousOfficialSourceSet &&
+          officialStarted &&
+          entry.operationalSetNumber <= previousOfficialOperationalSet
+        )
       ) {
         throw new Error('Invalid official assignment');
       }
 
       officialStarted = true;
       previousOfficialSerial = player.officialSerial;
+      previousOfficialSourceSet = sourceSetNumber;
+      previousOfficialOperationalSet = entry.operationalSetNumber;
       serials.add(player.officialSerial);
 
       source =
+        reviewedCorrection === null &&
         entry.operationalSetNumber === player.officialSetNumber
           ? 'OFFICIAL'
           : 'MOCK_ADJUSTMENT';

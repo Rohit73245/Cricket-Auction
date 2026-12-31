@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -146,7 +147,7 @@ export async function controlAuthorizedAuctionPause(
     const phase = auction.phase;
 
     const maximumRemainingMs =
-      phase === 'BIDDING' ? 30000 : 60000;
+      phase === 'BIDDING' ? FRESH_SQUAD_BIDDING_MS : 60000;
 
     const expectedStatus =
       action === 'PAUSE' ? 'ACTIVE' : 'PAUSED';

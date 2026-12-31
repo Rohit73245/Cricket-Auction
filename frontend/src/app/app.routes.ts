@@ -45,6 +45,12 @@ export const routes: Routes = [
     component: Home
   },
   {
+    path: 'auctions/:id/fresh-squad',
+    loadComponent: () =>
+      import('./pages/fresh-squad-setup/fresh-squad-setup')
+        .then(m => m.FreshSquadSetup),
+  },
+  {
     path: 'auctions/:id/league',
     loadComponent: () => import('./pages/league-selection/league-selection').then(m => m.LeagueSelection),
     canActivate: [auctionSetupGuard]

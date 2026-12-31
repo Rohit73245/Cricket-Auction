@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -157,7 +158,7 @@ export async function readLockedAuthorizedPausedFreshSquadReauction(
     pausedAt.getTime() > Date.now() ||
     !Number.isSafeInteger(projection.remainingMs) ||
     projection.remainingMs <= 0 ||
-    projection.remainingMs > 30000
+    projection.remainingMs > FRESH_SQUAD_BIDDING_MS
   ) {
     reject();
   }

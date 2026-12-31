@@ -48,7 +48,7 @@ const TEAM = uuid(7);
 const BID = uuid(8);
 
 const NOW = Date.parse('2026-12-31T09:00:00.000Z');
-const DEADLINE = NOW + 18000;
+const DEADLINE = NOW + 9000;
 
 type Verified = Awaited<ReturnType<
   typeof readLockedFreshSquadReauctionEligibility
@@ -87,7 +87,7 @@ function fixture() {
     roundId: ROUND,
     liveAttemptId: ATTEMPT,
     auctionPlayerId: PLAYER,
-    biddingStartedAtMs: NOW - 12000,
+    biddingStartedAtMs: NOW - 6000,
     biddingEndsAtMs: DEADLINE,
     expired: false,
   };
@@ -177,7 +177,7 @@ describe('Active WATCH reauction recovery', () => {
       status: 'ACTIVE',
       phase: 'BIDDING',
       emergencyPausedAt: null,
-      remainingMs: 18000,
+      remainingMs: 9000,
       biddingEndsAt: new Date(DEADLINE).toISOString(),
       preparationEndsAt: null,
       leadingBidId: BID,
@@ -217,7 +217,7 @@ describe('Active WATCH reauction recovery', () => {
 
     const after = await f.run();
 
-    expect(after.remainingMs).toBe(13000);
+    expect(after.remainingMs).toBe(4000);
     expect(after.biddingEndsAt).toBe(before.biddingEndsAt);
   });
 
@@ -349,8 +349,8 @@ describe('Active WATCH reauction recovery', () => {
     { liveAttemptId: uuid(99) },
     { auctionPlayerId: uuid(99) },
     { biddingStartedAtMs: NOW + 1 },
-    { biddingEndsAtMs: NOW + 30001 },
-    { biddingEndsAtMs: NOW - 12001 },
+    { biddingEndsAtMs: NOW + 15001 },
+    { biddingEndsAtMs: NOW - 6001 },
     { biddingEndsAtMs: NaN },
   ])('rejects inconsistent queue state %j', async patch => {
     const f = fixture();

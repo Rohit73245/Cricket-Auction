@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 
 import {
@@ -59,7 +60,7 @@ export function capturePausedReauctionBidHistory(
     !UUID.test(input.attemptId) ||
     start > pause ||
     pause >= end ||
-    end - pause > 30000
+    end - pause > FRESH_SQUAD_BIDDING_MS
   ) {
     reject('invalid pause context');
   }

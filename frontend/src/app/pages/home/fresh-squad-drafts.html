@@ -1,0 +1,44 @@
+@if (available()) {
+  <section class="draft-panel" aria-label="My Fresh Squad Auctions">
+    <div class="draft-header">
+      <h2>My Fresh Squad Auctions</h2>
+
+      <button
+        type="button"
+        class="draft-refresh"
+        [disabled]="loading()"
+        (click)="refresh()"
+      >
+        Refresh
+      </button>
+    </div>
+
+    @if (loading()) {
+      <p role="status">Loading your drafts...</p>
+    } @else if (error()) {
+      <p role="alert">{{ error() }}</p>
+    } @else if (drafts().length === 0) {
+      <p>No Fresh Squad drafts found.</p>
+    } @else {
+      @for (draft of drafts(); track draft.id) {
+        <article class="draft-row">
+          <div>
+            <div class="draft-name">{{ draft.name }}</div>
+
+            <div class="draft-meta">
+              {{ draft.leagueId }} · {{ draft.season }}
+              · {{ stageLabel(draft.stage) }}
+            </div>
+          </div>
+
+          <a
+            class="draft-action"
+            [routerLink]="['/auctions', draft.id, 'fresh-squad']"
+          >
+            {{ actionLabel(draft.stage) }}
+          </a>
+        </article>
+      }
+    }
+  </section>
+}

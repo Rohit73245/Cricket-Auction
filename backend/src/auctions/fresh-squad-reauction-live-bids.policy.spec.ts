@@ -17,7 +17,7 @@ function fixture() {
     auctionPlayerId: id(1),
     basePrice: '100.00',
     biddingStartedAtMs: date(1000).getTime(),
-    biddingEndsAtMs: date(31000).getTime(),
+    biddingEndsAtMs: date(16000).getTime(),
     now: date(10000),
     teams: [10, 11].map(n => ({
       teamId: id(n),
@@ -98,7 +98,7 @@ describe('Live reauction bid integrity', () => {
 
   it('accepts expired history for settlement verification', () => {
     const f = fixture();
-    f.now = date(32000);
+    f.now = date(17000);
 
     expect(verify(f).expired).toBe(true);
   });
@@ -139,8 +139,8 @@ describe('Live reauction bid integrity', () => {
       f.bids[0].createdAt = date(999);
     }],
     ['bid at deadline', f => {
-      f.now = date(32000);
-      f.bids[0].createdAt = date(31000);
+      f.now = date(17000);
+      f.bids[0].createdAt = date(16000);
     }],
     ['future bid', f => {
       f.bids[0].createdAt = date(11000);
@@ -185,7 +185,7 @@ describe('Live reauction bid integrity', () => {
       f.biddingEndsAtMs = date(500).getTime();
     }],
     ['excessive remaining timer', f => {
-      f.biddingEndsAtMs = date(50000).getTime();
+      f.biddingEndsAtMs = date(25001).getTime();
     }],
     ['invalid base price', f => {
       f.basePrice = '0.00';

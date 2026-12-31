@@ -105,11 +105,35 @@ describe('Fresh Squad Set-wise queue', () => {
       .toEqual(['o1', 'o2', 'o3']);
   });
 
-  it('rejects backwards official set transitions', () => {
-    expect(() => planFreshSquadSetQueue([
-      official('o1', 1, 2, 'BA2'),
-      official('o2', 2, 1, 'BA1'),
-    ])).toThrow(/official set transition/i);
+  it('accepts appended official players in earlier sets', () => {
+    const players = [
+      {
+        playerId: 'ordering-1',
+        role: 'BATTER' as const,
+        classification: 'UNCAPPED' as const,
+        officialRetainedTeamCode: null,
+        officialSerial: 1,
+        officialSetNumber: 2,
+        officialSetCode: 'BA2',
+      },
+      {
+        playerId: 'ordering-2',
+        role: 'BATTER' as const,
+        classification: 'UNCAPPED' as const,
+        officialRetainedTeamCode: null,
+        officialSerial: 2,
+        officialSetNumber: 1,
+        officialSetCode: 'BA1',
+      },
+    ];
+
+    const queue = planFreshSquadSetQueue(players);
+
+    expect(queue.map(row => row.officialSerial))
+      .toEqual([2, 1]);
+
+    expect(queue.map(row => row.officialSetNumber))
+      .toEqual([1, 2]);
   });
 
   it('rejects conflicting official set codes', () => {

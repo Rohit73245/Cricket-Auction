@@ -255,7 +255,7 @@ describe('Fresh Squad transactional activation', () => {
     expect(
       write.data.biddingEndsAt.getTime() -
       write.data.biddingStartedAt.getTime(),
-    ).toBe(30_000);
+    ).toBe(15_000);
 
     expect(Object.keys(write.data).sort()).toEqual([
       'biddingEndsAt',

@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -167,7 +168,7 @@ export async function persistLockedFreshSquadReauctionBid(
     String(validated.amountMinor % 100n).padStart(2, '0');
 
   const nextDeadline = new Date(
-    acceptedAt.getTime() + 30000,
+    acceptedAt.getTime() + FRESH_SQUAD_BIDDING_MS,
   );
 
   const updated = await tx.reauctionAttempt.updateMany({

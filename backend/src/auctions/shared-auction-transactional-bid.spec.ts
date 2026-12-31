@@ -84,7 +84,7 @@ function fixture() {
     teamId: null,
     soldPrice: null,
     basePrice: new Prisma.Decimal('100.00'),
-    biddingEndsAt: new Date(Date.now() + 30000),
+    biddingEndsAt: new Date(Date.now() + 15000),
   };
 
   const allocation = {
@@ -460,7 +460,7 @@ describe('official Fresh Squad transactional settlement', () => {
 
   it('rejects settlement before timer expiry', async () => {
     const f = settlementFixture();
-    f.candidate.biddingEndsAt = new Date(Date.now() + 30000);
+    f.candidate.biddingEndsAt = new Date(Date.now() + 15000);
 
     await expect(
       validateOfficialFreshSquadSettlementTransaction(f.tx, input),

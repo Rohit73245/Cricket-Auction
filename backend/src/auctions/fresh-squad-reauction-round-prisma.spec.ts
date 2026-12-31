@@ -869,7 +869,7 @@ describe('transactional reauction activation', () => {
     return { ...f, round, attempt, state, updateAttempt };
   }
 
-  it('activates the verified first attempt for exactly 30 seconds', async () => {
+  it('activates the verified first attempt for exactly 15 seconds', async () => {
     const f = activationFixture();
 
     const result = await startLockedReauctionRound(
@@ -881,7 +881,7 @@ describe('transactional reauction activation', () => {
     expect(
       Date.parse(result.biddingEndsAt) -
       Date.parse(result.biddingStartedAt),
-    ).toBe(30000);
+    ).toBe(15000);
 
     expect(mocks.eligibility).toHaveBeenCalledWith(
       f.tx, auctionId, roundId,

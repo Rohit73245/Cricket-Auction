@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 
-export const FRESH_SQUAD_BIDDING_MS = 30_000;
+export const FRESH_SQUAD_BIDDING_MS = 15_000;
 export const FRESH_SQUAD_PREPARATION_MS = 60_000;
 
 type QueueMode = 'ALL_PLAYERS' | 'SET_WISE';

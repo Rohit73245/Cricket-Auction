@@ -10,13 +10,13 @@ import type {
 
 const pausedAt = new Date('2026-12-30T09:00:00.000Z');
 const later = new Date('2026-12-31T09:00:00.000Z');
-const deadline = new Date(pausedAt.getTime() + 18432);
+const deadline = new Date(pausedAt.getTime() + 8432);
 
 const bidding: PersistedAuctionPauseState = {
   status: 'PAUSED',
   phase: 'BIDDING',
   emergencyPausedAt: pausedAt,
-  emergencyPauseRemainingMs: 18432,
+  emergencyPauseRemainingMs: 8432,
   emergencyPausePhase: 'BIDDING',
   emergencyPausePlayerId: 'player-1',
   preparationEndsAt: null,
@@ -65,7 +65,7 @@ describe('Shared emergency pause snapshot projection', () => {
       bidding, [live], later,
     );
 
-    expect(result.emergencyPause?.remainingMs).toBe(18432);
+    expect(result.emergencyPause?.remainingMs).toBe(8432);
   });
 
   it('suppresses the top-level bidding deadline', () => {
@@ -207,7 +207,7 @@ describe('Shared emergency pause snapshot projection', () => {
     expect(() => projectAuctionPauseSnapshot(
       {
         ...bidding,
-        emergencyPauseRemainingMs: 18431,
+        emergencyPauseRemainingMs: 8431,
       },
       [live],
       later,

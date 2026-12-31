@@ -327,7 +327,7 @@ describe('reauction settlement transaction', () => {
       });
   });
 
-  it('activates the next attempt for exactly 30 seconds', async () => {
+  it('activates the next attempt for exactly 15 seconds', async () => {
     const f = fixture();
 
     const result = await f.settle();
@@ -343,7 +343,7 @@ describe('reauction settlement transaction', () => {
     expect(
       update.data.biddingEndsAt.getTime() -
       update.data.biddingStartedAt.getTime(),
-    ).toBe(30000);
+    ).toBe(15000);
   });
 
   it('completes a round after its last SOLD attempt', async () => {

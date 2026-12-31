@@ -1,3 +1,4 @@
+import { FRESH_SQUAD_BIDDING_MS } from './fresh-squad-live-timer.policy.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -321,8 +322,8 @@ export async function readAuthorizedFreshSquadSnapshot(
               deadline.toISOString() !== reauction.biddingEndsAt ||
               !Number.isSafeInteger(reauction.remainingMs) ||
               reauction.remainingMs < 0 ||
-              reauction.remainingMs > 30000 ||
-              deadline.getTime() > now + 30000
+              reauction.remainingMs > FRESH_SQUAD_BIDDING_MS ||
+              deadline.getTime() > now + FRESH_SQUAD_BIDDING_MS
             ) {
               throw new ConflictException(
                 'Active reauction timer mismatch.',

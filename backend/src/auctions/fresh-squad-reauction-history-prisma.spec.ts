@@ -850,7 +850,7 @@ describe('explicit active history reconciliation', () => {
       soldPrice: null,
       teamId: null,
       biddingStartedAt: round.startedAt,
-      biddingEndsAt: new Date(now + 22000),
+      biddingEndsAt: new Date(now + 7000),
       completedAt: null,
     };
 

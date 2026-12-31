@@ -49,7 +49,7 @@ describe('Fresh Squad live timer policy', () => {
       currentSetNumber: null,
       preparationEndsAt: null,
       biddingStartedAt: now,
-      biddingEndsAt: new Date(now.getTime() + 30_000),
+      biddingEndsAt: new Date(now.getTime() + 15_000),
     });
   });
 
@@ -62,7 +62,7 @@ describe('Fresh Squad live timer policy', () => {
     expect(result.phase).toBe('BIDDING');
     expect(result.currentSetNumber).toBe(2);
     expect(result.biddingEndsAt).toEqual(
-      new Date(now.getTime() + 30_000),
+      new Date(now.getTime() + 15_000),
     );
   });
 
