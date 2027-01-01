@@ -33,13 +33,19 @@ export class PlayersService {
 
   async findAll() {
     return this.prisma.player.findMany({
+      where: {
+        customRetentionInventoryIdentity: { is: null },
+      },
       orderBy: { name: 'asc' },
     });
   }
 
   async findOne(id: string) {
     const player = await this.prisma.player.findUnique({
-      where: { id },
+      where: {
+        id: id,
+        customRetentionInventoryIdentity: { is: null },
+      },
     });
 
     if (!player) {
@@ -63,7 +69,10 @@ export class PlayersService {
     iplCareerExists?: boolean;
   }) {
     const player = await this.prisma.player.findUnique({
-      where: { id: data.playerId },
+      where: {
+        id: data.playerId,
+        customRetentionInventoryIdentity: { is: null },
+      },
     });
 
     if (!player) {
@@ -204,7 +213,10 @@ export class PlayersService {
 
   async getSeasonStats(playerId: string, season: string) {
     const player = await this.prisma.player.findUnique({
-      where: { id: playerId },
+      where: {
+        id: playerId,
+        customRetentionInventoryIdentity: { is: null },
+      },
     });
 
     if (!player) {

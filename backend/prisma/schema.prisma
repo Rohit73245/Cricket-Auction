@@ -67,6 +67,7 @@ enum PlayerStatsSourceType {
 }
 
 model Auction {
+  existingLeagueRetentionState AuctionExistingLeagueRetentionState?
 
   // Persistent emergency pause state.
   finalReviewStartedAt DateTime?
@@ -124,6 +125,7 @@ model Auction {
   @@index([hostUserId])
 
   reauctionRounds ReauctionRound[]
+  customRetentionDraft AuctionCustomRetentionDraft?
 }
 
 model LeagueRules {
@@ -147,6 +149,7 @@ model LeagueRules {
 }
 
 model Player {
+  customRetentionInventoryIdentity AuctionCustomRetentionInventoryIdentity?
   auctionAllocations AuctionPlayerAllocation[]
 
   auctionDatasetEntries AuctionDatasetPlayer[]
@@ -187,6 +190,7 @@ model AuctionTeam {
   ownerUser User? @relation("AuctionTeamOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   retentionDeduction Decimal @default(0) @db.Decimal(12, 2)
+  retentionPurseAdjustment Decimal @default(0) @db.Decimal(12, 2)
   retentionInitializedAt DateTime?
   retainedPlayers AuctionRetainedPlayer[]
 
@@ -378,6 +382,10 @@ enum AuthTokenPurpose {
 }
 
 model User {
+  receivedExistingLeagueRetentionInvites AuctionExistingLeagueRetentionInvite[] @relation("ExistingLeagueRetentionInviteRecipient")
+  createdExistingLeagueRetentionInvites AuctionExistingLeagueRetentionInvite[] @relation("ExistingLeagueRetentionInviteCreator")
+  customRetentionInvitationsReceived AuctionCustomRetentionOwnerInvitation[] @relation("CustomRetentionInviteRecipient")
+  customRetentionInvitationsCreated AuctionCustomRetentionOwnerInvitation[] @relation("CustomRetentionInviteCreator")
   hostedAuctions Auction[] @relation("AuctionHost")
   ownedAuctionTeams AuctionTeam[] @relation("AuctionTeamOwner")
   auctionMemberships AuctionMembership[]
@@ -973,4 +981,168 @@ model ReauctionRequest {
 
   @@unique([roundId, teamId, auctionPlayerId])
   @@index([auctionId, roundId, withdrawnAt])
+}
+
+
+model AuctionCustomRetentionDraft {
+  decisionConfigs AuctionCustomRetentionDecisionConfig[]
+  finalizationProvenance AuctionCustomRetentionFinalizationProvenance?
+  ownerInvitations AuctionCustomRetentionOwnerInvitation[]
+  auctionId     String   @id @db.Uuid
+  schemaVersion Int      @default(1)
+  revision      Int      @default(1)
+  payload       Json
+  contentDigest String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+}
+
+
+model AuctionCustomRetentionOwnerInvitation {
+  acceptedOwnership AuctionCustomRetentionOwnership?
+  id             String    @id @db.Uuid
+  auctionId      String    @db.Uuid
+  teamCode       String
+  recipientId    String    @db.Uuid
+  createdById    String    @db.Uuid
+  draftRevision  Int
+  draftDigest    String
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  consumedAt     DateTime?
+
+  draft AuctionCustomRetentionDraft @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+  recipient User @relation("CustomRetentionInviteRecipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator User @relation("CustomRetentionInviteCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([auctionId, teamCode])
+  @@index([recipientId])
+  @@index([createdById])
+}
+
+
+model AuctionCustomRetentionOwnership {
+  retentionDecisions AuctionCustomRetentionTeamDecision[]
+  invitationId String   @id @db.Uuid
+  auctionId    String   @db.Uuid
+  teamCode     String
+  ownerUserId  String   @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  acceptedAt   DateTime @default(now())
+
+  invitation AuctionCustomRetentionOwnerInvitation @relation(fields: [invitationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([auctionId, teamCode])
+  @@index([ownerUserId])
+}
+
+
+model AuctionCustomRetentionFinalizationProvenance {
+  inventoryIdentities AuctionCustomRetentionInventoryIdentity[]
+  auctionId     String   @id @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  payload       Json
+  createdAt     DateTime @default(now())
+
+  draft AuctionCustomRetentionDraft @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+}
+
+
+model AuctionCustomRetentionInventoryIdentity {
+  playerId       String @id @db.Uuid
+  auctionId      String @db.Uuid
+  draftPlayerKey String
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  provenance AuctionCustomRetentionFinalizationProvenance @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([auctionId, draftPlayerKey], map: "custom_retention_inventory_auction_key")
+  @@index([auctionId])
+}
+
+
+model AuctionCustomRetentionDecisionConfig {
+  auctionId     String   @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  settings      Json
+  contentDigest String
+  createdAt     DateTime @db.Timestamp(3)
+
+  draft AuctionCustomRetentionDraft @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict, map: "custom_retention_config_draft_fk")
+
+  decisions AuctionCustomRetentionTeamDecision[]
+
+  @@id([auctionId, draftRevision], map: "custom_retention_config_pk")
+}
+
+model AuctionCustomRetentionTeamDecision {
+  auctionId     String   @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  teamCode      String
+  invitationId  String   @db.Uuid
+  selections    Json
+  contentDigest String
+  createdAt     DateTime @db.Timestamp(3)
+
+  configuration AuctionCustomRetentionDecisionConfig @relation(fields: [auctionId, draftRevision], references: [auctionId, draftRevision], onDelete: Restrict, onUpdate: Restrict, map: "custom_retention_decision_config_fk")
+
+  ownership AuctionCustomRetentionOwnership @relation(fields: [invitationId], references: [invitationId], onDelete: Restrict, onUpdate: Restrict, map: "custom_retention_decision_owner_fk")
+
+  @@id([auctionId, draftRevision, teamCode], map: "custom_retention_decision_pk")
+}
+
+
+model AuctionExistingLeagueRetentionState {
+  auctionId     String @id @db.Uuid
+  revision      Int
+  payload       Json
+  contentDigest String
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invitations AuctionExistingLeagueRetentionInvite[]
+  decisions AuctionExistingLeagueRetentionDecision[]
+}
+
+model AuctionExistingLeagueRetentionInvite {
+  id            String @id @db.Uuid
+  auctionId     String @db.Uuid
+  teamCode      String
+  recipientId   String @db.Uuid
+  createdById   String @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  createdAt     DateTime @db.Timestamp(3)
+  expiresAt     DateTime @db.Timestamp(3)
+  consumedAt    DateTime? @db.Timestamp(3)
+  revokedAt     DateTime? @db.Timestamp(3)
+
+  state AuctionExistingLeagueRetentionState @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+  recipient User @relation("ExistingLeagueRetentionInviteRecipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator User @relation("ExistingLeagueRetentionInviteCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decisions AuctionExistingLeagueRetentionDecision[]
+
+  @@index([auctionId, teamCode], map: "existing_retention_invite_team_idx")
+}
+
+model AuctionExistingLeagueRetentionDecision {
+  auctionId     String @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  teamCode      String
+  invitationId  String @db.Uuid
+  selections    Json
+  contentDigest String
+  createdAt     DateTime @db.Timestamp(3)
+
+  state AuctionExistingLeagueRetentionState @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+  invitation AuctionExistingLeagueRetentionInvite @relation(fields: [invitationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([auctionId, draftRevision, teamCode], map: "existing_retention_decision_pk")
 }

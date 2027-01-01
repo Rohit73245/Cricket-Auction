@@ -1389,7 +1389,7 @@ export class AuctionsService {
 
       const player = await tx.player.findUnique({
 
-        where: { id: playerId },
+        where: { id: playerId, customRetentionInventoryIdentity: { is: null } },
 
       });
 

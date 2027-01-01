@@ -1,3 +1,5 @@
+import { isScopedCustomGeneratedRelease } from './custom-retention-generated-release.policy.js';
+
 import {
   parseReviewedOfficialSetCorrection,
 } from './fresh-squad-official-set-correction.policy.js';
@@ -66,6 +68,7 @@ function canonicalText(value: unknown): value is string {
 export function buildFreshSquadQueuePersistencePlan(
   players: readonly FreshSquadPersistencePlayer[],
   queue: readonly FreshSquadSetQueueEntry[],
+  customReleaseIds?: ReadonlySet<string>,
 ): readonly FreshSquadQueuePersistenceRow[] {
   if (
     !Array.isArray(players) ||
@@ -165,9 +168,12 @@ export function buildFreshSquadQueuePersistencePlan(
       FreshSquadQueuePersistenceRow['setAssignmentSource'];
 
     if (entry.assignmentSource === 'GENERATED') {
+      const customReleased = isScopedCustomGeneratedRelease(
+        player, customReleaseIds,
+      );
       if (
         officialStarted ||
-        !canonicalText(player.officialRetainedTeamCode) ||
+        (!customReleased && !canonicalText(player.officialRetainedTeamCode)) ||
         player.officialSerial !== null ||
         player.officialSetNumber !== null ||
         player.officialSetCode !== null ||
@@ -176,7 +182,7 @@ export function buildFreshSquadQueuePersistencePlan(
         throw new Error('Invalid generated retained assignment');
       }
 
-      source = 'MOCK_RETAINED';
+      source = customReleased ? 'MOCK_ADJUSTMENT' : 'MOCK_RETAINED';
     } else if (entry.assignmentSource === 'OFFICIAL') {
       const reviewedCorrection =
         parseReviewedOfficialSetCorrection(player);

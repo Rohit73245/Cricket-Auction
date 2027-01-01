@@ -209,3 +209,100 @@ describe('U19 statistics write validation', () => {
     })).rejects.toThrow('Statistics cutoff date is required');
   });
 });
+
+
+describe('Global player catalog inventory isolation', () => {
+  function setup() {
+    const prisma = {
+      player: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      playerSeasonStats: {
+        findMany: vi.fn(),
+        upsert: vi.fn(),
+      },
+      auctionSeasonConfig: {
+        findUnique: vi.fn(),
+      },
+    };
+
+    return {
+      prisma,
+      service: new PlayersService(prisma as any),
+    };
+  }
+
+  const globalScope = {
+    customRetentionInventoryIdentity: { is: null },
+  };
+
+  it('applies authoritative scope to the shared catalog', async () => {
+    const { service, prisma } = setup();
+
+    await service.findAll();
+
+    expect(prisma.player.findMany).toHaveBeenCalledWith({
+      where: globalScope,
+      orderBy: { name: 'asc' },
+    });
+  });
+
+  it('preserves ordinary global player lookup', async () => {
+    const { service, prisma } = setup();
+
+    const player = { id: 'ordinary-player', name: 'Ordinary' };
+
+    prisma.player.findUnique.mockResolvedValue(player);
+
+    await expect(service.findOne(player.id)).resolves.toEqual(player);
+
+    expect(prisma.player.findUnique).toHaveBeenCalledWith({
+      where: { id: player.id, ...globalScope },
+    });
+  });
+
+  it('does not disclose scoped player details', async () => {
+    const { service, prisma } = setup();
+
+    await expect(
+      service.findOne('scoped-player')
+    ).rejects.toThrow('Player not found');
+
+    expect(prisma.player.findUnique).toHaveBeenCalledWith({
+      where: { id: 'scoped-player', ...globalScope },
+    });
+  });
+
+  it('does not read global statistics for a scoped player', async () => {
+    const { service, prisma } = setup();
+
+    await expect(
+      service.getSeasonStats('scoped-player', '2026')
+    ).rejects.toThrow('Player not found');
+
+    expect(prisma.player.findUnique).toHaveBeenCalledWith({
+      where: { id: 'scoped-player', ...globalScope },
+    });
+
+    expect(prisma.playerSeasonStats.findMany).not.toHaveBeenCalled();
+    expect(prisma.auctionSeasonConfig.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('does not write global statistics for a scoped player', async () => {
+    const { service, prisma } = setup();
+
+    await expect(service.saveSeasonStats({
+      playerId: 'scoped-player',
+      season: '2026',
+      sourceType: 'IPL',
+      statistics: { matches: 1 },
+    })).rejects.toThrow('Player not found');
+
+    expect(prisma.player.findUnique).toHaveBeenCalledWith({
+      where: { id: 'scoped-player', ...globalScope },
+    });
+
+    expect(prisma.playerSeasonStats.upsert).not.toHaveBeenCalled();
+  });
+});

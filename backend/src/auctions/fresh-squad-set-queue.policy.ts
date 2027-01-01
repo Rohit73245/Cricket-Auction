@@ -59,8 +59,9 @@ function shuffle<T>(
 export function planFreshSquadSetQueue(
   players: readonly FreshSquadSetCandidate[],
   randomIndex?: (max: number) => number,
+  customReleaseIds?: ReadonlySet<string>,
 ): readonly FreshSquadSetQueueEntry[] {
-  const plan = planFreshSquadSets(players);
+  const plan = planFreshSquadSets(players, customReleaseIds);
 
   const entries: FreshSquadSetQueueEntry[] = [];
   const assigned = new Set<string>();

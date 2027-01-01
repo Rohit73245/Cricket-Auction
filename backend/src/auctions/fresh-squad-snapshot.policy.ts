@@ -87,3 +87,71 @@ export function hasFreshSquadSnapshotMetadata(
     hasVerifiedMetadata(dataset)
   );
 }
+
+
+export interface OfficialRetentionDatasetMetadata
+  extends VerifiedSnapshotMetadata {
+  officialRetentionReady: boolean;
+}
+
+/**
+ * Official retention requires its own verified readiness.
+ * Fresh Squad or Custom Retention readiness is insufficient.
+ */
+export function hasOfficialRetentionSnapshotMetadata(
+  scope: FreshSquadScope,
+  rulebook: FreshSquadRulebookMetadata | null | undefined,
+  dataset: OfficialRetentionDatasetMetadata | null | undefined,
+): boolean {
+  if (
+    !isCanonicalNonEmptyString(scope.leagueId) ||
+    !isCanonicalNonEmptyString(scope.season) ||
+    !rulebook ||
+    !dataset
+  ) {
+    return false;
+  }
+
+  return (
+    rulebook.format === 'OFFICIAL_RETENTION' &&
+    dataset.officialRetentionReady === true &&
+    matchesScope(rulebook, scope) &&
+    matchesScope(dataset, scope) &&
+    hasVerifiedMetadata(rulebook) &&
+    hasVerifiedMetadata(dataset)
+  );
+}
+
+
+export interface CustomRetentionDatasetMetadata
+  extends VerifiedSnapshotMetadata {
+  customRetentionReady: boolean;
+}
+
+/**
+ * Existing League Custom Retention requires its own verified
+ * dataset readiness. Other auction-format readiness is insufficient.
+ */
+export function hasCustomRetentionSnapshotMetadata(
+  scope: FreshSquadScope,
+  rulebook: FreshSquadRulebookMetadata | null | undefined,
+  dataset: CustomRetentionDatasetMetadata | null | undefined,
+): boolean {
+  if (
+    !isCanonicalNonEmptyString(scope.leagueId) ||
+    !isCanonicalNonEmptyString(scope.season) ||
+    !rulebook ||
+    !dataset
+  ) {
+    return false;
+  }
+
+  return (
+    rulebook.format === 'CUSTOM_RETENTION' &&
+    dataset.customRetentionReady === true &&
+    matchesScope(rulebook, scope) &&
+    matchesScope(dataset, scope) &&
+    hasVerifiedMetadata(rulebook) &&
+    hasVerifiedMetadata(dataset)
+  );
+}

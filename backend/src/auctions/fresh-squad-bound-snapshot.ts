@@ -2,6 +2,8 @@ import type { Prisma } from '../../generated/prisma/client.js';
 
 import {
   hasFreshSquadSnapshotMetadata,
+  hasOfficialRetentionSnapshotMetadata,
+  hasCustomRetentionSnapshotMetadata,
 } from './fresh-squad-snapshot.policy.js';
 
 import {
@@ -17,6 +19,10 @@ import {
 import {
   createPrismaSnapshotSelection,
 } from './fresh-squad-snapshot-resolver.js';
+
+import {
+  buildExistingLeagueCustomRetentionInventory,
+} from './existing-league-custom-retention-inventory.js';
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -75,8 +81,8 @@ export async function loadBoundFreshSquadSnapshots(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ) {
-  return loadVerifiedFreshSquadSnapshots(
-    tx, auctionId, 'DRAFT',
+  return loadVerifiedBoundSnapshots(
+    tx, auctionId, 'DRAFT', 'FRESH_SQUAD',
   );
 }
 
@@ -89,8 +95,8 @@ export async function loadBoundLiveFreshSquadSnapshots(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ) {
-  return loadVerifiedFreshSquadSnapshots(
-    tx, auctionId, 'LIVE',
+  return loadVerifiedBoundSnapshots(
+    tx, auctionId, 'LIVE', 'FRESH_SQUAD',
   );
 }
 
@@ -107,8 +113,8 @@ export async function loadBoundFinalReviewFreshSquadSnapshots(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ) {
-  return loadVerifiedFreshSquadSnapshots(
-    tx, auctionId, 'FINAL_REVIEW',
+  return loadVerifiedBoundSnapshots(
+    tx, auctionId, 'FINAL_REVIEW', 'FRESH_SQUAD',
   );
 }
 
@@ -121,16 +127,23 @@ export async function loadBoundPausedFreshSquadSnapshots(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ) {
-  return loadVerifiedFreshSquadSnapshots(
-    tx, auctionId, 'PAUSED_RECOVERY',
+  return loadVerifiedBoundSnapshots(
+    tx, auctionId, 'PAUSED_RECOVERY', 'FRESH_SQUAD',
   );
 }
 
-async function loadVerifiedFreshSquadSnapshots(
+async function loadVerifiedBoundSnapshots<
+  Format extends 'FRESH_SQUAD' | 'OFFICIAL_RETENTION' | 'CUSTOM_RETENTION',
+>(
   tx: Prisma.TransactionClient,
   auctionId: string,
   context: 'DRAFT' | 'LIVE' | 'FINAL_REVIEW' | 'PAUSED_RECOVERY',
+  expectedFormat: Format,
 ) {
+  if (expectedFormat !== 'FRESH_SQUAD' && context !== 'DRAFT') {
+    throw new Error('Unsupported bound snapshot context');
+  }
+
   if (!isUuid(auctionId)) {
     throw new Error('Invalid auction identity');
   }
@@ -158,7 +171,7 @@ async function loadVerifiedFreshSquadSnapshots(
   if (
     !auction ||
     auction.id !== auctionId ||
-    auction.format !== 'FRESH_SQUAD' ||
+    auction.format !== expectedFormat ||
     auction.mode !== 'EXISTING_LEAGUE' ||
     (context === 'DRAFT'
       ? auction.status !== 'DRAFT' ||
@@ -216,13 +229,13 @@ async function loadVerifiedFreshSquadSnapshots(
     season: auction.season,
   };
 
-  if (
-    !hasFreshSquadSnapshotMetadata(
-      scope,
-      rulebookRow,
-      dataset,
-    )
-  ) {
+  const validMetadata = expectedFormat === 'FRESH_SQUAD'
+    ? hasFreshSquadSnapshotMetadata(scope, rulebookRow, dataset)
+    : expectedFormat === 'OFFICIAL_RETENTION'
+      ? hasOfficialRetentionSnapshotMetadata(scope, rulebookRow, dataset)
+      : hasCustomRetentionSnapshotMetadata(scope, rulebookRow, dataset);
+
+  if (!validMetadata) {
     throw new Error('Invalid verified bound snapshot metadata');
   }
 
@@ -294,7 +307,7 @@ async function loadVerifiedFreshSquadSnapshots(
   }
 
   return Object.freeze({
-    auction: Object.freeze(auction),
+    auction: Object.freeze({ ...auction, format: expectedFormat }),
     rulebook: Object.freeze(rulebook),
     dataset: Object.freeze(dataset),
     teams: Object.freeze(
@@ -303,5 +316,48 @@ async function loadVerifiedFreshSquadSnapshots(
     players: Object.freeze(
       players.map(row => Object.freeze(row)),
     ),
+  });
+}
+
+
+/**
+ * Read-only Official Retention draft snapshot loader.
+ *
+ * Requires an authorized caller holding the auction parent lock.
+ * Does not publish snapshots, authorize mutations or activate auctions.
+ */
+export async function loadBoundOfficialRetentionSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  return loadVerifiedBoundSnapshots(
+    tx, auctionId, 'DRAFT', 'OFFICIAL_RETENTION',
+  );
+}
+
+
+/**
+ * Read-only Existing League Custom Retention draft loader.
+ *
+ * Requires an authorized caller holding the auction parent lock.
+ * Does not publish snapshots, persist retentions or activate auctions.
+ */
+export async function loadBoundCustomRetentionSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  const snapshot = await loadVerifiedBoundSnapshots(
+    tx, auctionId, 'DRAFT', 'CUSTOM_RETENTION',
+  );
+
+  const inventory = buildExistingLeagueCustomRetentionInventory({
+    datasetId: snapshot.dataset.id,
+    datasetTeams: snapshot.teams,
+    datasetPlayers: snapshot.players,
+  });
+
+  return Object.freeze({
+    ...snapshot,
+    inventory,
   });
 }

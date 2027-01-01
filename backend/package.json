@@ -43,7 +43,10 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "read-excel-file": "9.3.32",
+    "yauzl": "3.4.0",
+    "saxes": "6.0.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
@@ -65,7 +68,8 @@
     "tsx": "^4.23.15",
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
-    "vitest": "^4.1.2"
+    "vitest": "^4.1.2",
+    "@types/yauzl": "3.4.0"
   },
   "allowScripts": {
     "prisma@7.10.1": true,

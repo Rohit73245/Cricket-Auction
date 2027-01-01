@@ -1,3 +1,5 @@
+import { isScopedCustomGeneratedRelease } from './custom-retention-generated-release.policy.js';
+
 import {
   planFreshSquadQueue,
   type FreshSquadQueueCandidate,
@@ -37,6 +39,7 @@ const DECIMAL =
  */
 export function buildFreshSquadAllPlayersPersistencePlan(
   players: readonly FreshSquadAllPlayersCandidate[],
+  customReleaseIds?: ReadonlySet<string>,
 ): readonly FreshSquadAllPlayersPersistenceRow[] {
   if (
     !Array.isArray(players) ||
@@ -88,7 +91,33 @@ export function buildFreshSquadAllPlayersPersistencePlan(
     }
   }
 
-  const ordered = planFreshSquadQueue(players);
+  const additional = players.filter(
+    player => isScopedCustomGeneratedRelease(player, customReleaseIds),
+  );
+
+  const standard = players.filter(
+    player => !customReleaseIds?.has(player.playerId),
+  );
+
+  const originalOrder = additional.length === 0
+    ? planFreshSquadQueue(players)
+    : standard.length > 0
+      ? planFreshSquadQueue(standard)
+      : [];
+
+  const ordered = additional.length === 0
+    ? originalOrder
+    : [
+        ...originalOrder.filter(p => p.officialRetainedTeamCode !== null),
+        ...additional.slice().sort(
+          (a, b) => a.playerId.localeCompare(b.playerId),
+        ),
+        ...originalOrder.filter(p => p.officialRetainedTeamCode === null),
+      ];
+
+  if (new Set(ordered.map(player => player.playerId)).size !== players.length) {
+    throw new Error('Incomplete or duplicate All Players queue.');
+  }
 
   return Object.freeze(
     ordered.map((player, index) => Object.freeze({

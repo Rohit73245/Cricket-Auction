@@ -1,3 +1,5 @@
+import { isScopedCustomGeneratedRelease } from './custom-retention-generated-release.policy.js';
+
 export const GENERATED_SET_CAPACITY = 10;
 
 const CATEGORIES = [
@@ -72,6 +74,7 @@ export function planFreshSquadSets<
   T extends FreshSquadSetCandidate,
 >(
   players: readonly T[],
+  customReleaseIds?: ReadonlySet<string>,
 ): {
   generatedSets: GeneratedFreshSquadSet[];
   officialPlayers: T[];
@@ -93,7 +96,11 @@ export function planFreshSquadSets<
 
     ids.add(player.playerId);
 
-    if (player.officialRetainedTeamCode === null) {
+    const customReleased = isScopedCustomGeneratedRelease(
+      player, customReleaseIds,
+    );
+
+    if (player.officialRetainedTeamCode === null && !customReleased) {
       const serial = player.officialSerial;
       const setNumber = player.officialSetNumber;
 
@@ -124,8 +131,11 @@ export function planFreshSquadSets<
     }
 
     if (
-      typeof player.officialRetainedTeamCode !== 'string' ||
-      !player.officialRetainedTeamCode.trim()
+      !customReleased &&
+      (
+        typeof player.officialRetainedTeamCode !== 'string' ||
+        !player.officialRetainedTeamCode.trim()
+      )
     ) {
       throw new Error('Invalid retained team code.');
     }
