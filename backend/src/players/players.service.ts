@@ -35,6 +35,7 @@ export class PlayersService {
     return this.prisma.player.findMany({
       where: {
         customRetentionInventoryIdentity: { is: null },
+        customFreshInventoryIdentity: { is: null },
       },
       orderBy: { name: 'asc' },
     });
@@ -45,6 +46,7 @@ export class PlayersService {
       where: {
         id: id,
         customRetentionInventoryIdentity: { is: null },
+        customFreshInventoryIdentity: { is: null },
       },
     });
 
@@ -72,6 +74,7 @@ export class PlayersService {
       where: {
         id: data.playerId,
         customRetentionInventoryIdentity: { is: null },
+        customFreshInventoryIdentity: { is: null },
       },
     });
 
@@ -216,6 +219,7 @@ export class PlayersService {
       where: {
         id: playerId,
         customRetentionInventoryIdentity: { is: null },
+        customFreshInventoryIdentity: { is: null },
       },
     });
 

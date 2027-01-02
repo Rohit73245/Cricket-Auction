@@ -127,6 +127,7 @@ model Auction {
 
   reauctionRounds ReauctionRound[]
   customRetentionDraft AuctionCustomRetentionDraft?
+  customFreshSquadDraft AuctionCustomFreshSquadDraft?
 }
 
 model LeagueRules {
@@ -150,6 +151,7 @@ model LeagueRules {
 }
 
 model Player {
+  customFreshInventoryIdentity AuctionCustomFreshSquadInventoryIdentity?
   customRetentionInventoryIdentity AuctionCustomRetentionInventoryIdentity?
   auctionAllocations AuctionPlayerAllocation[]
 
@@ -373,6 +375,7 @@ enum AuctionSetAssignmentSource {
   OFFICIAL
   MOCK_RETAINED
   MOCK_ADJUSTMENT
+  CUSTOM_HOST
 }
 
 // Authentication and account management
@@ -1183,4 +1186,42 @@ model AuctionCustomRetentionRtmDecision {
   @@id([auctionId, auctionPlayerId], map: "rtm_decision_pk")
   @@index([auctionId, phase, deadlineAtMs], map: "rtm_decision_deadline_idx")
   @@index([auctionId, formerTeamId], map: "rtm_decision_former_idx")
+}
+
+
+model AuctionCustomFreshSquadDraft {
+  initialization AuctionCustomFreshSquadInitialization?
+  auctionId     String   @id @db.Uuid
+  schemaVersion Int      @default(1)
+  revision      Int      @default(1)
+  payload       Json
+  contentDigest String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+
+model AuctionCustomFreshSquadInitialization {
+  auctionId     String   @id @db.Uuid
+  draftRevision Int
+  draftDigest   String
+  payload       Json
+  createdAt     DateTime @default(now())
+
+  draft AuctionCustomFreshSquadDraft @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+  inventoryIdentities AuctionCustomFreshSquadInventoryIdentity[]
+}
+
+model AuctionCustomFreshSquadInventoryIdentity {
+  playerId       String @id @db.Uuid
+  auctionId      String @db.Uuid
+  draftPlayerKey String
+
+  player Player @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  initialization AuctionCustomFreshSquadInitialization @relation(fields: [auctionId], references: [auctionId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([auctionId, draftPlayerKey], map: "custom_fresh_inventory_auction_key")
+  @@index([auctionId])
 }

@@ -360,6 +360,32 @@ export async function activateAuthorizedFreshSquadAuction(
       new Date(),
     );
 
+    assertFreshAuthority(authenticated, actor);
+
+    // Enter ACTIVE/IDLE before activating the first player or setting final phase.
+    // All mutations execute within this single Serializable transaction.
+    const activated = await tx.auction.updateMany({
+      where: {
+        id,
+        hostUserId: actor.userId,
+        format: 'FRESH_SQUAD',
+        mode: 'EXISTING_LEAGUE',
+        status: 'DRAFT',
+        phase: 'IDLE',
+        configurationLockedAt: auction.configurationLockedAt,
+        queueFinalizedAt: auction.queueFinalizedAt,
+        currentSetNumber: null,
+        preparationEndsAt: null,
+      },
+      data: {
+        status: 'ACTIVE',
+      },
+    });
+
+    if (activated.count !== 1) {
+      conflict('Fresh Squad activation state changed.');
+    }
+
     if (!setWise) {
       const playerUpdate = await tx.auctionPlayer.updateMany({
         where: {
@@ -393,7 +419,7 @@ export async function activateAuthorizedFreshSquadAuction(
         hostUserId: actor.userId,
         format: 'FRESH_SQUAD',
         mode: 'EXISTING_LEAGUE',
-        status: 'DRAFT',
+        status: 'ACTIVE',
         phase: 'IDLE',
         configurationLockedAt: auction.configurationLockedAt,
         queueFinalizedAt: auction.queueFinalizedAt,
@@ -401,7 +427,6 @@ export async function activateAuthorizedFreshSquadAuction(
         preparationEndsAt: null,
       },
       data: {
-        status: 'ACTIVE',
         phase,
         currentSetNumber,
         preparationEndsAt,
@@ -409,7 +434,7 @@ export async function activateAuthorizedFreshSquadAuction(
     });
 
     if (updated.count !== 1) {
-      conflict('Fresh Squad activation state changed.');
+      conflict('Fresh Squad activation phase transition failed.');
     }
 
     assertFreshAuthority(authenticated, actor);

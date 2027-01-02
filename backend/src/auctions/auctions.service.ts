@@ -1,9 +1,15 @@
+import { activateAuthorizedCustomFreshSquadAuction } from './fully-customised-fresh-squad-activation.js';
 import {
   placeAuthorizedFreshSquadBid,
   type AuthorizedFreshSquadBidInput,
 } from './fresh-squad-authorized-bid.js';
 
 import { activateAuthorizedFreshSquadAuction } from './fresh-squad-activation-prisma.js';
+
+import {
+  activateAuthorizedOfficialRetentionAuction,
+  activateAuthorizedCustomRetentionAuction,
+} from './retention-queue-finalization.service.js';
 import { controlAuthorizedAuctionPause } from './shared-auction-pause-prisma.js';
 import { declareAuthorizedFreshSquadComplete } from './shared-auction-squad-declaration-prisma.js';
 import { readAuthorizedFreshSquadSnapshot } from './shared-auction-authorized-snapshot.js';
@@ -182,6 +188,62 @@ export class AuctionsService {
   /**
    * Internal authorized Fresh Squad service boundary.
    * Public routing remains disabled pending live verification.
+   */
+  async activateAuthorizedFormattedAuction(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+    mode: 'EXISTING_LEAGUE' | 'CUSTOM',
+    format: 'FRESH_SQUAD' | 'OFFICIAL_RETENTION' | 'CUSTOM_RETENTION',
+  ) {
+    if (mode !== 'EXISTING_LEAGUE' && mode !== 'CUSTOM') {
+      throw new BadRequestException(
+        'Unsupported formatted auction activation workflow.',
+      );
+    }
+
+    if (format === 'FRESH_SQUAD' && mode === 'EXISTING_LEAGUE') {
+      return this.activateAuthorizedFreshSquadAuction(
+        authenticated, auctionId,
+      );
+    }
+
+    try {
+      if (format === 'FRESH_SQUAD' && mode === 'CUSTOM') {
+        return await activateAuthorizedCustomFreshSquadAuction(
+          this.prisma,
+          authenticated,
+          auctionId,
+        );
+      }
+
+      if (
+        format === 'OFFICIAL_RETENTION' &&
+        mode === 'EXISTING_LEAGUE'
+      ) {
+        return await activateAuthorizedOfficialRetentionAuction(
+          this.prisma, authenticated, auctionId,
+        );
+      }
+
+      if (format === 'CUSTOM_RETENTION') {
+        return await activateAuthorizedCustomRetentionAuction(
+          this.prisma, authenticated, auctionId, mode,
+        );
+      }
+
+      throw new BadRequestException(
+        'Unsupported formatted auction activation workflow.',
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'Auction activation conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+  /**
+   * Existing League Fresh Squad internal activation boundary.
    */
   async activateAuthorizedFreshSquadAuction(
     authenticated: AuthenticatedSession,
@@ -1522,7 +1584,7 @@ export class AuctionsService {
 
       const player = await tx.player.findUnique({
 
-        where: { id: playerId, customRetentionInventoryIdentity: { is: null } },
+        where: { id: playerId, customRetentionInventoryIdentity: { is: null }, customFreshInventoryIdentity: { is: null } },
 
       });
 

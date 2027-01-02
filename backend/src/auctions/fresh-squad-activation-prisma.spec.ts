@@ -240,7 +240,24 @@ describe('Fresh Squad transactional activation', () => {
       preparationEndsAt: null,
     });
 
+    expect(tx.auction.updateMany).toHaveBeenCalledTimes(2);
     expect(tx.auctionPlayer.updateMany).toHaveBeenCalledTimes(1);
+
+    // Ordered transition: parent DRAFT/IDLE -> ACTIVE/IDLE, then player LIVE, then parent BIDDING.
+    expect(tx.auction.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.auctionPlayer.updateMany.mock.invocationCallOrder[0]!,
+    );
+    expect(tx.auctionPlayer.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.auction.updateMany.mock.invocationCallOrder[1]!,
+    );
+    expect(tx.auction.updateMany.mock.calls[0][0].data).toEqual({
+      status: 'ACTIVE',
+    });
+    expect(tx.auction.updateMany.mock.calls[1][0].data).toEqual({
+      phase: 'BIDDING',
+      currentSetNumber: null,
+      preparationEndsAt: null,
+    });
 
     const write = tx.auctionPlayer.updateMany.mock.calls[0][0];
 
@@ -285,15 +302,14 @@ describe('Fresh Squad transactional activation', () => {
 
     expect(tx.auctionPlayer.updateMany).not.toHaveBeenCalled();
 
-    expect(tx.auction.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'ACTIVE',
-          phase: 'SET_PREPARATION',
-          currentSetNumber: 1,
-        }),
-      }),
-    );
+    expect(tx.auction.updateMany).toHaveBeenCalledTimes(2);
+    expect(tx.auction.updateMany.mock.calls[0][0].data).toEqual({
+      status: 'ACTIVE',
+    });
+    expect(tx.auction.updateMany.mock.calls[1][0].data).toMatchObject({
+      phase: 'SET_PREPARATION',
+      currentSetNumber: 1,
+    });
   });
 
   it('preserves the randomized finalized player order', async () => {
@@ -513,7 +529,10 @@ describe('Fresh Squad transactional activation', () => {
       'First player activation failed.',
     );
 
-    expect(tx.auction.updateMany).not.toHaveBeenCalled();
+    expect(tx.auction.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.auction.updateMany.mock.calls[0][0].data).toEqual({
+      status: 'ACTIVE',
+    });
   });
 
   it('rejects a failed conditional auction update', async () => {

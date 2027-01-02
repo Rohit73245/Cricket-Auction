@@ -66,6 +66,9 @@ export interface ProcessExpiredRtmOptions {
     auctionId: string,
   ) => Promise<SharedAuctionRules>;
   readonly afterSettlement: RtmSettlementContinuation;
+  readonly afterCommit?: (
+    outcome: RtmExpiryOutcome,
+  ) => void | Promise<void>;
 }
 
 /**
@@ -344,6 +347,10 @@ export async function processExpiredRtmDecisions(
     );
 
     outcomes.push(outcome);
+
+    // The transaction has committed before publishing its outcome.
+    // A later candidate failure must not suppress this notification.
+    await options.afterCommit?.(outcome);
   }
 
   return Object.freeze(outcomes);

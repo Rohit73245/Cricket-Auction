@@ -1,3 +1,4 @@
+import { finalizeAuthorizedCustomRetentionQueue } from './retention-queue-finalization.service.js';
 import { loadFullyCustomisedRtmOrigin } from './custom-retention-rtm-origin.js';
 import { loadExistingLeagueRtmOrigin } from './existing-league-retention-rtm-origin.js';
 import {
@@ -189,12 +190,14 @@ describe.skipIf(!enabled)(
 
     beforeAll(async () => {
       if (
-        !['cp21_elret_utc_20270101135220886113', 'cp21_elret_ist_20270101135220886113']
-          .includes(database) ||
+        ![
+          'cp21_elret_utc_20270101135220886113',
+          'cp21_elret_ist_20270101135220886113',
+          'cp20_closure_utc', 'cp20_closure_ist',
+        ].includes(database) ||
         zone !== (
-          database === 'cp21_elret_utc_20270101135220886113'
-            ? 'UTC'
-            : 'Asia/Kolkata'
+          database === 'cp21_elret_utc_20270101135220886113' ||
+          database === 'cp20_closure_utc' ? 'UTC' : 'Asia/Kolkata'
         ) ||
         socket !== '/private/tmp/cp20-socket.7U6Ik1T0' ||
         realpathSync(socket) !== socket ||
@@ -2336,12 +2339,12 @@ describe.skipIf(!enabled)(
 
 
 
-    async function completeStoredDecisionFixture() {
+    async function completeStoredDecisionFixture(queueMode = 'ALL_PLAYERS') {
       const x = await decisionFixture();
       const id = x.f.draft.auctionId;
 
       await saveDecisionConfig(client, x.f.auth, id, {
-        ...x.binding, settings: x.settings,
+        ...x.binding, settings: { ...x.settings, queueMode },
       });
 
       const player = x.f.draft.payload.previousPlayers.find(
@@ -2363,6 +2366,58 @@ describe.skipIf(!enabled)(
 
       return x;
     }
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'])(
+      'finalizes a fully customised retention queue in %s mode', async mode => {
+        const x = await completeStoredDecisionFixture(mode);
+        const id = x.f.draft.auctionId;
+        await materializeStoredDecisions(client, x.f.auth, id, storedDecisionSource);
+
+        const read = () => guarded(async tx => ({
+          parent: await tx.auction.findUniqueOrThrow({ where: { id } }),
+          pool: await tx.auctionPlayer.findMany({
+            where: { auctionId: id }, orderBy: { queueOrder: 'asc' },
+          }),
+          retained: await tx.auctionRetainedPlayer.findMany({ where: { auctionId: id } }),
+          teams: await tx.auctionTeam.findMany({
+            where: { auctionId: id }, orderBy: { id: 'asc' },
+          }),
+        }));
+        const before = await read();
+        expect(before.pool).toHaveLength(1);
+        expect(before.retained).toHaveLength(1);
+        const groups = mode === 'SET_WISE' ? [
+          { setName: 'Released players', playerIds: [before.pool[0]!.playerId] },
+        ] : undefined;
+        if (mode === 'SET_WISE') {
+          await expect(finalizeAuthorizedCustomRetentionQueue(
+            client, x.f.auth, id, [
+              { setName: 'Invalid', playerIds: [before.retained[0]!.playerId] },
+            ],
+          )).rejects.toThrow();
+        }
+        const result = await finalizeAuthorizedCustomRetentionQueue(
+          client, x.f.auth, id, groups,
+        );
+        const after = await read();
+        expect(after.parent.status).toBe('DRAFT');
+        expect(after.parent.queueFinalizedAt).not.toBeNull();
+        expect(result.retainedPlayerCount).toBe(1);
+        expect(result.setCount).toBe(mode === 'SET_WISE' ? 1 : 0);
+        expect(after.pool[0]!.id).toBe(before.pool[0]!.id);
+        expect(after.pool[0]!.setAssignmentSource).toBe(
+          mode === 'SET_WISE' ? 'CUSTOM_HOST' : null,
+        );
+        expect(after.retained).toEqual(before.retained);
+        expect(after.teams).toEqual(before.teams);
+        await expect(finalizeAuthorizedCustomRetentionQueue(
+          client, x.f.auth, id, groups,
+        )).rejects.toThrow();
+        await expect(guarded(tx => tx.auctionPlayer.update({
+          where: { id: after.pool[0]!.id }, data: { queueOrder: 2 },
+        }))).rejects.toThrow();
+      },
+    );
 
     it('reads host configuration and authoritative submission readiness', async () => {
       const x = await completeStoredDecisionFixture();
@@ -2551,6 +2606,7 @@ describe.skipIf(!enabled)(
         const inventory = await tx.player.findMany({
           where: {
             customRetentionInventoryIdentity: { is: null },
+            customFreshInventoryIdentity: { is: null },
           },
           take: 3,
           select: { id: true },
@@ -2878,6 +2934,7 @@ describe.skipIf(!enabled)(
         const inventory = await tx.player.findMany({
           where: {
             customRetentionInventoryIdentity: { is: null },
+            customFreshInventoryIdentity: { is: null },
           },
           take: 3,
           select: { id: true },

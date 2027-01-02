@@ -235,6 +235,7 @@ describe('Global player catalog inventory isolation', () => {
 
   const globalScope = {
     customRetentionInventoryIdentity: { is: null },
+    customFreshInventoryIdentity: { is: null },
   };
 
   it('applies authoritative scope to the shared catalog', async () => {

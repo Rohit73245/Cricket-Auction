@@ -169,6 +169,47 @@ function normalizeTeams(input: unknown) {
   return { teams, aliases };
 }
 
+export function prepareFullyCustomisedTeamConfiguration(
+  input: Pick<
+    FullyCustomisedRetentionDraftInput,
+    'teams' | 'currency' | 'teamPurse'
+  >,
+) {
+  const auctionCurrency = currency(input.currency);
+
+  if (
+    typeof input.teamPurse !== 'string' ||
+    exactAuctionMoney(input.teamPurse) <= 0n
+  ) {
+    throw new Error('Invalid custom team purse');
+  }
+
+  const teamPurse = input.teamPurse;
+
+  const { teams, aliases } = normalizeTeams(input.teams);
+
+  return {
+    currency: auctionCurrency,
+    teamPurse,
+    teams,
+    aliases,
+  };
+}
+
+export function buildCustomAuctionDraftPlayerKey(
+  auctionId: string,
+  playerId: string | null,
+  name: string,
+): string {
+  const sourceIdentity = playerId === null
+    ? ['name', identity(name)]
+    : ['external', playerId];
+
+  return createHash('sha256')
+    .update(JSON.stringify([auctionId, sourceIdentity]))
+    .digest('hex');
+}
+
 /**
  * Prepares auction-scoped draft data only.
  *
@@ -188,18 +229,12 @@ export function prepareFullyCustomisedRetentionDraft(
 
   const auctionId = input.auctionId;
 
-  const auctionCurrency = currency(input.currency);
-
-  if (
-    typeof input.teamPurse !== 'string' ||
-    exactAuctionMoney(input.teamPurse) <= 0n
-  ) {
-    throw new Error('Invalid custom team purse');
-  }
-
-  const teamPurse = input.teamPurse;
-
-  const { teams, aliases } = normalizeTeams(input.teams);
+  const {
+    currency: auctionCurrency,
+    teamPurse,
+    teams,
+    aliases,
+  } = prepareFullyCustomisedTeamConfiguration(input);
 
   // Revalidate normalized individual, CSV or Excel import results.
   const imported = importPreviousSquadEntries(input.previousPlayers);
@@ -225,13 +260,9 @@ export function prepareFullyCustomisedRetentionDraft(
     // Scoped to this auction, never a global Player identifier.
     // A missing optional upload ID is resolved by unambiguous
     // normalized name within this validated draft only.
-    const sourceIdentity = player.playerId === null
-      ? ['name', identity(player.name)]
-      : ['external', player.playerId];
-
-    const draftPlayerKey = createHash('sha256')
-      .update(JSON.stringify([auctionId, sourceIdentity]))
-      .digest('hex');
+    const draftPlayerKey = buildCustomAuctionDraftPlayerKey(
+      auctionId, player.playerId, player.name,
+    );
 
     if (keys.has(draftPlayerKey)) {
       throw new Error('Duplicate custom draft player identity');

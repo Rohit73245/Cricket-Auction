@@ -24,7 +24,18 @@ export interface PreviousSquadDraftPlayer {
   readonly classification: Classification | null;
 }
 
+export type CustomAuctionDraftPlayer = Omit<
+  PreviousSquadDraftPlayer,
+  'previousTeam' | 'previousPrice'
+>;
+
 type Field = keyof PreviousSquadDraftPlayer;
+
+type ImportRow = number | Readonly<{ number: number; fresh: true }>;
+
+function importRow(number: number, fresh: boolean): ImportRow {
+  return fresh ? { number, fresh: true } : number;
+}
 
 export const PREVIOUS_SQUAD_COLUMNS = Object.freeze([
   'Player ID',
@@ -85,8 +96,14 @@ const CLASSIFICATIONS = new Set<string>([
   'ASSOCIATE',
 ]);
 
-function fail(row: number, field: string): never {
-  throw new Error(`Previous squad row ${row}: invalid ${field}`);
+function fail(row: ImportRow, field: string): never {
+  const label = typeof row === 'number'
+    ? 'Previous squad'
+    : 'Fresh Squad player';
+
+  const number = typeof row === 'number' ? row : row.number;
+
+  throw new Error(`${label} row ${number}: invalid ${field}`);
 }
 
 function blank(value: unknown): boolean {
@@ -97,7 +114,7 @@ function blank(value: unknown): boolean {
 
 function text(
   value: unknown,
-  row: number,
+  row: ImportRow,
   field: string,
   required = false,
 ): string | null {
@@ -119,7 +136,7 @@ function text(
 
 function price(
   value: unknown,
-  row: number,
+  row: ImportRow,
   field: string,
   positive: boolean,
 ): string {
@@ -150,7 +167,7 @@ function price(
   return normalized;
 }
 
-function role(value: unknown, row: number): Role {
+function role(value: unknown, row: ImportRow): Role {
   const raw = text(value, row, 'role', true)!;
 
   let normalized = raw
@@ -165,7 +182,7 @@ function role(value: unknown, row: number): Role {
   return normalized as Role;
 }
 
-function age(value: unknown, row: number): number | null {
+function age(value: unknown, row: ImportRow): number | null {
   if (blank(value)) return null;
 
   if (
@@ -186,7 +203,7 @@ function age(value: unknown, row: number): number | null {
   return result;
 }
 
-function photoUrl(value: unknown, row: number): string | null {
+function photoUrl(value: unknown, row: ImportRow): string | null {
   const raw = text(value, row, 'photo URL');
 
   if (raw === null) return null;
@@ -210,8 +227,18 @@ function photoUrl(value: unknown, row: number): string | null {
 
 function normalize(
   value: unknown,
-  row: number,
-): PreviousSquadDraftPlayer {
+  row: ImportRow,
+): PreviousSquadDraftPlayer;
+function normalize(
+  value: unknown,
+  row: ImportRow,
+  fresh: true,
+): CustomAuctionDraftPlayer;
+function normalize(
+  value: unknown,
+  row: ImportRow,
+  fresh = false,
+): PreviousSquadDraftPlayer | CustomAuctionDraftPlayer {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -221,7 +248,10 @@ function normalize(
   const input = value as Record<string, unknown>;
 
   for (const key of Object.keys(input)) {
-    if (!FIELDS.has(key)) fail(row, `column ${key}`);
+    if (
+      !FIELDS.has(key) ||
+      (fresh && (key === 'previousTeam' || key === 'previousPrice'))
+    ) fail(row, `column ${key}`);
   }
 
   const classificationValue = text(
@@ -250,8 +280,10 @@ function normalize(
     name: text(input.name, row, 'player name', true)!,
     role: role(input.role, row),
     basePrice: price(input.basePrice, row, 'base price', true),
-    previousTeam: text(input.previousTeam, row, 'previous team', true)!,
-    previousPrice: price(input.previousPrice, row, 'previous price', false),
+    ...(fresh ? {} : {
+      previousTeam: text(input.previousTeam, row, 'previous team', true)!,
+      previousPrice: price(input.previousPrice, row, 'previous price', false),
+    }),
     nationality: text(input.nationality, row, 'nationality'),
     photoUrl: photoUrl(input.photoUrl, row),
     age: age(input.age, row),
@@ -262,14 +294,17 @@ function normalize(
   });
 }
 
-function checkDuplicates(
+function checkDuplicates<T extends CustomAuctionDraftPlayer>(
   entries: readonly {
-    player: PreviousSquadDraftPlayer;
-    row: number;
+    player: T;
+    row: ImportRow;
   }[],
-): readonly PreviousSquadDraftPlayer[] {
+  fresh = false,
+): readonly T[] {
   if (!entries.length || entries.length > MAX_ROWS) {
-    throw new Error('Invalid previous squad size');
+    throw new Error(fresh
+      ? 'Invalid Fresh Squad player pool size'
+      : 'Invalid previous squad size');
   }
 
   const ids = new Set<string>();
@@ -295,70 +330,101 @@ function checkDuplicates(
   return Object.freeze(entries.map(entry => entry.player));
 }
 
-export function importPreviousSquadEntries(
+function importPlayerEntries<T extends CustomAuctionDraftPlayer>(
   input: unknown,
-): readonly PreviousSquadDraftPlayer[] {
+  fresh: boolean,
+  normalizeEntry: (value: unknown, row: ImportRow) => T,
+): readonly T[] {
   if (
     !Array.isArray(input) ||
     !input.length ||
     input.length > MAX_ROWS
   ) {
-    throw new Error('Invalid previous squad entries');
+    throw new Error(fresh
+      ? 'Invalid Fresh Squad player entries'
+      : 'Invalid previous squad entries');
   }
 
   return checkDuplicates(input.map((value: unknown, index: number) => ({
-    player: normalize(value, index + 1),
-    row: index + 1,
-  })));
+    player: normalizeEntry(value, importRow(index + 1, fresh)),
+    row: importRow(index + 1, fresh),
+  })), fresh);
 }
 
-export function importPreviousSquadSheet(
+export function importPreviousSquadEntries(
   input: unknown,
 ): readonly PreviousSquadDraftPlayer[] {
+  return importPlayerEntries(input, false, (value, row) =>
+    normalize(value, row));
+}
+
+export function importFreshSquadPlayerEntries(
+  input: unknown,
+): readonly CustomAuctionDraftPlayer[] {
+  return importPlayerEntries(input, true, (value, row) =>
+    normalize(value, row, true));
+}
+
+function importPlayerSheet<T extends CustomAuctionDraftPlayer>(
+  input: unknown,
+  fresh: boolean,
+  normalizeEntry: (value: unknown, row: ImportRow) => T,
+): readonly T[] {
   if (
     !Array.isArray(input) ||
     input.length < 2 ||
     input.length > MAX_ROWS + 1 ||
     !Array.isArray(input[0])
   ) {
-    throw new Error('Invalid previous squad sheet');
+    throw new Error(fresh
+      ? 'Invalid Fresh Squad player sheet'
+      : 'Invalid previous squad sheet');
   }
 
   const seen = new Set<Field>();
 
   const fields: Field[] = input[0].map(
     (header: unknown) => {
-      if (typeof header !== 'string') fail(1, 'header');
+      if (typeof header !== 'string') fail(importRow(1, fresh), 'header');
 
       const key = header.trim()
         .toLowerCase()
         .replace(/[\s_-]+/g, '');
 
       if (!Object.hasOwn(HEADERS, key)) {
-        fail(1, `unknown header ${header}`);
+        fail(importRow(1, fresh), `unknown header ${header}`);
       }
 
       const field = HEADERS[key];
 
-      if (seen.has(field)) fail(1, 'duplicate column');
+      if (
+        fresh &&
+        (field === 'previousTeam' || field === 'previousPrice')
+      ) fail(importRow(1, fresh), `column ${field}`);
+
+      if (seen.has(field)) fail(importRow(1, fresh), 'duplicate column');
 
       seen.add(field);
       return field;
     },
   );
 
-  for (const required of REQUIRED) {
-    if (!seen.has(required)) fail(1, `missing ${required}`);
+  const requiredFields: readonly Field[] = fresh
+    ? ['name', 'role', 'basePrice']
+    : REQUIRED;
+
+  for (const required of requiredFields) {
+    if (!seen.has(required)) fail(importRow(1, fresh), `missing ${required}`);
   }
 
   const entries: {
-    player: PreviousSquadDraftPlayer;
-    row: number;
+    player: T;
+    row: ImportRow;
   }[] = [];
 
   for (let index = 1; index < input.length; index++) {
     const cells: unknown = input[index];
-    const row = index + 1;
+    const row = importRow(index + 1, fresh);
 
     if (!Array.isArray(cells)) fail(row, 'sheet row');
 
@@ -375,22 +441,38 @@ export function importPreviousSquadSheet(
     }
 
     entries.push({
-      player: normalize(record, row),
+      player: normalizeEntry(record, row),
       row,
     });
   }
 
-  return checkDuplicates(entries);
+  return checkDuplicates(entries, fresh);
 }
 
-export function importPreviousSquadCsv(
+export function importPreviousSquadSheet(
   input: unknown,
 ): readonly PreviousSquadDraftPlayer[] {
+  return importPlayerSheet(input, false, (value, row) =>
+    normalize(value, row));
+}
+
+export function importFreshSquadPlayerSheet(
+  input: unknown,
+): readonly CustomAuctionDraftPlayer[] {
+  return importPlayerSheet(input, true, (value, row) =>
+    normalize(value, row, true));
+}
+
+function parseCustomPlayerCsv(
+  input: unknown,
+  fresh = false,
+): string[][] {
+  const label = fresh ? 'Fresh Squad player' : 'Previous squad';
   if (
     typeof input !== 'string' ||
     Buffer.byteLength(input, 'utf8') > MAX_CSV_BYTES
   ) {
-    throw new Error('Invalid previous squad CSV size');
+    throw new Error(`Invalid ${label.toLowerCase()} CSV size`);
   }
 
   const source = input.replace(/^\uFEFF/, '');
@@ -413,7 +495,7 @@ export function importPreviousSquadCsv(
     row = [];
 
     if (rows.length > MAX_ROWS + 1) {
-      throw new Error('Previous squad CSV row limit exceeded');
+      throw new Error(`${label} CSV row limit exceeded`);
     }
   }
 
@@ -447,12 +529,12 @@ export function importPreviousSquadCsv(
     }
 
     if (state === 'AFTER_QUOTE') {
-      throw new Error('Malformed previous squad CSV quote');
+      throw new Error(`Malformed ${label.toLowerCase()} CSV quote`);
     }
 
     if (char === '"') {
       if (state !== 'START') {
-        throw new Error('Malformed previous squad CSV quote');
+        throw new Error(`Malformed ${label.toLowerCase()} CSV quote`);
       }
 
       state = 'QUOTED';
@@ -464,12 +546,24 @@ export function importPreviousSquadCsv(
   }
 
   if (state === 'QUOTED') {
-    throw new Error('Unclosed previous squad CSV quote');
+    throw new Error(`Unclosed ${label.toLowerCase()} CSV quote`);
   }
 
   if (field.length || row.length || state !== 'START') {
     finishRow();
   }
 
-  return importPreviousSquadSheet(rows);
+  return rows;
+}
+
+export function importPreviousSquadCsv(
+  input: unknown,
+): readonly PreviousSquadDraftPlayer[] {
+  return importPreviousSquadSheet(parseCustomPlayerCsv(input));
+}
+
+export function importFreshSquadPlayerCsv(
+  input: unknown,
+): readonly CustomAuctionDraftPlayer[] {
+  return importFreshSquadPlayerSheet(parseCustomPlayerCsv(input, true));
 }

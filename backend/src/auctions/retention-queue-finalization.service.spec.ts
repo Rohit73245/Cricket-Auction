@@ -258,7 +258,7 @@ describe('Retention queue finalization services', () => {
     ).rejects.toThrow(/missing authoritative persisted fields/);
   });
 
-  it('finalizes Fully Customised queue atomically when live rules and allocations are valid', async () => {
+  it.each(['ALL_PLAYERS', null] as const)('validates persisted custom queue mode %s', async (persistedMode) => {
     mocks.resolveCustomRules.mockResolvedValueOnce({ maximumOverseasPlayers: null });
     mocks.inspectReadiness.mockResolvedValueOnce({ queueMode: 'ALL_PLAYERS' });
 
@@ -275,6 +275,7 @@ describe('Retention queue finalization services', () => {
             status: 'DRAFT',
             phase: 'IDLE',
             configurationLockedAt: lockedAt,
+            queueMode: persistedMode,
             queueFinalizedAt: null,
           })
           .mockResolvedValueOnce({ id: auctionId, queueFinalizedAt: finalizedAt }),
@@ -316,6 +317,11 @@ describe('Retention queue finalization services', () => {
       bid: { count: vi.fn().mockResolvedValue(0) },
     };
 
+    if (persistedMode === null) {
+      await expect(finalizeAuthorizedCustomRetentionQueue(makePrisma(tx), auth, auctionId)).rejects.toThrow('Missing custom queue mode.');
+      expect(tx.auction.updateMany).not.toHaveBeenCalled();
+      return;
+    }
     const result = await finalizeAuthorizedCustomRetentionQueue(makePrisma(tx), auth, auctionId);
     expect(result.mode).toBe('CUSTOM');
     expect(result.queueMode).toBe('ALL_PLAYERS');

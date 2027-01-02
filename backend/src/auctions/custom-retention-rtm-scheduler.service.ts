@@ -54,9 +54,9 @@ export class CustomRetentionRtmSchedulerService {
         batchLimit,
         loadCustomRules: resolveFullyCustomisedLiveRules,
         afterSettlement: advanceQueueAfterRtmSettlement,
-      });
+        afterCommit: outcome => {
+          try {
 
-      for (const outcome of outcomes) {
         if (outcome.kind === 'ADVANCED_TO_MATCH') {
           this.gateway.emitRtmEvent(outcome.decision.auctionId, {
             kind: 'RTM_ADVANCED_TO_MATCH',
@@ -73,7 +73,18 @@ export class CustomRetentionRtmSchedulerService {
             settlement: outcome.settlement,
           });
         }
-      }
+          } catch (error) {
+            this.logger.warn(
+              `Committed RTM event publication failed: ${
+                error instanceof Error
+                  ? error.message
+                  : 'unknown error'
+              }`,
+            );
+          }
+        },
+
+      });
 
       return outcomes;
     } catch (error) {

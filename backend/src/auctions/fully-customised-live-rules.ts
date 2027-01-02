@@ -1,3 +1,6 @@
+import { ConflictException } from '@nestjs/common';
+import { loadVerifiedCustomFreshQueueDraft } from './fully-customised-fresh-squad-persistence.js';
+
 import { createHash } from 'node:crypto';
 
 import type {
@@ -460,6 +463,75 @@ export async function loadFullyCustomisedPersistedRuleFacts(
  * - Returns normalized `SharedAuctionRules` (supporting both `FIXED` and
  *   `TIERED` increments with `maximumOverseasPlayers: null`) when complete.
  */
+/**
+ * Loads Custom Fresh Squad rules from its verified, permanently
+ * bound draft. Call within the authorized auction transaction.
+ * No retention defaults or official league rules are substituted.
+ */
+export async function resolveFullyCustomisedFreshSquadLiveRules(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+): Promise<SharedAuctionRules> {
+  const auction = await tx.auction.findUnique({
+    where: { id: auctionId },
+  });
+
+  if (
+    !auction ||
+    auction.mode !== 'CUSTOM' ||
+    auction.format !== 'FRESH_SQUAD' ||
+    auction.configurationLockedAt === null ||
+    auction.rulebookId !== null ||
+    auction.datasetId !== null ||
+    auction.leagueRulesId !== null
+  ) {
+    throw new ConflictException(
+      'Custom Fresh Squad live rules unavailable.',
+    );
+  }
+
+  const draft = await loadVerifiedCustomFreshQueueDraft(
+    tx,
+    auctionId,
+  );
+
+  const teams = await tx.auctionTeam.findMany({
+    where: { auctionId },
+  });
+
+  const selected = auction.selectedTeams;
+
+  if (
+    !Array.isArray(selected) ||
+    teams.length < 2 ||
+    selected.length !== teams.length ||
+    new Set(selected).size !== teams.length ||
+    new Set(teams.map(team => team.teamCode)).size !== teams.length ||
+    teams.some(team =>
+      !selected.includes(team.teamCode) ||
+      !team.ownerUserId ||
+      team.totalPurse.toFixed(2) !== draft.teamPurse ||
+      team.remainingPurse.lessThan(0) ||
+      team.remainingPurse.greaterThan(team.totalPurse) ||
+      !team.retentionDeduction.equals(0) ||
+      !team.retentionPurseAdjustment.equals(0) ||
+      team.retentionInitializedAt !== null
+    )
+  ) {
+    throw new ConflictException(
+      'Custom Fresh Squad team or purse binding is inconsistent.',
+    );
+  }
+
+  return toSharedAuctionRulesForCustomRetention({
+    currency: draft.currency,
+    teamPurse: exactAuctionMoney(draft.teamPurse),
+    minimumSquadSize: draft.minimumSquadSize,
+    maximumSquadSize: draft.maximumSquadSize,
+    bidIncrements: draft.bidIncrements,
+  });
+}
+
 export async function resolveFullyCustomisedLiveRules(
   tx: Prisma.TransactionClient,
   auctionId: string,

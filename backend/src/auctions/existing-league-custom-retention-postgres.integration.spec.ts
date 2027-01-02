@@ -243,6 +243,9 @@ describe.skipIf(!enabled)(
       >`
         SELECT "playerId"::text AS "playerId"
         FROM public."AuctionCustomRetentionInventoryIdentity"
+        UNION
+        SELECT "playerId"::text
+        FROM public."AuctionCustomFreshSquadInventoryIdentity"
       `;
 
       return scoped.map(row => row.playerId);

@@ -23,6 +23,11 @@ import {
   initializePersistentOfficialRetentionDraft,
 } from './official-retention-persistent-initialization.js';
 
+import {
+  activateAuthorizedOfficialRetentionAuction,
+  finalizeAuthorizedOfficialRetentionQueue,
+} from './retention-queue-finalization.service.js';
+
 vi.mock('./auction-locked-session.js', () => ({
   lockAndValidateAuctionActor: vi.fn(),
 }));
@@ -206,37 +211,10 @@ describe.skipIf(!enabled)(
 
         const inventory = await tx.player.findMany({
           where: {
-  id: {
-    notIn: await (async () => {
-      const registry = await tx.$queryRaw<Array<{ present: boolean }>>`
-        SELECT to_regclass(
-          'public."AuctionCustomRetentionInventoryIdentity"'
-        ) IS NOT NULL AS present
-      `;
-
-      if (
-        registry.length !== 1 ||
-        typeof registry[0]?.present !== 'boolean'
-      ) {
-        throw new Error('Unable to verify synthetic inventory scope');
-      }
-
-      if (!registry[0].present) {
-        return [];
-      }
-
-      const scoped = await tx.$queryRaw<
-        Array<{ playerId: string }>
-      >`
-        SELECT "playerId"::text AS "playerId"
-        FROM public."AuctionCustomRetentionInventoryIdentity"
-      `;
-
-      return scoped.map(row => row.playerId);
-    })()
-  }
-},
-
+            customRetentionInventoryIdentity: { is: null },
+            customFreshInventoryIdentity: { is: null },
+          },
+          orderBy: { id: 'asc' },
           take: 3,
           select: { id: true },
         });
@@ -620,6 +598,105 @@ describe.skipIf(!enabled)(
       expect(state.auction.queueFinalizedAt?.getTime()).toBe(finalizedAt.getTime());
       expect(state.auction.status).toBe('DRAFT');
     });
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'] as const)(
+      'activates a finalized Official Retention auction atomically: %s',
+      async mode => {
+        const f = await fixture(mode);
+
+        await initializePersistentOfficialRetentionDraft(
+          client(), authenticated(f.hostId), f.id,
+        );
+
+        await finalizeAuthorizedOfficialRetentionQueue(
+          client(), authenticated(f.hostId), f.id,
+        );
+
+        const before = await readState(f.id);
+
+        expect(before.auction.status).toBe('DRAFT');
+        expect(before.auction.queueFinalizedAt).not.toBeNull();
+
+        await expect(activateAuthorizedOfficialRetentionAuction(
+          client(), authenticated(randomUUID()), f.id,
+        )).rejects.toThrow();
+
+        const result = await activateAuthorizedOfficialRetentionAuction(
+          client(), authenticated(f.hostId), f.id,
+        );
+
+        expect(result).toMatchObject({
+          auctionId: f.id,
+          format: 'OFFICIAL_RETENTION',
+          mode: 'EXISTING_LEAGUE',
+          status: 'ACTIVE',
+          phase: mode === 'ALL_PLAYERS'
+            ? 'BIDDING'
+            : 'SET_PREPARATION',
+        });
+
+        const state = await readState(f.id);
+
+        expect(state.auction.status).toBe('ACTIVE');
+
+        expect(state.auction.queueFinalizedAt)
+          .toEqual(before.auction.queueFinalizedAt);
+
+        expect(state.players).toHaveLength(1);
+
+        expect(state.players[0]!.status).toBe(
+          mode === 'ALL_PLAYERS' ? 'LIVE' : 'QUEUED',
+        );
+
+        if (mode === 'ALL_PLAYERS') {
+          expect(state.players[0]!.biddingStartedAt).not.toBeNull();
+          expect(state.players[0]!.biddingEndsAt).not.toBeNull();
+        } else {
+          expect(state.auction.preparationEndsAt).not.toBeNull();
+          expect(state.players[0]!.biddingStartedAt).toBeNull();
+        }
+
+        expect(state.teams.map(t => t.remainingPurse.toFixed(2)))
+          .toEqual(
+            before.teams.map(t => t.remainingPurse.toFixed(2)),
+          );
+
+        expect(state.retained).toEqual(before.retained);
+        expect(state.allocations).toHaveLength(before.allocations.length);
+
+        await expect(activateAuthorizedOfficialRetentionAuction(
+          client(), authenticated(f.hostId), f.id,
+        )).rejects.toThrow();
+      },
+    );
+
+    it('rolls back activation and initial player progression together',
+      async () => {
+        const f = await fixture('ALL_PLAYERS');
+
+        await initializePersistentOfficialRetentionDraft(
+          client(), authenticated(f.hostId), f.id,
+        );
+
+        await finalizeAuthorizedOfficialRetentionQueue(
+          client(), authenticated(f.hostId), f.id,
+        );
+
+        const before = await readState(f.id);
+
+        await expect(activateAuthorizedOfficialRetentionAuction(
+          client(true), authenticated(f.hostId), f.id,
+        )).rejects.toThrow('synthetic rollback probe');
+
+        const after = await readState(f.id);
+
+        expect(after.auction.status).toBe('DRAFT');
+        expect(after.auction.phase).toBe('IDLE');
+        expect(after.players).toEqual(before.players);
+        expect(after.teams).toEqual(before.teams);
+        expect(after.retained).toEqual(before.retained);
+      },
+    );
 
     it('rejects a nonhost actor before database writes', async () => {
       const f = await fixture();

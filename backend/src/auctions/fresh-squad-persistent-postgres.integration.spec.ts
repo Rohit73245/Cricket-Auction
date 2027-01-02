@@ -1,7 +1,18 @@
+import { activateAuthorizedFreshSquadAuction } from './fresh-squad-activation-prisma.js';
+import { finalizeAuthorizedFreshSquadQueue } from './fresh-squad-finalization-prisma.js';
+import { activateAuthorizedCustomFreshSquadAuction } from './fully-customised-fresh-squad-activation.js';
+import { finalizeAuthorizedCustomFreshSquadQueue } from './retention-queue-finalization.service.js';
 
 import {
   initializePersistentFreshSquadDraft,
 } from './fresh-squad-persistent-initialization.js';
+
+import {
+  createAuthorizedCustomFreshSquadDraft,
+  saveAuthorizedCustomFreshSquadDraft,
+  loadAuthorizedCustomFreshSquadDraft,
+  initializeAuthorizedCustomFreshSquadDraft,
+} from './fully-customised-fresh-squad-persistence.js';
 
 import {
   saveAuthorizedFreshSquadConfiguration,
@@ -223,6 +234,11 @@ describe.skipIf(!enabled)(
 
       playerId = await guarded(async tx => {
         const player = await tx.player.findFirst({
+          where: {
+            customRetentionInventoryIdentity: { is: null },
+            customFreshInventoryIdentity: { is: null },
+          },
+          orderBy: { id: 'asc' },
           select: { id: true },
         });
 
@@ -1115,6 +1131,184 @@ describe.skipIf(!enabled)(
       await assertUnlockedEmpty(f.id);
     });
 
+    function customFreshConfiguration() {
+      return {
+        teams: [
+          { teamCode: 'A', teamName: 'Alpha' },
+          { teamCode: 'B', teamName: 'Beta' },
+        ],
+        players: [
+          {
+            name: 'Synthetic Custom Player',
+            role: 'BATTER',
+            basePrice: '100.00',
+          },
+        ],
+        currency: 'INR',
+        teamPurse: '1000.00',
+        minimumSquadSize: 1,
+        maximumSquadSize: 4,
+        queueMode: 'ALL_PLAYERS',
+        bidIncrements: {
+          mode: 'FIXED',
+          increment: '10.00',
+        },
+      };
+    }
+
+    it('creates, loads and revision-protects a Custom Fresh Squad draft', async () => {
+      const actor = await createActor();
+
+      const created = await createAuthorizedCustomFreshSquadDraft(
+        secureClient,
+        actor.evidence,
+        'Custom Fresh Squad',
+        'PRIVATE',
+        customFreshConfiguration(),
+      );
+
+      expect(created.revision).toBe(1);
+
+      expect(created.payload).toMatchObject({
+        mode: 'CUSTOM',
+        format: 'FRESH_SQUAD',
+      });
+
+      const id = created.auctionId;
+
+      const loaded = await loadAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence, id,
+      );
+
+      expect(loaded).toEqual(created);
+
+      const saved = await saveAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence, id, 1,
+        {
+          ...customFreshConfiguration(),
+          teamPurse: '2000.00',
+        },
+      );
+
+      expect(saved.revision).toBe(2);
+      expect(saved.contentDigest).not.toBe(created.contentDigest);
+      expect(saved.payload.teamPurse).toBe('2000.00');
+
+      await expect(saveAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence, id, 1,
+        customFreshConfiguration(),
+      )).rejects.toThrow();
+
+      const state = await inventory(id);
+
+      expect(state.auction.status).toBe('DRAFT');
+      expect(state.auction.configurationLockedAt).toBeNull();
+      expect(state.auction.queueFinalizedAt).toBeNull();
+      expect(state.teams).toHaveLength(0);
+      expect(state.players).toHaveLength(0);
+      expect(state.retained).toBe(0);
+
+      await expect(guarded(tx =>
+        tx.auction.updateMany({
+          where: { id },
+          data: { status: 'ACTIVE' },
+        }),
+      )).rejects.toThrow();
+
+      await expect(guarded(tx => tx.$executeRaw`
+        DELETE FROM public."AuctionCustomFreshSquadDraft"
+        WHERE "auctionId" = ${id}::uuid
+      `)).rejects.toThrow(
+        'Custom Fresh Squad draft deletion is not enabled',
+      );
+    });
+
+    it('rejects nonhost and unverified Custom Fresh Squad draft mutations', async () => {
+      const actor = await createActor();
+      const other = await createActor();
+      const unverified = await createActor(false);
+
+      await expect(createAuthorizedCustomFreshSquadDraft(
+        secureClient, unverified.evidence,
+        'Unverified Draft', 'PRIVATE',
+        customFreshConfiguration(),
+      )).rejects.toThrow();
+
+      const created = await createAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence,
+        'Host Draft', 'PRIVATE',
+        customFreshConfiguration(),
+      );
+
+      await expect(saveAuthorizedCustomFreshSquadDraft(
+        secureClient, other.evidence,
+        created.auctionId, 1,
+        customFreshConfiguration(),
+      )).rejects.toThrow();
+
+      await expect(loadAuthorizedCustomFreshSquadDraft(
+        secureClient, other.evidence, created.auctionId,
+      )).rejects.toThrow();
+    });
+
+    it('permits only one competing Fresh Squad draft revision', async () => {
+      const actor = await createActor();
+
+      const created = await createAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence,
+        'Concurrent Draft', 'PRIVATE',
+        customFreshConfiguration(),
+      );
+
+      const outcomes = await Promise.allSettled([
+        saveAuthorizedCustomFreshSquadDraft(
+          secureClient, actor.evidence,
+          created.auctionId, 1,
+          { ...customFreshConfiguration(), teamPurse: '2000.00' },
+        ),
+        saveAuthorizedCustomFreshSquadDraft(
+          secureClient, actor.evidence,
+          created.auctionId, 1,
+          { ...customFreshConfiguration(), teamPurse: '3000.00' },
+        ),
+      ]);
+
+      expect(outcomes.filter(x => x.status === 'fulfilled'))
+        .toHaveLength(1);
+
+      expect(outcomes.filter(x => x.status === 'rejected'))
+        .toHaveLength(1);
+
+      const stored = await loadAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence, created.auctionId,
+      );
+
+      expect(stored.revision).toBe(2);
+    });
+
+    it('fails closed when a Custom Fresh Squad draft digest is corrupted', async () => {
+      const actor = await createActor();
+
+      const created = await createAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence,
+        'Digest Probe Draft', 'PRIVATE',
+        customFreshConfiguration(),
+      );
+
+      await guarded(tx => tx.$executeRaw`
+        UPDATE public."AuctionCustomFreshSquadDraft"
+        SET "revision" = "revision" + 1,
+            "contentDigest" = repeat('a', 64)
+        WHERE "auctionId" = ${created.auctionId}::uuid
+      `);
+
+      await expect(loadAuthorizedCustomFreshSquadDraft(
+        secureClient, actor.evidence, created.auctionId,
+      )).rejects.toThrow(
+        'Custom Fresh Squad draft unavailable, stale or inconsistent.',
+      );
+    });
+
     it('preserves the database activation restriction', async () => {
       const f = await secureFixture();
 
@@ -1132,6 +1326,932 @@ describe.skipIf(!enabled)(
       ).rejects.toThrow();
 
       await assertInitialized(f.id);
+    });
+
+
+
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'] as const)(
+      'activates Existing League Fresh Squad atomically and blocks invalid transitions in %s mode',
+      async mode => {
+        const f = await secureFixture();
+        await saveConfiguration(f.id, f.actor.evidence, mode);
+        await initializePersistent(f.id, f.actor.evidence);
+
+        // Premature activation before queue finalization must fail.
+        await expect(
+          activateAuthorizedFreshSquadAuction(
+            secureClient,
+            f.actor.evidence,
+            f.id,
+          ),
+        ).rejects.toThrow();
+
+        await finalizeAuthorizedFreshSquadQueue(
+          secureClient,
+          f.actor.evidence,
+          f.id,
+        );
+
+        const before = await inventory(f.id);
+        expect(before.auction.status).toBe('DRAFT');
+        expect(before.auction.phase).toBe('IDLE');
+        expect(before.auction.queueFinalizedAt).not.toBeNull();
+
+        // Nonhost activation rejected.
+        const other = await createActor();
+        await expect(
+          activateAuthorizedFreshSquadAuction(
+            secureClient,
+            other.evidence,
+            f.id,
+          ),
+        ).rejects.toThrow();
+        expect((await inventory(f.id)).auction.status).toBe('DRAFT');
+
+        // Rollback after injected post-activation failure leaves DRAFT/IDLE intact.
+        const failingClient = {
+          $transaction: <T>(
+            work: (tx: Tx) => Promise<T>,
+            options?: {
+              maxWait?: number;
+              timeout?: number;
+              isolationLevel?: Prisma.TransactionIsolationLevel;
+            },
+          ) =>
+            guarded(async tx => {
+              await work(tx);
+              throw new Error('Injected EL Fresh post-activation failure');
+            }, options),
+        } as unknown as typeof secureClient;
+
+        await expect(
+          activateAuthorizedFreshSquadAuction(
+            failingClient,
+            f.actor.evidence,
+            f.id,
+          ),
+        ).rejects.toThrow('Injected EL Fresh post-activation failure');
+        expect((await inventory(f.id)).auction).toEqual(before.auction);
+        expect((await inventory(f.id)).players).toEqual(before.players);
+
+        // Authorized activation succeeds atomically.
+        const result = await activateAuthorizedFreshSquadAuction(
+          secureClient,
+          f.actor.evidence,
+          f.id,
+        );
+        expect(result.status).toBe('ACTIVE');
+        expect(result.queueMode).toBe(mode);
+        expect(result.datasetId).toBe(f.pair.dataset.dataset.id);
+        expect(result.rulebookId).toBe(f.pair.rulebook.row.id);
+
+        const after = await inventory(f.id);
+        expect(after.auction.status).toBe('ACTIVE');
+        expect(after.teams).toEqual(before.teams);
+        expect(after.allocations).toBe(before.allocations);
+        expect(after.retained).toBe(0);
+        expect(after.bids).toBe(0);
+
+        if (mode === 'ALL_PLAYERS') {
+          expect(result.phase).toBe('BIDDING');
+          expect(result.currentSetNumber).toBeNull();
+          expect(result.preparationEndsAt).toBeNull();
+          expect(result.livePlayerId).toBe(before.players[0]!.id);
+          expect(after.auction.phase).toBe('BIDDING');
+          expect(after.players[0]!.status).toBe('LIVE');
+          expect(
+            after.players[0]!.biddingEndsAt!.getTime() -
+              after.players[0]!.biddingStartedAt!.getTime(),
+          ).toBe(15_000);
+          expect(after.players.slice(1).every(p => p.status === 'QUEUED')).toBe(true);
+        } else {
+          expect(result.phase).toBe('SET_PREPARATION');
+          expect(result.currentSetNumber).toBe(1);
+          expect(result.livePlayerId).toBeNull();
+          expect(result.preparationEndsAt).not.toBeNull();
+          expect(after.auction.phase).toBe('SET_PREPARATION');
+          expect(after.players.every(p => p.status === 'QUEUED')).toBe(true);
+        }
+
+        // Duplicate activation rejected.
+        await expect(
+          activateAuthorizedFreshSquadAuction(
+            secureClient,
+            f.actor.evidence,
+            f.id,
+          ),
+        ).rejects.toThrow();
+
+        // Direct illegal DB transitions (COMPLETED, PAUSED, SOLD) rejected.
+        await expect(guarded(tx =>
+          tx.auction.update({
+            where: { id: f.id },
+            data: { status: 'COMPLETED', phase: 'FINISHED' },
+          }),
+        )).rejects.toThrow();
+
+        await expect(guarded(tx =>
+          tx.auction.update({
+            where: { id: f.id },
+            data: { status: 'PAUSED' },
+          }),
+        )).rejects.toThrow();
+
+        await expect(guarded(tx =>
+          tx.auctionPlayer.update({
+            where: { id: after.players[0]!.id },
+            data: { status: 'SOLD', teamId: after.teams[0]!.id, soldPrice: after.players[0]!.basePrice },
+          }),
+        )).rejects.toThrow();
+      },
+    );
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'] as const)(
+      'activates Custom Fresh Squad atomically and blocks invalid transitions in %s mode',
+      async mode => {
+        const f = await customFreshMaterializationFixture(mode);
+
+        await f.initialize();
+
+        const id = f.created.auctionId;
+        const initial = await inventory(id);
+
+        const groups = mode === 'SET_WISE'
+          ? [{
+              setName: 'Opening Set',
+              playerIds: initial.players.map(row => row.playerId),
+            }]
+          : undefined;
+
+        await finalizeAuthorizedCustomFreshSquadQueue(
+          secureClient,
+          f.host.evidence,
+          id,
+          groups,
+        );
+
+        const before = await inventory(id);
+        expect(before.auction.status).toBe('DRAFT');
+        expect(before.auction.phase).toBe('IDLE');
+        expect(before.auction.queueFinalizedAt).not.toBeNull();
+
+        // Unauthorized nonhost activation rejected with zero mutation.
+        const other = await createActor();
+        await expect(
+          activateAuthorizedCustomFreshSquadAuction(
+            secureClient,
+            other.evidence,
+            id,
+          ),
+        ).rejects.toThrow();
+        expect((await inventory(id)).auction.status).toBe('DRAFT');
+
+        // Rollback after injected post-activation failure leaves DRAFT/IDLE intact.
+        const failingClient = {
+          $transaction: <T>(
+            work: (tx: Tx) => Promise<T>,
+            options?: {
+              maxWait?: number;
+              timeout?: number;
+              isolationLevel?: Prisma.TransactionIsolationLevel;
+            },
+          ) =>
+            guarded(async tx => {
+              await work(tx);
+              throw new Error('Injected post-activation failure');
+            }, options),
+        } as unknown as typeof secureClient;
+
+        await expect(
+          activateAuthorizedCustomFreshSquadAuction(
+            failingClient,
+            f.host.evidence,
+            id,
+          ),
+        ).rejects.toThrow('Injected post-activation failure');
+
+        const rolledBack = await inventory(id);
+        expect(rolledBack.auction).toEqual(before.auction);
+        expect(rolledBack.players).toEqual(before.players);
+        expect(rolledBack.teams).toEqual(before.teams);
+
+        // Authorized activation succeeds atomically.
+        const result = await activateAuthorizedCustomFreshSquadAuction(
+          secureClient,
+          f.host.evidence,
+          id,
+        );
+
+        expect(result.status).toBe('ACTIVE');
+        expect(result.queueMode).toBe(mode);
+        expect(result.datasetId).toBeNull();
+        expect(result.rulebookId).toBeNull();
+
+        const after = await inventory(id);
+        expect(after.auction.status).toBe('ACTIVE');
+        expect(after.teams).toEqual(before.teams);
+        expect(after.allocations).toBe(before.allocations);
+        expect(after.retained).toBe(0);
+        expect(after.bids).toBe(0);
+
+        if (mode === 'ALL_PLAYERS') {
+          expect(result.phase).toBe('BIDDING');
+          expect(result.currentSetNumber).toBeNull();
+          expect(result.preparationEndsAt).toBeNull();
+          expect(result.livePlayerId).toBe(before.players[0]!.id);
+          expect(after.auction.phase).toBe('BIDDING');
+          expect(after.players[0]!.status).toBe('LIVE');
+          expect(
+            after.players[0]!.biddingEndsAt!.getTime() -
+              after.players[0]!.biddingStartedAt!.getTime(),
+          ).toBe(15_000);
+          expect(after.players.slice(1).every(p => p.status === 'QUEUED')).toBe(true);
+        } else {
+          expect(result.phase).toBe('SET_PREPARATION');
+          expect(result.currentSetNumber).toBe(1);
+          expect(result.livePlayerId).toBeNull();
+          expect(result.preparationEndsAt).not.toBeNull();
+          expect(after.auction.phase).toBe('SET_PREPARATION');
+          expect(after.players.every(p => p.status === 'QUEUED')).toBe(true);
+        }
+
+        // Duplicate activation must fail.
+        await expect(
+          activateAuthorizedCustomFreshSquadAuction(
+            secureClient,
+            f.host.evidence,
+            id,
+          ),
+        ).rejects.toThrow();
+
+        // Direct illegal DB transitions (COMPLETED, PAUSED, SOLD, config tamper) must fail.
+        await expect(guarded(tx =>
+          tx.auction.update({
+            where: { id },
+            data: { status: 'COMPLETED', phase: 'FINISHED' },
+          }),
+        )).rejects.toThrow();
+
+        await expect(guarded(tx =>
+          tx.auction.update({
+            where: { id },
+            data: { status: 'PAUSED' },
+          }),
+        )).rejects.toThrow();
+
+        await expect(guarded(tx =>
+          tx.auctionPlayer.update({
+            where: { id: after.players[0]!.id },
+            data: { status: 'SOLD', teamId: after.teams[0]!.id, soldPrice: after.players[0]!.basePrice },
+          }),
+        )).rejects.toThrow();
+
+        await expect(guarded(tx =>
+          tx.auction.update({
+            where: { id },
+            data: { name: 'Tampered Active Name' },
+          }),
+        )).rejects.toThrow();
+      },
+    );
+
+    it('rejects incomplete or invalid Fresh Squad opening states at commit time', async () => {
+      // --- Existing League Fresh Squad: ALL_PLAYERS ---
+      const elAll = await secureFixture();
+      await saveConfiguration(elAll.id, elAll.actor.evidence, 'ALL_PLAYERS');
+      await initializePersistent(elAll.id, elAll.actor.evidence);
+      await finalizeAuthorizedFreshSquadQueue(secureClient, elAll.actor.evidence, elAll.id);
+      const elAllBefore = await inventory(elAll.id);
+
+      // 1. Parent DRAFT/IDLE -> ACTIVE/IDLE committed without opening phase.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+      expect((await inventory(elAll.id)).auction.status).toBe('DRAFT');
+
+      // 2. ALL_PLAYERS committed in BIDDING without first LIVE player.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({ where: { id: elAll.id }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+
+      // 3. ALL_PLAYERS committed with wrong bidding duration (30s instead of 15s).
+      const start = new Date();
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: elAllBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 30_000),
+          },
+        });
+        await tx.auction.update({ where: { id: elAll.id }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+
+      // 4. ALL_PLAYERS with missing/invalid timer metadata (null biddingEndsAt)
+      //    is rejected immediately by the existing draft-pool guard.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: elAllBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: null,
+          },
+        });
+        await tx.auction.update({ where: { id: elAll.id }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Formatted auction pool must remain in draft state/);
+
+      // 5. ALL_PLAYERS committed in wrong opening phase (SET_PREPARATION).
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({
+          where: { id: elAll.id },
+          data: {
+            phase: 'SET_PREPARATION',
+            currentSetNumber: 1,
+            preparationEndsAt: new Date(Date.now() + 60_000),
+          },
+        });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+
+      // 6. ALL_PLAYERS committed with unexpected set metadata (currentSetNumber set).
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: elAllBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 15_000),
+          },
+        });
+        await tx.auction.update({
+          where: { id: elAll.id },
+          data: { phase: 'BIDDING', currentSetNumber: 1 },
+        });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+
+      // Parent remains cleanly in DRAFT/IDLE after every rolled-back attempt.
+      expect((await inventory(elAll.id)).auction).toEqual(elAllBefore.auction);
+      expect((await inventory(elAll.id)).players).toEqual(elAllBefore.players);
+
+      // --- Existing League Fresh Squad: SET_WISE ---
+      const elSet = await secureFixture();
+      await saveConfiguration(elSet.id, elSet.actor.evidence, 'SET_WISE');
+      await initializePersistent(elSet.id, elSet.actor.evidence);
+      await finalizeAuthorizedFreshSquadQueue(secureClient, elSet.actor.evidence, elSet.id);
+      const elSetBefore = await inventory(elSet.id);
+
+      // 7. SET_WISE committed in ACTIVE/IDLE without opening phase.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      // 8. SET_WISE committed in wrong phase (BIDDING).
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({ where: { id: elSet.id }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      // 9. SET_WISE committed with wrong set number (2 instead of 1).
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({
+          where: { id: elSet.id },
+          data: {
+            phase: 'SET_PREPARATION',
+            currentSetNumber: 2,
+            preparationEndsAt: new Date(Date.now() + 60_000),
+          },
+        });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      // 10. SET_WISE committed with expired or excessive preparationEndsAt.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({
+          where: { id: elSet.id },
+          data: {
+            phase: 'SET_PREPARATION',
+            currentSetNumber: 1,
+            preparationEndsAt: new Date(Date.now() - 5_000),
+          },
+        });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+        await tx.auction.update({
+          where: { id: elSet.id },
+          data: {
+            phase: 'SET_PREPARATION',
+            currentSetNumber: 1,
+            preparationEndsAt: new Date(Date.now() + 120_000),
+          },
+        });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      // 11. SET_WISE committed with a LIVE player.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elSet.id }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: elSetBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 15_000),
+          },
+        });
+        await tx.auction.update({
+          where: { id: elSet.id },
+          data: {
+            phase: 'SET_PREPARATION',
+            currentSetNumber: 1,
+            preparationEndsAt: new Date(Date.now() + 60_000),
+          },
+        });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+
+      expect((await inventory(elSet.id)).auction).toEqual(elSetBefore.auction);
+
+      // --- Custom Fresh Squad: ALL_PLAYERS (multi-player) commit-time checks ---
+      const cf = await customFreshMaterializationFixture('ALL_PLAYERS');
+      await cf.initialize();
+      const cfId = cf.created.auctionId;
+      await finalizeAuthorizedCustomFreshSquadQueue(secureClient, cf.host.evidence, cfId);
+      const cfBefore = await inventory(cfId);
+      expect(cfBefore.players.length).toBeGreaterThanOrEqual(2);
+
+      // 12. Custom Fresh ALL_PLAYERS incomplete ACTIVE/IDLE commit rejected.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: cfId }, data: { status: 'ACTIVE' } });
+      })).rejects.toThrow(/Invalid All Players opening state/);
+
+      // 13. ALL_PLAYERS with LIVE player at wrong position (queueOrder = 2)
+      //     is rejected immediately by the existing scoped allocation guard.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: cfId }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: cfBefore.players[1]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 15_000),
+          },
+        });
+        await tx.auction.update({ where: { id: cfId }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Scoped Custom Fresh Squad allocation is immutable/);
+
+      // 14. ALL_PLAYERS with multiple LIVE players is rejected immediately by
+      //     the existing scoped allocation guard.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: cfId }, data: { status: 'ACTIVE' } });
+        for (const p of cfBefore.players.slice(0, 2)) {
+          await tx.auctionPlayer.update({
+            where: { id: p.id },
+            data: {
+              status: 'LIVE',
+              biddingStartedAt: start,
+              biddingEndsAt: new Date(start.getTime() + 15_000),
+            },
+          });
+        }
+        await tx.auction.update({ where: { id: cfId }, data: { phase: 'BIDDING' } });
+      })).rejects.toThrow(/Scoped Custom Fresh Squad allocation is immutable/);
+
+      // 15. Completing the opening phase and then reverting to IDLE within the
+      //     same transaction is blocked immediately by the parent guard.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: cfId }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: cfBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 15_000),
+          },
+        });
+        await tx.auction.update({ where: { id: cfId }, data: { phase: 'BIDDING' } });
+        await tx.auction.update({ where: { id: cfId }, data: { phase: 'IDLE' } });
+      })).rejects.toThrow(/Materialized Custom Fresh Squad is immutable/);
+
+      // 16. Completing a valid opening state and then tampering with the LIVE
+      //     player's bidding duration before commit is blocked immediately by
+      //     the existing draft-pool guard.
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: elAll.id }, data: { status: 'ACTIVE' } });
+        await tx.auctionPlayer.update({
+          where: { id: elAllBefore.players[0]!.id },
+          data: {
+            status: 'LIVE',
+            biddingStartedAt: start,
+            biddingEndsAt: new Date(start.getTime() + 15_000),
+          },
+        });
+        await tx.auction.update({ where: { id: elAll.id }, data: { phase: 'BIDDING' } });
+        await tx.auctionPlayer.update({
+          where: { id: elAllBefore.players[0]!.id },
+          data: {
+            biddingEndsAt: new Date(start.getTime() + 30_000),
+          },
+        });
+      })).rejects.toThrow(/Formatted auction pool must remain in draft state/);
+
+      expect((await inventory(cfId)).auction).toEqual(cfBefore.auction);
+      expect((await inventory(cfId)).players).toEqual(cfBefore.players);
+
+      // --- Custom Fresh Squad: SET_WISE incomplete commit rejected ---
+      const cfs = await customFreshMaterializationFixture('SET_WISE');
+      await cfs.initialize();
+      const cfsId = cfs.created.auctionId;
+      const cfsInit = await inventory(cfsId);
+      await finalizeAuthorizedCustomFreshSquadQueue(secureClient, cfs.host.evidence, cfsId, [
+        { setName: 'Opening Set', playerIds: cfsInit.players.map(p => p.playerId) },
+      ]);
+      await expect(guarded(async tx => {
+        await tx.auction.update({ where: { id: cfsId }, data: { status: 'ACTIVE' } });
+      })).rejects.toThrow(/Invalid Set-wise opening state/);
+      expect((await inventory(cfsId)).auction.status).toBe('DRAFT');
+      expect((await inventory(cfsId)).auction.status).toBe('DRAFT');
+    });
+
+    async function customFreshMaterializationFixture(
+      queueMode = 'ALL_PLAYERS',
+    ) {
+      const host = await createActor();
+      const ownerA = await createActor();
+      const ownerB = await createActor();
+
+      const config = customFreshConfiguration();
+
+      const created = await createAuthorizedCustomFreshSquadDraft(
+        secureClient,
+        host.evidence,
+        'Custom Fresh Materialization',
+        'PRIVATE',
+        {
+          ...config,
+          queueMode,
+          teams: [
+            ...config.teams,
+            { teamCode: 'C', teamName: 'Charlie' },
+          ],
+          players: [
+            ...config.players,
+            {
+              name: 'Synthetic Bowler',
+              role: 'BOWLER',
+              basePrice: '150.00',
+            },
+          ],
+        },
+      );
+
+      // Synthetic selection supplied at the internal boundary.
+      // Real ownership acceptance is not exposed by this test.
+      const selectionSource = async () => ({
+        participatingTeams: [
+          { teamCode: 'A', ownerUserId: ownerA.userId },
+          { teamCode: 'B', ownerUserId: ownerB.userId },
+        ],
+        removedTeamCodes: ['C'],
+      });
+
+      const initialize = () =>
+        initializeAuthorizedCustomFreshSquadDraft(
+          secureClient,
+          host.evidence,
+          created.auctionId,
+          created.revision,
+          created.contentDigest,
+          selectionSource,
+        );
+
+      return { host, created, selectionSource, initialize };
+    }
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'])(
+      'atomically materializes custom Fresh Squad in %s mode',
+      async queueMode => {
+        const f = await customFreshMaterializationFixture(queueMode);
+
+        const result = await f.initialize();
+
+        expect(result.teamCount).toBe(2);
+        expect(result.playerCount).toBe(2);
+        expect(result.queueFinalized).toBe(false);
+
+        const state = await inventory(f.created.auctionId);
+
+        expect(state.auction.status).toBe('DRAFT');
+        expect(state.auction.configurationLockedAt).not.toBeNull();
+        expect(state.auction.queueFinalizedAt).toBeNull();
+        expect(state.auction.queueMode).toBe(queueMode);
+        expect(state.auction.selectedTeams).toEqual(['A', 'B']);
+
+        expect(state.teams).toHaveLength(2);
+        expect(state.players).toHaveLength(2);
+        expect(state.allocations).toBe(2);
+        expect(state.retained).toBe(0);
+        expect(state.bids).toBe(0);
+
+        for (const team of state.teams) {
+          expect(team.totalPurse.toString()).toBe('1000');
+          expect(team.remainingPurse.equals(team.totalPurse)).toBe(true);
+          expect(team.retentionDeduction.toString()).toBe('0');
+          expect(team.retentionInitializedAt).toBeNull();
+          expect(team.ownerUserId).not.toBeNull();
+        }
+
+        for (const player of state.players) {
+          expect(player.status).toBe('QUEUED');
+          expect(player.teamId).toBeNull();
+          expect(player.soldPrice).toBeNull();
+          expect(player.setNumber).toBeNull();
+        }
+      },
+    );
+
+    it.each(['ALL_PLAYERS', 'SET_WISE'])(
+      'finalizes Custom Fresh Squad atomically in %s mode', async mode => {
+        const f = await customFreshMaterializationFixture(mode);
+        await f.initialize();
+        const id = f.created.auctionId;
+        const before = await inventory(id);
+        const groups = mode === 'SET_WISE' ? [
+          { setName: 'First', playerIds: [before.players[1]!.playerId] },
+          { setName: 'Second', playerIds: [before.players[0]!.playerId] },
+        ] : undefined;
+        const result = await finalizeAuthorizedCustomFreshSquadQueue(
+          secureClient, f.host.evidence, id, groups,
+        );
+        const after = await inventory(id);
+        expect(result.setCount).toBe(mode === 'SET_WISE' ? 2 : 0);
+        expect(after.auction.queueFinalizedAt).not.toBeNull();
+        expect(after.auction.status).toBe('DRAFT');
+        expect(after.teams).toEqual(before.teams);
+        expect(after.allocations).toBe(before.allocations);
+        expect(after.players.map(p => p.id)).toEqual(
+          mode === 'SET_WISE' ? before.players.map(p => p.id).reverse()
+            : before.players.map(p => p.id),
+        );
+        expect(after.players.map(p => p.setAssignmentSource)).toEqual(
+          mode === 'SET_WISE' ? ['CUSTOM_HOST', 'CUSTOM_HOST'] : [null, null],
+        );
+        await expect(finalizeAuthorizedCustomFreshSquadQueue(
+          secureClient, f.host.evidence, id, groups,
+        )).rejects.toThrow();
+        await expect(guarded(tx => tx.auction.update({
+          where: { id }, data: { queueFinalizedAt: null },
+        }))).rejects.toThrow();
+        await expect(guarded(tx => tx.auctionPlayer.update({
+          where: { id: after.players[0]!.id }, data: { queueOrder: 3 },
+        }))).rejects.toThrow();
+        // Direct phase-skipping activation, pause, or completion must still be rejected.
+        await expect(guarded(tx => tx.auction.update({
+          where: { id }, data: { status: 'ACTIVE', phase: 'BIDDING' },
+        }))).rejects.toThrow();
+        await expect(guarded(tx => tx.auction.update({
+          where: { id }, data: { status: 'COMPLETED', phase: 'FINISHED' },
+        }))).rejects.toThrow();
+        await expect(guarded(tx => tx.auction.update({
+          where: { id }, data: { status: 'PAUSED' },
+        }))).rejects.toThrow();
+      },
+    );
+
+    it('rejects unauthorized, incomplete and partial committed custom queues', async () => {
+      const f = await customFreshMaterializationFixture('SET_WISE');
+      await f.initialize();
+      const id = f.created.auctionId;
+      const before = await inventory(id);
+      const other = await createActor();
+      const groups = [{ setName: 'All', playerIds: before.players.map(p => p.playerId) }];
+      await expect(finalizeAuthorizedCustomFreshSquadQueue(
+        secureClient, other.evidence, id, groups,
+      )).rejects.toThrow();
+      await expect(finalizeAuthorizedCustomFreshSquadQueue(
+        secureClient, f.host.evidence, id, [
+          { setName: 'Incomplete', playerIds: [before.players[0]!.playerId] },
+        ],
+      )).rejects.toThrow();
+      await expect(guarded(tx => tx.auctionPlayer.update({
+        where: { id: before.players[0]!.id }, data: { queueOrder: 3 },
+      }))).rejects.toThrow();
+      await expect(guarded(tx => tx.auctionPlayer.update({
+        where: { id: before.players[0]!.id },
+        data: { queueOrder: 3, basePrice: 1 },
+      }))).rejects.toThrow();
+      await expect(guarded(async tx => {
+        await tx.auctionPlayer.updateMany({
+          where: { auctionId: id },
+          data: { setNumber: 2, setCode: 'Invalid gap', setAssignmentSource: 'CUSTOM_HOST' },
+        });
+        await tx.auction.update({
+          where: { id }, data: { queueFinalizedAt: new Date() },
+        });
+      })).rejects.toThrow();
+      expect(await inventory(id)).toEqual(before);
+    });
+
+    it('rolls back a complete queue finalization on transaction failure', async () => {
+      const f = await customFreshMaterializationFixture('SET_WISE');
+      await f.initialize();
+      const id = f.created.auctionId;
+      const before = await inventory(id);
+      const failingClient = {
+        $transaction: <T>(work: (tx: Tx) => Promise<T>) =>
+          guarded(async tx => {
+            await work(tx);
+            throw new Error('Injected queue finalization failure');
+          }),
+      } as unknown as typeof secureClient;
+      const groups = [{ setName: 'All', playerIds: before.players.map(p => p.playerId) }];
+      await expect(finalizeAuthorizedCustomFreshSquadQueue(
+        failingClient, f.host.evidence, id, groups,
+      )).rejects.toThrow('Injected queue finalization failure');
+      expect(await inventory(id)).toEqual(before);
+      const outcomes = await Promise.allSettled([
+        finalizeAuthorizedCustomFreshSquadQueue(secureClient, f.host.evidence, id, groups),
+        finalizeAuthorizedCustomFreshSquadQueue(secureClient, f.host.evidence, id, groups),
+      ]);
+      expect(outcomes.filter(o => o.status === 'fulfilled')).toHaveLength(1);
+      expect((await inventory(id)).auction.queueFinalizedAt).not.toBeNull();
+    });
+
+    it('rejects nonhost and stale initialization before writes', async () => {
+      const f = await customFreshMaterializationFixture();
+      const other = await createActor();
+
+      await expect(
+        initializeAuthorizedCustomFreshSquadDraft(
+          secureClient,
+          other.evidence,
+          f.created.auctionId,
+          1,
+          f.created.contentDigest,
+          f.selectionSource,
+        ),
+      ).rejects.toThrow();
+
+      await expect(
+        initializeAuthorizedCustomFreshSquadDraft(
+          secureClient,
+          f.host.evidence,
+          f.created.auctionId,
+          2,
+          f.created.contentDigest,
+          f.selectionSource,
+        ),
+      ).rejects.toThrow();
+
+      await assertEmpty(f.created.auctionId);
+    });
+
+    it('rejects duplicate concurrent materialization', async () => {
+      const f = await customFreshMaterializationFixture();
+
+      const results = await Promise.allSettled([
+        f.initialize(),
+        f.initialize(),
+      ]);
+
+      expect(results.filter(r => r.status === 'fulfilled'))
+        .toHaveLength(1);
+
+      expect(results.filter(r => r.status === 'rejected'))
+        .toHaveLength(1);
+
+      const state = await inventory(f.created.auctionId);
+
+      expect(state.teams).toHaveLength(2);
+      expect(state.players).toHaveLength(2);
+      expect(state.allocations).toBe(2);
+    });
+
+    it('blocks direct purse changes, player mutation and activation', async () => {
+      const f = await customFreshMaterializationFixture('SET_WISE');
+
+      await f.initialize();
+
+      const state = await inventory(f.created.auctionId);
+
+      const team = state.teams[0]!;
+      const player = state.players[0]!;
+
+      await expect(guarded(tx =>
+        tx.auctionTeam.update({
+          where: { id: team.id },
+          data: { remainingPurse: 1 },
+        }),
+      )).rejects.toThrow();
+
+      await expect(guarded(tx =>
+        tx.player.update({
+          where: { id: player.playerId },
+          data: { name: 'Unauthorized rename' },
+        }),
+      )).rejects.toThrow();
+
+      await expect(guarded(tx =>
+        tx.auctionPlayer.delete({
+          where: { id: player.id },
+        }),
+      )).rejects.toThrow();
+
+      await expect(guarded(tx =>
+        tx.auction.update({
+          where: { id: f.created.auctionId },
+          data: { status: 'ACTIVE' },
+        }),
+      )).rejects.toThrow();
+
+      await expect(guarded(tx =>
+        tx.auction.update({
+          where: { id: f.created.auctionId },
+          data: { queueFinalizedAt: new Date() },
+        }),
+      )).rejects.toThrow();
+
+      await expect(saveAuthorizedCustomFreshSquadDraft(
+        secureClient,
+        f.host.evidence,
+        f.created.auctionId,
+        1,
+        customFreshConfiguration(),
+      )).rejects.toThrow();
+
+      expect(await inventory(f.created.auctionId)).toEqual(state);
+    });
+
+    it('rejects cross-auction scoped player reuse', async () => {
+      const first = await customFreshMaterializationFixture();
+      const second = await customFreshMaterializationFixture();
+
+      await first.initialize();
+      await second.initialize();
+
+      const state = await inventory(first.created.auctionId);
+      const player = state.players[0]!;
+
+      await expect(guarded(tx =>
+        tx.auctionPlayer.create({
+          data: {
+            auctionId: second.created.auctionId,
+            playerId: player.playerId,
+            status: 'QUEUED',
+            queueOrder: 3,
+            basePrice: player.basePrice,
+          },
+        }),
+      )).rejects.toThrow();
+
+      expect(
+        (await inventory(second.created.auctionId)).players,
+      ).toHaveLength(2);
+    });
+
+    it('rolls back materialization if the transaction fails after writes', async () => {
+      const f = await customFreshMaterializationFixture();
+
+      const failingClient = {
+        $transaction: <T>(
+          work: (tx: Tx) => Promise<T>,
+        ) => guarded(async tx => {
+          await work(tx);
+          throw new Error('Injected post-materialization failure');
+        }),
+      } as unknown as typeof secureClient;
+
+      await expect(
+        initializeAuthorizedCustomFreshSquadDraft(
+          failingClient,
+          f.host.evidence,
+          f.created.auctionId,
+          1,
+          f.created.contentDigest,
+          f.selectionSource,
+        ),
+      ).rejects.toThrow('Injected post-materialization failure');
+
+      await assertEmpty(f.created.auctionId);
+
+      const residues = await guarded(tx =>
+        tx.$queryRaw<Array<{ count: bigint }>>`
+          SELECT count(*)
+          FROM public."AuctionCustomFreshSquadInitialization"
+          WHERE "auctionId" = ${f.created.auctionId}::uuid
+        `,
+      );
+
+      expect(residues[0]?.count).toBe(0n);
+
+      await f.initialize();
     });
 
   },

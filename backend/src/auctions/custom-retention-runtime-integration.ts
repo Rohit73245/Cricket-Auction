@@ -86,6 +86,30 @@ export async function inspectRetentionQueueFinalizationReadiness(
   tx: Prisma.TransactionClient,
   auctionId: string,
 ): Promise<QueueFinalizationReadinessReport> {
+  return Object.freeze({
+    ...await inspectRetentionQueueReadiness(tx, auctionId, 'FINALIZE'),
+    readyToFinalizeQueue: true as const,
+  });
+}
+
+export async function inspectRetentionQueueActivationReadiness(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+): Promise<
+  Omit<QueueFinalizationReadinessReport, 'readyToFinalizeQueue'> &
+  { readonly readyToActivate: true }
+> {
+  return Object.freeze({
+    ...await inspectRetentionQueueReadiness(tx, auctionId, 'ACTIVATE'),
+    readyToActivate: true as const,
+  });
+}
+
+async function inspectRetentionQueueReadiness(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+  operation: 'FINALIZE' | 'ACTIVATE',
+): Promise<Omit<QueueFinalizationReadinessReport, 'readyToFinalizeQueue'>> {
   const auction = await tx.auction.findUnique({
     where: { id: auctionId },
     select: {
@@ -111,10 +135,18 @@ export async function inspectRetentionQueueFinalizationReadiness(
     auction.status !== 'DRAFT' ||
     auction.phase !== 'IDLE' ||
     auction.configurationLockedAt === null ||
-    auction.queueFinalizedAt !== null ||
+    (
+      operation === 'FINALIZE'
+        ? auction.queueFinalizedAt !== null
+        : auction.queueFinalizedAt === null ||
+          auction.queueFinalizedAt.getTime() <
+            auction.configurationLockedAt.getTime()
+    ) ||
     (auction.queueMode !== 'ALL_PLAYERS' && auction.queueMode !== 'SET_WISE')
   ) {
-    reject('draft is not initialized and awaiting queue finalization');
+    reject(operation === 'FINALIZE'
+      ? 'draft is not initialized and awaiting queue finalization'
+      : 'draft is not initialized with a finalized queue');
   }
 
   const [teams, players, outstandingRtm] = await Promise.all([
@@ -142,7 +174,7 @@ export async function inspectRetentionQueueFinalizationReadiness(
     tx.auctionCustomRetentionRtmDecision.count({
       where: {
         auctionId,
-        settledAt: null,
+        ...(operation === 'FINALIZE' ? { settledAt: null } : {}),
       },
     }),
   ]);
@@ -206,6 +238,5 @@ export async function inspectRetentionQueueFinalizationReadiness(
     participatingTeamCount: teams.length,
     queuedPlayerCount: players.length,
     setCount: auction.queueMode === 'SET_WISE' ? sets.size : 0,
-    readyToFinalizeQueue: true as const,
   });
 }
