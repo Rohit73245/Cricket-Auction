@@ -28,7 +28,12 @@ import {
   readExistingLeagueRetentionReadiness,
   listExistingLeagueRetentionInvitations,
   readExistingLeagueRetentionTeamDecision,
+  readAuthorizedInitializedExistingLeagueRetentionState,
 } from './existing-league-retention-draft-state.js';
+
+import {
+  finalizeAuthorizedExistingLeagueCustomRetentionQueue,
+} from './retention-queue-finalization.service.js';
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -254,6 +259,36 @@ export class ExistingLeagueRetentionDraftController {
       auctionId: normalizedId,
       initialized: true as const,
     };
+  }
+
+  @Get(':id/existing-league-custom-retention/initialized')
+  @Header('Cache-Control', 'no-store')
+  async readInitialized(
+    @Req() request: Request,
+    @Param('id') id: string,
+  ) {
+    const actor = await this.authentication.requireActiveSession(request);
+
+    return readAuthorizedInitializedExistingLeagueRetentionState(
+      this.prisma, actor, auctionId(id),
+    );
+  }
+
+  @Post(':id/existing-league-custom-retention/finalize-queue')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async finalizeQueue(
+    @Req() request: Request,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const actor = await this.authentication.requireActiveSession(request);
+
+    emptyBody(body);
+
+    return finalizeAuthorizedExistingLeagueCustomRetentionQueue(
+      this.prisma, actor, auctionId(id),
+    );
   }
 
 }

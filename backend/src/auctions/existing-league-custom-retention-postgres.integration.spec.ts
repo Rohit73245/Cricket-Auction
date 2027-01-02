@@ -695,7 +695,7 @@ describe.skipIf(!enabled)(
       await expectEmpty(f.id);
     });
 
-    it('preserves database finance and activation restrictions', async () => {
+    it('preserves database finance and enforces controlled queue-finalization and activation transitions', async () => {
       const f = await fixture();
 
       await initialize(
@@ -713,15 +713,51 @@ describe.skipIf(!enabled)(
         data: { salary: '1.00' },
       }));
 
+      // Premature activation before queue finalization must be rejected.
       await expectDatabaseDenial(tx => tx.auction.updateMany({
         where: { id: f.id },
         data: { status: 'ACTIVE' },
       }));
 
+      const beforeFinalize = await readState(f.id);
+      const lockedAt = beforeFinalize.auction.configurationLockedAt!;
+      expect(lockedAt).not.toBeNull();
+
+      // Queue finalization earlier than configurationLockedAt must be rejected.
       await expectDatabaseDenial(tx => tx.auction.updateMany({
         where: { id: f.id },
-        data: { queueFinalizedAt: new Date() },
+        data: { queueFinalizedAt: new Date(lockedAt.getTime() - 1000) },
       }));
+
+      // Authorized queue finalization succeeds once locked, owned, and allocated.
+      const finalizedAt = new Date(lockedAt.getTime() + 1000);
+      await guarded(tx => tx.auction.updateMany({
+        where: { id: f.id },
+        data: { queueFinalizedAt: finalizedAt },
+      }));
+
+      // Queue finalization is permanent and cannot be altered.
+      await expectDatabaseDenial(tx => tx.auction.updateMany({
+        where: { id: f.id },
+        data: { queueFinalizedAt: new Date(finalizedAt.getTime() + 5000) },
+      }));
+
+      // Activation without AuctionExistingLeagueRetentionState provenance must be rejected.
+      await expectDatabaseDenial(tx => tx.auction.updateMany({
+        where: { id: f.id },
+        data: { status: 'ACTIVE' },
+      }));
+
+      // Direct jump from DRAFT to COMPLETED outside FINAL_REVIEW must be rejected.
+      await expectDatabaseDenial(tx => tx.auction.updateMany({
+        where: { id: f.id },
+        data: { status: 'COMPLETED', phase: 'FINISHED' },
+      }));
+
+      const after = await readState(f.id);
+      expect(after.auction.queueFinalizedAt?.getTime()).toBe(finalizedAt.getTime());
+      expect(after.auction.status).toBe('DRAFT');
+      expect(after.auction.phase).toBe('IDLE');
     });
 
     async function prepareDirectRetention(

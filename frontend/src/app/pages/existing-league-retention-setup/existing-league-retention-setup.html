@@ -1,0 +1,190 @@
+<div class="league-page">
+  <main class="league-container">
+    <a routerLink="/" class="back-link">← Back to home</a>
+
+    <section class="intro">
+      <p class="eyebrow">EXISTING LEAGUE CUSTOM RETENTION</p>
+      <h1>Configure league <span>retentions &amp; RTM.</span></h1>
+      <p>Verified league rules and player pools are bound to immutable snapshots. Activation and live bidding remain disabled.</p>
+    </section>
+
+    @if (loading()) {
+      <section class="league-card">
+        <p role="status">Loading Existing League Custom Retention setup...</p>
+      </section>
+    } @else if (finalized()) {
+      <section class="league-card" role="status">
+        <p class="eyebrow">DRAFT FINALIZED (LOCKED)</p>
+        <h2>Existing League Custom Retention initialized</h2>
+        <p>
+          Auction <strong>{{ auctionId() }}</strong> has been permanently initialized and locked.
+        </p>
+        @if (initializedState(); as init) {
+          <div class="locked-details" style="margin-top: 12px;">
+            <div class="locked-item"><span>Status</span><strong>{{ init.status }}</strong></div>
+            <div class="locked-item"><span>Phase</span><strong>{{ init.phase }}</strong></div>
+            <div class="locked-item"><span>Retained players</span><strong>{{ init.retainedPlayerCount }}</strong></div>
+            <div class="locked-item"><span>Released pool</span><strong>{{ init.releasedPoolCount }}</strong></div>
+            <div class="locked-item"><span>Queue mode</span><strong>{{ init.configuration.queueMode }}</strong></div>
+            <div class="locked-item"><span>Queue locked</span><strong>{{ init.queueFinalized ? 'YES' : 'NO' }}</strong></div>
+          </div>
+          <div class="team-grid" style="margin-top: 12px;">
+            @for (team of init.teams; track team.id) {
+              <div class="team-card">
+                <strong>{{ team.teamName }} ({{ team.teamCode }})</strong>
+                <span class="hint">Retained: {{ team.retainedCount }} · Deduction: {{ init.rulebook.currency }} {{ team.retentionDeduction }}</span>
+                <span class="hint">Remaining purse: {{ init.rulebook.currency }} {{ team.remainingPurse }}</span>
+              </div>
+            }
+          </div>
+          @if (!init.queueFinalized) {
+            <button type="button" class="continue-button" [disabled]="busy()" (click)="finalizeQueue()">
+              Finalize &amp; Lock Auction Queue
+            </button>
+          } @else {
+            <p class="hint">Queue finalized at {{ init.queueFinalizedAt }}.</p>
+          }
+          @if (statusMessage()) {
+            <p role="status">{{ statusMessage() }}</p>
+          }
+          @if (actionError()) {
+            <p class="warning" role="alert">{{ actionError() }}</p>
+          }
+        }
+      </section>
+    } @else if (error()) {
+      <section class="league-card">
+        <p class="warning" role="alert">{{ error() }}</p>
+      </section>
+    } @else if (setup(); as data) {
+      <section class="league-card">
+        <h2>{{ data.name }}</h2>
+        <div class="locked-details">
+          <div class="locked-item"><span>Format</span><strong>CUSTOM_RETENTION</strong></div>
+          <div class="locked-item"><span>Revision</span><strong>v{{ data.revision }}</strong></div>
+          <div class="locked-item"><span>Starting purse</span><strong>{{ data.rulebook.currency }} {{ data.rulebook.teamPurse }}</strong></div>
+          <div class="locked-item"><span>Max squad size</span><strong>{{ data.rulebook.maximumSquadSize ?? 'N/A' }}</strong></div>
+          <div class="locked-item"><span>Eligible pool</span><strong>{{ releasedPoolPlayers().length }}</strong></div>
+        </div>
+      </section>
+
+      <section class="league-card">
+        <h2>1. Team participation &amp; queue mode</h2>
+        <div class="team-grid">
+          @for (team of data.teams; track team.teamCode) {
+            <button
+              type="button"
+              class="team-card"
+              [class.selected]="isTeamSelected(team.teamCode)"
+              [attr.aria-pressed]="isTeamSelected(team.teamCode)"
+              [disabled]="busy()"
+              (click)="toggleTeam(team.teamCode)"
+            >
+              <span class="team-badge">{{ team.teamCode }}</span>
+              <strong>{{ team.teamName }}</strong>
+            </button>
+          }
+        </div>
+
+        <div class="team-grid" style="margin-top: 12px;">
+          <button type="button" class="team-card" [class.selected]="queueMode() === 'ALL_PLAYERS'" [disabled]="busy()" (click)="setQueueMode('ALL_PLAYERS')">
+            <strong>All Players</strong>
+          </button>
+          <button type="button" class="team-card" [class.selected]="queueMode() === 'SET_WISE'" [disabled]="busy()" (click)="setQueueMode('SET_WISE')">
+            <strong>Set-wise</strong>
+          </button>
+        </div>
+
+        <button type="button" class="continue-button" [disabled]="!canSaveConfiguration()" (click)="saveConfiguration()">
+          Save configuration
+        </button>
+      </section>
+
+      @if (data.revision > 0) {
+        <section class="league-card">
+          <h2>2. Ownership invitations &amp; readiness</h2>
+          <div class="locked-details">
+            <label>Team code <input type="text" [ngModel]="inviteTeamCode()" (ngModelChange)="inviteTeamCode.set($event)" /></label>
+            <label>Recipient User ID <input type="text" [ngModel]="inviteRecipientId()" (ngModelChange)="inviteRecipientId.set($event)" /></label>
+            <button type="button" class="continue-button" [disabled]="busy()" (click)="sendInvitation()">Send invitation</button>
+          </div>
+
+          @if (readiness(); as r) {
+            <div class="team-grid" style="margin-top: 12px;">
+              @for (team of r.teams; track team.teamCode) {
+                <div class="team-card">
+                  <strong>{{ team.teamCode }}</strong>
+                  <span class="hint">Invite: {{ team.invitationStatus ?? 'NONE' }}</span>
+                  <span class="hint">Decision: {{ team.finalized ? 'FINALIZED' : 'PENDING' }}</span>
+                  @if (team.invitationId && team.invitationStatus === 'PENDING') {
+                    <button type="button" [disabled]="busy()" (click)="revokeInvitation(team.invitationId)">Revoke</button>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          @if (invitations().length > 0) {
+            <div style="margin-top: 12px;">
+              <h3>My invitations</h3>
+              @for (inv of invitations(); track inv.invitationId) {
+                <div class="locked-item">
+                  <span>{{ inv.teamCode }} — {{ inv.status }}</span>
+                  @if (inv.status === 'PENDING') {
+                    <button type="button" [disabled]="busy()" (click)="acceptInvitation(inv.invitationId)">Accept ownership</button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+
+        <section class="league-card">
+          <h2>3. Owner retention decision</h2>
+          <div class="locked-details">
+            <label>Team code <input type="text" [ngModel]="decisionTeamCode()" (ngModelChange)="decisionTeamCode.set($event)" /></label>
+            <button type="button" [disabled]="busy()" (click)="loadTeamDecision()">Load my squad</button>
+          </div>
+
+          @if (teamDecision(); as td) {
+            <p class="hint">
+              {{ td.team.teamName }} ({{ td.team.teamCode }}) · {{ td.finalized ? 'FINALIZED' : 'EDITABLE' }}
+            </p>
+            @for (player of td.previousPlayers; track player.playerId) {
+              <div class="locked-item">
+                <span>{{ player.playerName }} ({{ player.role }} · {{ player.classification ?? 'N/A' }})</span>
+                <input
+                  type="text"
+                  placeholder="Retention salary (e.g. 180000000.00)"
+                  [disabled]="td.finalized || busy()"
+                  [ngModel]="draftSalaries()[player.playerId] ?? ''"
+                  (ngModelChange)="setPlayerSalary(player.playerId, $event)"
+                />
+              </div>
+            }
+            @if (!td.finalized) {
+              <button type="button" class="continue-button" [disabled]="busy()" (click)="submitTeamDecision()">
+                Finalize team retention decision
+              </button>
+            }
+          }
+        </section>
+
+        <section class="league-card">
+          <h2>4. Finalize auction draft</h2>
+          <p class="hint">All participating teams must accept ownership and finalize their retention decisions before locking.</p>
+          <button type="button" class="continue-button" [disabled]="!canFinalize()" (click)="finalizeDraft()">
+            Finalize Existing League Custom Retention
+          </button>
+        </section>
+      }
+
+      @if (statusMessage()) {
+        <p role="status">{{ statusMessage() }}</p>
+      }
+      @if (actionError()) {
+        <p class="warning" role="alert">{{ actionError() }}</p>
+      }
+    }
+  </main>
+</div>

@@ -23,6 +23,7 @@ import { PrismaService } from '../prisma.service.js';
 
 import {
   createAuthorizedOfficialRetentionDraft,
+  readAuthorizedInitializedOfficialRetentionState,
   readAuthorizedOfficialRetentionDraft,
   saveAuthorizedOfficialRetentionConfiguration,
 } from './official-retention-draft-api.service.js';
@@ -30,6 +31,10 @@ import {
 import {
   initializePersistentOfficialRetentionDraft,
 } from './official-retention-persistent-initialization.js';
+
+import {
+  finalizeAuthorizedOfficialRetentionQueue,
+} from './retention-queue-finalization.service.js';
 
 function idValue(id: unknown): string {
   if (
@@ -82,6 +87,17 @@ export class OfficialRetentionDraftController {
       await this.authentication.requireActiveSession(request);
 
     return readAuthorizedOfficialRetentionDraft(
+      this.prisma, authenticated, idValue(id),
+    );
+  }
+
+  @Get('drafts/:id/initialized')
+  @Header('Cache-Control', 'no-store')
+  async readInitialized(@Req() request: Request, @Param('id') id: string) {
+    const authenticated =
+      await this.authentication.requireActiveSession(request);
+
+    return readAuthorizedInitializedOfficialRetentionState(
       this.prisma, authenticated, idValue(id),
     );
   }
@@ -140,5 +156,25 @@ export class OfficialRetentionDraftController {
     }
 
     return { auctionId, initialized: true };
+  }
+
+  @Post('drafts/:id/finalize-queue')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async finalizeQueue(
+    @Req() request: Request,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const authenticated =
+      await this.authentication.requireActiveSession(request);
+
+    if (body !== undefined) exactFields(body, []);
+
+    return finalizeAuthorizedOfficialRetentionQueue(
+      this.prisma,
+      authenticated,
+      idValue(id),
+    );
   }
 }

@@ -176,6 +176,75 @@ export class AuctionAccessService {
     return sessionExpiresAt;
   }
 
+  /**
+   * Read-only authorization for formatted `CUSTOM_RETENTION` WebSocket events.
+   * Requires an authenticated active session, canonical lock ordering, and
+   * host or accepted team ownership for `PRIVATE` auctions. Keeps
+   * `authorizeLegacyWatch` completely isolated and unchanged.
+   */
+  async authorizeFormattedWatch(
+    tx: Prisma.TransactionClient,
+    authenticated: AuthenticatedSession | null,
+    requestedId: string,
+  ): Promise<number> {
+    if (authenticated === null) {
+      throw unavailable();
+    }
+
+    const auctionId = this.normalizeAuctionId(requestedId);
+
+    let sessionExpiresAt: number;
+    let actorUserId: string;
+
+    try {
+      const actor = await authorizeAuctionTransaction(tx, authenticated, {
+        auctionId,
+        permission: 'WATCH',
+      });
+      sessionExpiresAt = actor.sessionExpiresAt;
+      actorUserId = actor.userId;
+    } catch (error) {
+      if (
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      ) {
+        throw unavailable();
+      }
+      throw error;
+    }
+
+    const auction = await tx.auction.findUnique({
+      where: { id: auctionId },
+      select: {
+        id: true,
+        format: true,
+        visibility: true,
+        hostUserId: true,
+        auctionTeams: {
+          select: { ownerUserId: true },
+        },
+      },
+    });
+
+    if (
+      !auction ||
+      auction.id !== auctionId ||
+      auction.format !== 'CUSTOM_RETENTION' ||
+      (auction.visibility !== 'PUBLIC' && auction.visibility !== 'PRIVATE')
+    ) {
+      throw unavailable();
+    }
+
+    const isHost = auction.hostUserId === actorUserId;
+    const isOwner = auction.auctionTeams.some(t => t.ownerUserId === actorUserId);
+
+    if (auction.visibility === 'PRIVATE' && !isHost && !isOwner) {
+      throw unavailable();
+    }
+
+    return sessionExpiresAt;
+  }
+
   async authorizeLegacyMutation(
     tx: Prisma.TransactionClient,
     authenticated: AuthenticatedSession,

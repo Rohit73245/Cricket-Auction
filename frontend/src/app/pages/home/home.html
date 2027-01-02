@@ -41,7 +41,7 @@
           <label for="auctionMode">Auction mode</label>
           <select id="auctionMode" name="auctionMode" [(ngModel)]="mode">
             <option value="EXISTING_LEAGUE">Select Existing League</option>
-            <option value="CUSTOM" disabled>Fully Customised Auction — Coming Soon</option>
+            <option value="CUSTOM">Fully Customised Auction</option>
           </select>
 
           @if (mode === 'EXISTING_LEAGUE') {
@@ -52,13 +52,8 @@
               <select id="auctionFormat" name="auctionFormat"
                       [(ngModel)]="auctionFormat">
                 <option value="FRESH_SQUAD">Fresh Squad Auction</option>
-                <option value="OFFICIAL_RETENTION" disabled>
-                  Official Retention Auction — Coming Soon
-                </option>
-
-                <option value="CUSTOM_RETENTION" disabled>
-                  Custom Retention Auction — Coming Soon
-                </option>
+                <option value="OFFICIAL_RETENTION">Official Retention Auction</option>
+                <option value="CUSTOM_RETENTION">Custom Retention Auction</option>
               </select>
 
               <label for="league">Select league</label>
@@ -95,6 +90,13 @@
 
               <p class="hint">
                 Participating teams will be selected after the draft is created.
+              </p>
+            </div>
+          } @else {
+            <div class="league-selection">
+              <p class="eyebrow">FULLY CUSTOMISED CONFIGURATION</p>
+              <p class="hint">
+                Configure custom teams, previous-squad players, CSV import, starting purse, currency and live bidding rules on the next step. No overseas-player restriction applies.
               </p>
             </div>
           }

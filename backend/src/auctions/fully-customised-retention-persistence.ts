@@ -8,6 +8,11 @@ import {
 } from './fully-customised-retention-finance.js';
 
 import {
+  validateCustomRetentionLiveRuleSettings,
+  type CustomRetentionBidIncrements,
+} from './custom-retention-live-rules.policy.js';
+
+import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
@@ -469,6 +474,8 @@ export interface FinalizedCustomRetentionSelections {
   readonly rtmEnabled: boolean;
   readonly queueMode: 'ALL_PLAYERS' | 'SET_WISE';
   readonly removedTeamCodes: readonly string[];
+  readonly minimumSquadSize?: number;
+  readonly bidIncrements?: CustomRetentionBidIncrements;
   readonly teams: readonly {
     readonly teamCode: string;
     readonly ownerUserId: string;
@@ -635,6 +642,37 @@ export function buildBoundCustomRetentionFinalization(
     retentions,
   });
 
+  const hasMinimumSquad = decisions.minimumSquadSize !== undefined;
+  const hasBidIncrements = decisions.bidIncrements !== undefined;
+
+  if (hasMinimumSquad !== hasBidIncrements) {
+    conflict();
+  }
+
+  let liveRules: Readonly<{
+    minimumSquadSize: number;
+    bidIncrements: CustomRetentionBidIncrements;
+    maximumOverseasPlayers: null;
+  }> | null = null;
+
+  if (hasMinimumSquad && hasBidIncrements) {
+    try {
+      const validated = validateCustomRetentionLiveRuleSettings({
+        minimumSquadSize: decisions.minimumSquadSize,
+        maximumSquadSize: decisions.maximumSquadSize,
+        maximumOverseasPlayers: null,
+        bidIncrements: decisions.bidIncrements,
+      });
+      liveRules = Object.freeze({
+        minimumSquadSize: validated.minimumSquadSize,
+        bidIncrements: validated.bidIncrements,
+        maximumOverseasPlayers: null,
+      });
+    } catch {
+      conflict();
+    }
+  }
+
   return Object.freeze({
     auctionId,
     draftRevision: current.revision,
@@ -643,6 +681,13 @@ export function buildBoundCustomRetentionFinalization(
     maximumSquadSize: decisions.maximumSquadSize,
     maximumRetentionSlots: decisions.maximumRetentionSlots,
     rtmEnabled: decisions.rtmEnabled,
+    ...(liveRules === null
+      ? {}
+      : {
+          minimumSquadSize: liveRules.minimumSquadSize,
+          bidIncrements: liveRules.bidIncrements,
+          maximumOverseasPlayers: null as null,
+        }),
     draft,
     ownerTeams: Object.freeze(ownerTeams),
     finance,
@@ -1256,7 +1301,15 @@ export function buildCustomRetentionFinalizationProvenance(
     };
   });
 
+  const hasLiveRules =
+    'minimumSquadSize' in plan &&
+    plan.minimumSquadSize !== undefined &&
+    'bidIncrements' in plan &&
+    plan.bidIncrements !== undefined;
+
   return {
+    // Keep schemaVersion = 1 for compatibility with the existing
+    // PostgreSQL trigger `auction_validate_custom_finalization_provenance`.
     schemaVersion: 1,
     auctionId: plan.auctionId,
     draftRevision: plan.draftRevision,
@@ -1267,6 +1320,14 @@ export function buildCustomRetentionFinalizationProvenance(
     maximumRetentionSlots: plan.maximumRetentionSlots,
     rtmEnabled: plan.rtmEnabled,
     queueMode: plan.queueMode,
+    ...(hasLiveRules
+      ? {
+          liveRulesVersion: 1,
+          minimumSquadSize: plan.minimumSquadSize,
+          maximumOverseasPlayers: null,
+          bidIncrements: plan.bidIncrements,
+        }
+      : {}),
     teams,
     inventory,
   };
@@ -1467,7 +1528,9 @@ type RetentionDecisionSettings = Pick<
   'minimumRetentionPrice' |
   'rtmEnabled' |
   'queueMode' |
-  'removedTeamCodes'
+  'removedTeamCodes' |
+  'minimumSquadSize' |
+  'bidIncrements'
 >;
 
 type RetentionDecisionSelection = {
@@ -1517,14 +1580,32 @@ function decisionBinding(
 }
 
 function decisionSettings(value: unknown): RetentionDecisionSettings {
-  const row = decisionObject(value, [
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    conflict();
+  }
+
+  const candidate = value as Record<string, unknown>;
+  const baseKeys = [
     'maximumSquadSize',
     'maximumRetentionSlots',
     'minimumRetentionPrice',
     'rtmEnabled',
     'queueMode',
     'removedTeamCodes',
-  ]);
+  ] as const;
+  const extendedKeys = [
+    ...baseKeys,
+    'minimumSquadSize',
+    'bidIncrements',
+  ] as const;
+
+  const keyCount = Object.keys(candidate).length;
+  const isExtended = keyCount === extendedKeys.length;
+  const isLegacy = keyCount === baseKeys.length;
+
+  if (!isExtended && !isLegacy) conflict();
+
+  const row = decisionObject(value, isExtended ? extendedKeys : baseKeys);
 
   if (
     typeof row.maximumSquadSize !== 'number' ||
@@ -1544,13 +1625,35 @@ function decisionSettings(value: unknown): RetentionDecisionSettings {
 
   if (new Set(removed).size !== removed.length) conflict();
 
-  return {
+  const base: RetentionDecisionSettings = {
     maximumSquadSize: row.maximumSquadSize,
     maximumRetentionSlots: row.maximumRetentionSlots,
     minimumRetentionPrice: row.minimumRetentionPrice,
     rtmEnabled: row.rtmEnabled,
     queueMode: row.queueMode,
     removedTeamCodes: [...removed].sort(),
+  };
+
+  if (!isExtended) {
+    return base;
+  }
+
+  let liveRules: ReturnType<typeof validateCustomRetentionLiveRuleSettings>;
+  try {
+    liveRules = validateCustomRetentionLiveRuleSettings({
+      minimumSquadSize: row.minimumSquadSize,
+      maximumSquadSize: row.maximumSquadSize,
+      maximumOverseasPlayers: null,
+      bidIncrements: row.bidIncrements,
+    });
+  } catch {
+    conflict();
+  }
+
+  return {
+    ...base,
+    minimumSquadSize: liveRules.minimumSquadSize,
+    bidIncrements: liveRules.bidIncrements,
   };
 }
 
@@ -1663,6 +1766,12 @@ async function loadDecisionConfig(
 
   const row = rows[0]!;
   const settings = decisionSettings(row.settings);
+  if (
+    settings.minimumSquadSize === undefined ||
+    settings.bidIncrements === undefined
+  ) {
+    conflict();
+  }
 
   if (
     row.draftDigest !== binding.draftDigest ||
@@ -1693,6 +1802,12 @@ export async function saveAuthorizedCustomRetentionDecisionConfig(
 
   const binding = decisionBinding(row);
   const settings = decisionSettings(row.settings);
+  if (
+    settings.minimumSquadSize === undefined ||
+    settings.bidIncrements === undefined
+  ) {
+    conflict();
+  }
 
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
@@ -1991,6 +2106,13 @@ export const storedCustomRetentionSelectionSource:
       )),
     );
 
+    if (
+      settings.minimumSquadSize === undefined ||
+      settings.bidIncrements === undefined
+    ) {
+      return null;
+    }
+
     return {
       auctionId,
       ...revisionBinding,
@@ -2068,6 +2190,221 @@ export async function readAuthorizedCustomRetentionDecisionConfig(
     assertFresh(authenticated, actor);
 
     return { auctionId: id, ...binding, settings, teams };
+  }, transactionOptions);
+}
+
+/**
+ * Read-only authenticated finalized-state recovery for Fully Customised
+ * Custom Retention auctions.
+ *
+ * Uses canonical lock order (`User -> AuthSession -> Auction`), authorizes
+ * only the auction host or an accepted participating team owner, reconciles
+ * permanent finalization provenance, teams, retained players, queued
+ * players, allocations, and purses, and fails closed if authoritative live
+ * rules are missing or corrupted. Never mutates state.
+ */
+export async function readAuthorizedInitializedCustomRetentionState(
+  prisma: Client,
+  authenticated: AuthenticatedSession,
+  auctionId: string,
+) {
+  if (!isValidUserId(auctionId)) denied();
+
+  const id = auctionId.toLowerCase();
+
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    const actor = await authorizeAuctionTransaction(
+      tx,
+      authenticated,
+      {
+        auctionId: id,
+        permission: 'WATCH',
+      },
+    );
+
+    assertFresh(authenticated, actor);
+
+    const auction = await tx.auction.findUnique({
+      where: { id: actor.auctionId },
+    });
+
+    if (
+      !auction ||
+      auction.id !== id ||
+      auction.mode !== 'CUSTOM' ||
+      auction.format !== 'CUSTOM_RETENTION'
+    ) {
+      denied();
+    }
+
+    if (auction.configurationLockedAt === null) {
+      conflict();
+    }
+
+    const [teamRows, retainedRows, queueRows, allocationRows, provRows] =
+      await Promise.all([
+        tx.auctionTeam.findMany({
+          where: { auctionId: id },
+          orderBy: { teamCode: 'asc' },
+        }),
+        tx.auctionRetainedPlayer.findMany({ where: { auctionId: id } }),
+        tx.auctionPlayer.findMany({
+          where: { auctionId: id },
+          orderBy: { queueOrder: 'asc' },
+          include: { player: true },
+        }),
+        tx.auctionPlayerAllocation.findMany({ where: { auctionId: id } }),
+        tx.$queryRaw<Array<{
+          draftRevision: number;
+          draftDigest: string;
+          payload: unknown;
+        }>>`
+          SELECT "draftRevision", "draftDigest", payload
+          FROM public."AuctionCustomRetentionFinalizationProvenance"
+          WHERE "auctionId" = ${id}::uuid
+        `,
+      ]);
+
+    const isHost = auction.hostUserId === actor.userId;
+    const isOwner = teamRows.some(team => team.ownerUserId === actor.userId);
+    if (!isHost && !isOwner) {
+      denied();
+    }
+
+    if (provRows.length !== 1) {
+      conflict();
+    }
+
+    const provenance = provRows[0]!;
+    const provPayload = provenance.payload as Record<string, unknown> | null;
+    if (
+      !provPayload ||
+      typeof provPayload !== 'object' ||
+      Array.isArray(provPayload) ||
+      provPayload.auctionId !== id ||
+      provPayload.draftRevision !== provenance.draftRevision ||
+      provPayload.draftDigest !== provenance.draftDigest
+    ) {
+      conflict();
+    }
+
+    const hasLiveRules =
+      Object.prototype.hasOwnProperty.call(provPayload, 'minimumSquadSize') &&
+      Object.prototype.hasOwnProperty.call(provPayload, 'bidIncrements');
+    if (!hasLiveRules) {
+      // Fail closed: do not silently assign default live rules.
+      conflict();
+    }
+
+    const validatedLiveRules = validateCustomRetentionLiveRuleSettings({
+      minimumSquadSize: provPayload.minimumSquadSize,
+      maximumSquadSize: provPayload.maximumSquadSize,
+      maximumOverseasPlayers: provPayload.maximumOverseasPlayers ?? null,
+      bidIncrements: provPayload.bidIncrements,
+    });
+
+    const teamById = new Map(teamRows.map(team => [team.id, team]));
+    const soldByTeam = new Map<string, bigint>();
+    for (const player of queueRows) {
+      if (player.status === 'SOLD' && player.teamId && player.soldPrice) {
+        const cents = BigInt(player.soldPrice.toFixed(2).replace('.', ''));
+        soldByTeam.set(
+          player.teamId,
+          (soldByTeam.get(player.teamId) ?? 0n) + cents,
+        );
+      }
+    }
+
+    for (const team of teamRows) {
+      const totalCents = BigInt(team.totalPurse.toFixed(2).replace('.', ''));
+      const retainedCents = BigInt(team.retentionDeduction.toFixed(2).replace('.', ''));
+      const soldCents = soldByTeam.get(team.id) ?? 0n;
+      const remainingCents = BigInt(team.remainingPurse.toFixed(2).replace('.', ''));
+      if (
+        !team.ownerUserId ||
+        team.retentionInitializedAt === null ||
+        remainingCents < 0n ||
+        totalCents !== retainedCents + soldCents + remainingCents
+      ) {
+        conflict();
+      }
+    }
+
+    const retainedIds = new Set(retainedRows.map(row => row.playerId));
+    for (const player of queueRows) {
+      if (retainedIds.has(player.playerId)) {
+        conflict();
+      }
+    }
+
+    const expectedAllocCount = retainedRows.length + queueRows.length;
+    if (allocationRows.length !== expectedAllocCount) {
+      conflict();
+    }
+
+    const retainedByTeam = new Map<string, Array<{
+      playerId: string;
+      salary: string;
+      purseDeduction: string;
+      retentionSlot: number | null;
+    }>>();
+
+    for (const row of retainedRows) {
+      const team = teamById.get(row.teamId);
+      if (!team) conflict();
+      const list = retainedByTeam.get(team.teamCode) ?? [];
+      list.push({
+        playerId: row.playerId,
+        salary: row.salary?.toFixed(2) ?? '0.00',
+        purseDeduction: row.purseDeduction?.toFixed(2) ?? '0.00',
+        retentionSlot: row.retentionSlot,
+      });
+      retainedByTeam.set(team.teamCode, list);
+    }
+
+    assertFresh(authenticated, actor);
+
+    return {
+      auctionId: id,
+      name: auction.name,
+      format: 'CUSTOM_RETENTION' as const,
+      mode: 'CUSTOM' as const,
+      status: auction.status,
+      phase: auction.phase,
+      initialized: true as const,
+      draftRevision: provenance.draftRevision,
+      draftDigest: provenance.draftDigest,
+      configurationLockedAt: auction.configurationLockedAt.toISOString(),
+      queueFinalized: auction.queueFinalizedAt !== null,
+      queueFinalizedAt: auction.queueFinalizedAt?.toISOString() ?? null,
+      currency: String(provPayload.currency),
+      queueMode: auction.queueMode as 'ALL_PLAYERS' | 'SET_WISE',
+      maximumSquadSize: Number(provPayload.maximumSquadSize),
+      minimumSquadSize: validatedLiveRules.minimumSquadSize,
+      maximumOverseasPlayers: null,
+      maximumRetentionSlots: Number(provPayload.maximumRetentionSlots),
+      minimumRetentionPrice: String(provPayload.minimumRetentionPrice),
+      rtmEnabled: Boolean(provPayload.rtmEnabled),
+      bidIncrements: validatedLiveRules.bidIncrements,
+      teams: teamRows.map(team => {
+        const teamRetained = retainedByTeam.get(team.teamCode) ?? [];
+        return {
+          id: team.id,
+          teamCode: team.teamCode,
+          teamName: team.teamName,
+          ownerUserId: team.ownerUserId,
+          totalPurse: team.totalPurse.toFixed(2),
+          retentionDeduction: team.retentionDeduction.toFixed(2),
+          remainingPurse: team.remainingPurse.toFixed(2),
+          retainedCount: teamRetained.length,
+          retainedPlayers: teamRetained,
+        };
+      }),
+      retainedPlayerCount: retainedRows.length,
+      releasedPoolCount: queueRows.length,
+    };
   }, transactionOptions);
 }
 

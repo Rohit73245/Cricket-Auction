@@ -51,6 +51,30 @@ export const routes: Routes = [
         .then(m => m.FreshSquadSetup),
   },
   {
+    path: 'auctions/:id/official-retention',
+    loadComponent: () =>
+      import('./pages/official-retention-setup/official-retention-setup')
+        .then(m => m.OfficialRetentionSetup),
+  },
+  {
+    path: 'auctions/:id/existing-league-custom-retention',
+    loadComponent: () =>
+      import('./pages/existing-league-retention-setup/existing-league-retention-setup')
+        .then(m => m.ExistingLeagueRetentionSetup),
+  },
+  {
+    path: 'auctions/custom-retention/new',
+    loadComponent: () =>
+      import('./pages/custom-retention-create/custom-retention-create')
+        .then(m => m.CustomRetentionCreate),
+  },
+  {
+    path: 'auctions/:id/custom-retention',
+    loadComponent: () =>
+      import('./pages/custom-retention-setup/custom-retention-setup')
+        .then(m => m.CustomRetentionSetup),
+  },
+  {
     path: 'auctions/:id/league',
     loadComponent: () => import('./pages/league-selection/league-selection').then(m => m.LeagueSelection),
     canActivate: [auctionSetupGuard]

@@ -14,6 +14,8 @@ import {
 } from '../../services/auction';
 
 import { FreshSquadApiService } from '../../services/fresh-squad-api';
+import { OfficialRetentionApiService } from '../../services/official-retention-api';
+import { ExistingLeagueRetentionApiService } from '../../services/existing-league-retention-api';
 
 interface LeagueOption {
   id: string;
@@ -30,8 +32,10 @@ export class Home implements OnInit {
   private readonly auctionService = inject(AuctionService);
   private readonly router = inject(Router);
   private readonly freshSquadApi = inject(FreshSquadApiService);
+  private readonly officialRetentionApi = inject(OfficialRetentionApiService);
+  private readonly existingLeagueRetentionApi = inject(ExistingLeagueRetentionApiService);
 
-  auctionFormat: 'FRESH_SQUAD' | 'OFFICIAL_RETENTION' =
+  auctionFormat: 'FRESH_SQUAD' | 'OFFICIAL_RETENTION' | 'CUSTOM_RETENTION' =
     'FRESH_SQUAD';
 
   name = '';
@@ -133,38 +137,109 @@ export class Home implements OnInit {
     this.message.set('');
 
     if (this.mode === 'EXISTING_LEAGUE') {
-      if (this.auctionFormat !== 'FRESH_SQUAD') {
-        this.saving.set(false);
-        this.error.set('Official Retention Auction is not available yet.');
+      if (this.auctionFormat === 'FRESH_SQUAD') {
+        if (this.visibility !== 'PRIVATE') {
+          this.saving.set(false);
+          this.error.set('Fresh Squad drafts must be private.');
+          return;
+        }
+
+        this.freshSquadApi.createDraft({
+          name: trimmedName,
+          leagueId: this.selectedLeagueId(),
+          season: this.selectedSeason(),
+        }).subscribe({
+          next: (result) => {
+            this.name = '';
+            this.saving.set(false);
+            void this.router.navigate([
+              '/auctions', result.auction.id, 'fresh-squad',
+            ]);
+          },
+          error: () => {
+            this.saving.set(false);
+            this.error.set(
+              'Unable to create Fresh Squad draft. A verified rulebook and player dataset are required.',
+            );
+          },
+        });
+
         return;
       }
 
-      if (this.visibility !== 'PRIVATE') {
-        this.saving.set(false);
-        this.error.set('Fresh Squad drafts must be private.');
+      if (this.auctionFormat === 'OFFICIAL_RETENTION') {
+        if (this.visibility !== 'PRIVATE') {
+          this.saving.set(false);
+          this.error.set('Official Retention drafts must be private.');
+          return;
+        }
+
+        this.officialRetentionApi.createDraft({
+          name: trimmedName,
+          leagueId: this.selectedLeagueId(),
+          season: this.selectedSeason(),
+        }).subscribe({
+          next: (result) => {
+            this.name = '';
+            this.saving.set(false);
+            void this.router.navigate([
+              '/auctions', result.auctionId, 'official-retention',
+            ]);
+          },
+          error: () => {
+            this.saving.set(false);
+            this.error.set(
+              'Unable to create Official Retention draft. A verified rulebook and official-retention-ready player dataset are required.',
+            );
+          },
+        });
+
         return;
       }
 
-      this.freshSquadApi.createDraft({
-        name: trimmedName,
-        leagueId: this.selectedLeagueId(),
-        season: this.selectedSeason(),
-      }).subscribe({
-        next: (result) => {
-          this.name = '';
+      if (this.auctionFormat === 'CUSTOM_RETENTION') {
+        if (this.visibility !== 'PRIVATE') {
           this.saving.set(false);
-          void this.router.navigate([
-            '/auctions', result.auction.id, 'fresh-squad',
-          ]);
-        },
-        error: () => {
-          this.saving.set(false);
-          this.error.set(
-            'Unable to create Fresh Squad draft. A verified rulebook and player dataset are required.',
-          );
+          this.error.set('Custom Retention drafts must be private.');
+          return;
+        }
+
+        this.existingLeagueRetentionApi.createDraft({
+          name: trimmedName,
+          leagueId: this.selectedLeagueId(),
+          season: this.selectedSeason(),
+        }).subscribe({
+          next: (result) => {
+            this.name = '';
+            this.saving.set(false);
+            void this.router.navigate([
+              '/auctions', result.auctionId, 'existing-league-custom-retention',
+            ]);
+          },
+          error: () => {
+            this.saving.set(false);
+            this.error.set(
+              'Unable to create Existing League Custom Retention draft. A verified rulebook and player dataset are required.',
+            );
+          },
+        });
+
+        return;
+      }
+
+      this.saving.set(false);
+      this.error.set('This auction format is not available yet.');
+      return;
+    }
+
+    if (this.mode === 'CUSTOM') {
+      this.saving.set(false);
+      void this.router.navigate(['/auctions', 'custom-retention', 'new'], {
+        queryParams: {
+          name: trimmedName,
+          visibility: this.visibility,
         },
       });
-
       return;
     }
 

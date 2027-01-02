@@ -414,6 +414,18 @@
 
     </section>
 
+    @if (rtmState()?.activeDecision; as activeRtm) {
+      <app-rtm-decision-panel
+        [decision]="activeRtm"
+        [currency]="item.leagueRules?.currency ?? 'INR'"
+        [busy]="rtmBusy()"
+        [error]="rtmError()"
+        (command)="submitRtmCommand($event)"
+        (pauseRequested)="pauseRtm()"
+        (resumeRequested)="resumeRtm()"
+      />
+    }
+
     @if (item.status === 'DRAFT') {
       <section class="setup-section">
         <div>

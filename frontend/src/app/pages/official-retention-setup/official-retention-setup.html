@@ -1,0 +1,402 @@
+<div class="league-page">
+  <main class="league-container">
+    <a routerLink="/" class="back-link">← Back to home</a>
+
+    <section class="intro">
+      <p class="eyebrow">OFFICIAL RETENTION AUCTION</p>
+      <h1>Configure your <span>retention auction.</span></h1>
+      <p>Official rulebook, retained rosters and eligible auction pool are permanently bound.</p>
+    </section>
+
+    @if (loading()) {
+      <section class="league-card">
+        <p role="status">Loading verified Official Retention setup...</p>
+      </section>
+    } @else if (initialized(); as confirmed) {
+      <section class="league-card" role="status">
+        <p class="eyebrow">
+          {{ confirmed.recoveredFromServer ? 'DRAFT INITIALIZED (READ-ONLY)' : 'DRAFT INITIALIZED' }}
+        </p>
+        <h2>{{ confirmed.name }}</h2>
+        <p>
+          Official Retention draft initialized and locked.
+          @if (confirmed.recoveredFromServer) {
+            Persisted teams, mandatory retained rosters and remaining purses were verified against the bound snapshots.
+          } @else {
+            Editable setup retrieval is unavailable after initialization because the draft is now locked.
+          }
+        </p>
+        @if (!confirmed.queueFinalizedAt) {
+          <button
+            type="button"
+            class="continue-button"
+            [disabled]="finalizingQueue()"
+            (click)="finalizeQueue()"
+          >
+            {{ finalizingQueue() ? 'Finalizing queue…' : 'Finalize & Lock Auction Queue' }}
+          </button>
+        } @else {
+          <p role="status">Queue permanently finalized at {{ confirmed.queueFinalizedAt }}.</p>
+        }
+        @if (queueFinalizeMessage()) {
+          <p role="status">{{ queueFinalizeMessage() }}</p>
+        }
+        @if (queueFinalizeError()) {
+          <p class="warning" role="alert">{{ queueFinalizeError() }}</p>
+        }
+
+        <div class="locked-details">
+          <div class="locked-item">
+            <span>Auction ID</span>
+            <strong>{{ confirmed.auctionId }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Competition &amp; season</span>
+            <strong>{{ confirmed.leagueId }} {{ confirmed.season }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Queue mode</span>
+            <strong>{{ formatQueueMode(confirmed.queueMode) }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Full purse per team</span>
+            <strong>{{ confirmed.currency }} {{ confirmed.teamPurse }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Participating teams</span>
+            <strong>{{ confirmed.teams.length }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Mandatory retained players</span>
+            <strong>{{ confirmed.retainedPlayerCount }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Excluded nonparticipating retained</span>
+            <strong>{{ confirmed.excludedNonParticipatingRetainedCount }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Eligible official auction pool</span>
+            <strong>{{ confirmed.eligiblePoolCount }}</strong>
+          </div>
+          @if (confirmed.configurationLockedAt) {
+            <div class="locked-item">
+              <span>Locked at</span>
+              <strong>{{ confirmed.configurationLockedAt }}</strong>
+            </div>
+          }
+        </div>
+
+        <p class="hint" [attr.title]="confirmed.rulebookDigest">
+          Verified snapshots: Rulebook v{{ confirmed.rulebookVersion }} ({{ shortDigest(confirmed.rulebookDigest) }}) · Dataset v{{ confirmed.datasetVersion }} ({{ shortDigest(confirmed.datasetDigest) }})
+        </p>
+
+        <div class="team-grid">
+          @for (team of confirmed.teams; track team.teamCode) {
+            <div class="team-card">
+              <span class="team-badge">{{ team.teamCode }}</span>
+              <div>
+                <strong>{{ team.teamName }}</strong>
+                <p class="hint">
+                  Retained: {{ team.officialRetainedCount ?? 'N/A' }}
+                </p>
+                <p class="hint">
+                  Deduction: {{ formatAmount(confirmed.currency, team.officialTotalSpent) }}
+                </p>
+                <p class="hint">
+                  Remaining purse: {{ formatAmount(confirmed.currency, team.officialRemainingPurse) }}
+                </p>
+                @if (team.retainedPlayers && team.retainedPlayers.length > 0) {
+                  <ul class="hint">
+                    @for (player of team.retainedPlayers; track player.playerId) {
+                      <li>
+                        {{ player.playerName }} ({{ player.role }} · {{ formatOverseas(player.isOverseas) }} · Deduction {{ formatAmount(confirmed.currency, player.officialRetentionDeduction) }})
+                      </li>
+                    }
+                  </ul>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    } @else if (error()) {
+      <section class="league-card">
+        <p class="warning" role="alert">{{ error() }}</p>
+        <p class="hint">
+          If you believe this draft should be accessible, confirm you are signed in as the auction host.
+        </p>
+      </section>
+    } @else if (setup(); as data) {
+      <section class="league-card">
+        <h2>{{ data.name }}</h2>
+        <div class="locked-details">
+          <div class="locked-item">
+            <span>Competition</span>
+            <strong>{{ data.snapshots.leagueId }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Season</span>
+            <strong>{{ data.snapshots.season }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Full purse per team</span>
+            <strong>{{ data.rulebook.currency }} {{ data.rulebook.teamPurse }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Squad size</span>
+            <strong>
+              {{ data.rulebook.minimumSquadSize }}–{{ data.rulebook.maximumSquadSize ?? 'N/A' }}
+            </strong>
+          </div>
+          <div class="locked-item">
+            <span>Maximum overseas players</span>
+            <strong>{{ data.rulebook.maximumOverseasPlayers ?? 'N/A' }}</strong>
+          </div>
+          <div class="locked-item">
+            <span>Auction status</span>
+            <strong>DRAFT</strong>
+          </div>
+        </div>
+
+        <p class="hint" [attr.title]="data.snapshots.rulebookDigest">
+          Verified rulebook: {{ data.snapshots.rulebookId }} · v{{ data.snapshots.rulebookVersion }} · SHA-256 {{ shortDigest(data.snapshots.rulebookDigest) }}
+        </p>
+        <p class="hint" [attr.title]="data.snapshots.datasetDigest">
+          Verified dataset: {{ data.snapshots.datasetId }} · v{{ data.snapshots.datasetVersion }} · SHA-256 {{ shortDigest(data.snapshots.datasetDigest) }}
+        </p>
+      </section>
+
+      <section class="teams-section">
+        <div class="teams-heading">
+          <h2>Participating teams</h2>
+          <span class="team-count">{{ selectedTeams().length }} / {{ data.teams.length }} selected</span>
+        </div>
+        <p class="hint">
+          Select at least two official teams. Retained players belonging to nonparticipating teams are excluded from both retained rosters and the auction pool.
+        </p>
+
+        <div class="team-grid">
+          @for (team of data.teams; track team.teamCode) {
+            <button
+              type="button"
+              class="team-card"
+              [class.selected]="isSelected(team.teamCode)"
+              [attr.aria-pressed]="isSelected(team.teamCode)"
+              [disabled]="saving() || initializing()"
+              (click)="toggleTeam(team.teamCode)"
+            >
+              <span class="team-check">
+                {{ isSelected(team.teamCode) ? '✓' : '+' }}
+              </span>
+              <span class="team-badge">{{ team.teamCode }}</span>
+              <div class="team-name">
+                <div>{{ team.teamName }}</div>
+                <div class="hint">
+                  Official retained: {{ team.officialRetainedCount ?? 'N/A' }}
+                </div>
+                <div class="hint">
+                  Deduction: {{ formatAmount(data.rulebook.currency, team.officialTotalSpent) }}
+                </div>
+                <div class="hint">
+                  Remaining purse: {{ formatAmount(data.rulebook.currency, team.officialRemainingPurse) }}
+                </div>
+              </div>
+            </button>
+          }
+        </div>
+
+        @if (!selectionValid()) {
+          <p class="warning">Select at least two official teams.</p>
+        } @else if (!selectedTeamFinancesComplete()) {
+          <p class="warning">
+            One or more selected teams are missing complete official retention purse data.
+          </p>
+        } @else if (!retainedCountMatchesTeams()) {
+          <p class="warning">
+            Selected team official retained counts do not match the bound retained player records.
+          </p>
+        } @else {
+          <p class="hint">Participating team selection is ready.</p>
+        }
+      </section>
+
+      <section class="league-card">
+        <h2>Auction queue mode</h2>
+        <div class="team-grid">
+          <button
+            type="button"
+            class="team-card"
+            [class.selected]="queueMode() === 'ALL_PLAYERS'"
+            [attr.aria-pressed]="queueMode() === 'ALL_PLAYERS'"
+            [disabled]="saving() || initializing()"
+            (click)="setQueueMode('ALL_PLAYERS')"
+          >
+            <strong>All Players</strong>
+            <span>Single official auction queue</span>
+          </button>
+
+          <button
+            type="button"
+            class="team-card"
+            [class.selected]="queueMode() === 'SET_WISE'"
+            [attr.aria-pressed]="queueMode() === 'SET_WISE'"
+            [disabled]="saving() || initializing()"
+            (click)="setQueueMode('SET_WISE')"
+          >
+            <strong>Set-wise</strong>
+            <span>Official auction sets order</span>
+          </button>
+        </div>
+
+        @if (!queueModeValid()) {
+          <p class="warning">Select an auction queue mode.</p>
+        } @else {
+          <p class="hint">Queue mode selected: {{ formatQueueMode(queueMode()) }}.</p>
+        }
+      </section>
+
+      <section class="league-card">
+        <div class="teams-heading">
+          <h2>Mandatory official retained players</h2>
+          <span class="team-count">{{ participatingRetainedPlayers().length }} locked</span>
+        </div>
+        <p class="hint">
+          Official retained players are mandatory and locked to their official teams.
+          They cannot be manually retained, released or removed.
+        </p>
+        <p class="hint">
+          Excluded retained players from nonparticipating teams: {{ nonParticipatingRetainedCount() }}
+        </p>
+
+        @if (participatingTeams().length === 0) {
+          <p class="hint">Select participating teams above to view their official retained rosters.</p>
+        } @else {
+          @for (team of participatingTeams(); track team.teamCode) {
+            <div class="locked-item" style="margin-top: 16px;">
+              <h3>{{ team.teamName }} ({{ team.teamCode }})</h3>
+              <p class="hint">
+                Official retained: {{ team.officialRetainedCount ?? 'N/A' }} ·
+                Total deduction: {{ formatAmount(data.rulebook.currency, team.officialTotalSpent) }} ·
+                Remaining purse: {{ formatAmount(data.rulebook.currency, team.officialRemainingPurse) }}
+              </p>
+
+              @if (retainedPlayersForTeam(team.teamCode).length === 0) {
+                <p class="hint">No officially retained players for this team.</p>
+              } @else {
+                <div class="team-grid">
+                  @for (player of retainedPlayersForTeam(team.teamCode); track player.playerId) {
+                    <article class="team-card">
+                      <div>
+                        <strong>{{ player.playerName }}</strong>
+                        <div class="hint">
+                          {{ player.role }} · {{ player.nationality }} ·
+                          {{ player.classification ?? 'N/A' }} ·
+                          {{ formatOverseas(player.isOverseas) }}
+                        </div>
+                        <div class="hint">
+                          Official salary: {{ formatAmount(data.rulebook.currency, player.officialSalary) }}
+                        </div>
+                        <div class="hint">
+                          Retention deduction: {{ formatAmount(data.rulebook.currency, player.officialRetentionDeduction) }}
+                        </div>
+                      </div>
+                    </article>
+                  }
+                </div>
+              }
+            </div>
+          }
+        }
+      </section>
+
+      <section class="league-card">
+        <div class="teams-heading">
+          <h2>Eligible official auction pool</h2>
+          <span class="team-count">{{ eligiblePoolPlayers().length }} listed</span>
+        </div>
+        <p class="hint">
+          Only officially auction-listed unretained players are included at their official base prices.
+          Player exclusions are not permitted in Official Retention Auction.
+        </p>
+
+        @if (!poolValid()) {
+          <p class="warning">No eligible official auction-listed players are available.</p>
+        } @else {
+          <div class="team-grid">
+            @for (player of eligiblePoolPlayers(); track player.playerId) {
+              <article class="team-card">
+                <div>
+                  <strong>{{ player.playerName }}</strong>
+                  <div class="hint">
+                    {{ player.role }} · {{ player.nationality }} ·
+                    {{ player.classification ?? 'N/A' }} ·
+                    {{ formatOverseas(player.isOverseas) }}
+                  </div>
+                  <div class="hint">
+                    Base price: {{ formatAmount(data.rulebook.currency, player.basePrice) }}
+                  </div>
+                  <div class="hint">
+                    Serial: {{ player.officialSerial ?? 'N/A' }} ·
+                    Set: {{ player.officialSetCode ?? 'N/A' }}
+                    @if (player.officialSetNumber !== null) {
+                      (#{{ player.officialSetNumber }})
+                    }
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        }
+      </section>
+
+      <section class="league-card">
+        <h2>Save configuration</h2>
+        <p class="hint">
+          Selected teams: {{ selectedTeams().length }} ·
+          Mandatory retained: {{ participatingRetainedPlayers().length }} ·
+          Eligible auction pool: {{ eligiblePoolPlayers().length }} ·
+          Queue mode: {{ formatQueueMode(queueMode()) }}
+        </p>
+
+        <button
+          type="button"
+          class="continue-button"
+          [disabled]="!canSaveConfiguration()"
+          (click)="saveConfiguration()"
+        >
+          {{ saving() ? 'Saving configuration...' : 'Save configuration' }}
+        </button>
+
+        @if (saveMessage()) {
+          <p role="status">{{ saveMessage() }}</p>
+        }
+
+        @if (saveError()) {
+          <p class="warning" role="alert">{{ saveError() }}</p>
+        }
+      </section>
+
+      <section class="league-card">
+        <h2>Initialize Official Retention draft</h2>
+        <p class="hint">
+          Save the configuration before initializing.
+          Initialization permanently locks the selected participating teams, mandatory retained rosters, official deductions and queue mode.
+          After initialization, this draft can no longer be retrieved through the setup endpoint.
+        </p>
+
+        <button
+          type="button"
+          class="continue-button"
+          [disabled]="!canInitialize()"
+          (click)="initializeDraft()"
+        >
+          {{ initializing() ? 'Initializing draft...' : 'Initialize Official Retention draft' }}
+        </button>
+
+        @if (initializeError()) {
+          <p class="warning" role="alert">{{ initializeError() }}</p>
+        }
+      </section>
+    }
+  </main>
+</div>

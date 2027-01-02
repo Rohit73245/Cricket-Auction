@@ -11,6 +11,30 @@ import type {
   AuthenticatedSession,
 } from '../auth/http/authenticated-session.service.js';
 import {
+  assertQueueProgressionAllowedForRtm,
+  evaluateLiveSettlementOrOpenRtm,
+  executeRtmDecisionWithPostCommitEvents,
+  runAtomicRtmTransaction,
+  type PostCommitEventCallback,
+} from './custom-retention-rtm-runtime-adapter.js';
+
+import {
+  resolveFullyCustomisedLiveRules,
+} from './fully-customised-live-rules.js';
+
+import {
+  processExpiredRtmDecisions,
+} from './custom-retention-rtm-expiry.js';
+
+import type {
+  RtmStoreCommand,
+} from './custom-retention-rtm-store.js';
+
+import {
+  advanceQueueAfterRtmSettlement,
+} from './custom-retention-rtm-api.service.js';
+
+import {
   closeOrRecoverAuthorizedFreshSquadAuction,
 } from './shared-auction-closure-prisma.js';
 import {
@@ -42,15 +66,16 @@ import { HISTORICAL_TEAMS } from '../data/historical-teams.js';
 
 
 import {
-
   Injectable,
-
+  Inject,
+  Optional,
   NotFoundException,
-
   BadRequestException,
   ConflictException,
   Logger,
 } from '@nestjs/common';
+
+import { CustomRetentionRtmSchedulerService } from './custom-retention-rtm-scheduler.service.js';
 
 import { PrismaService } from '../prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -127,6 +152,9 @@ export class AuctionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auctionsGateway: AuctionsGateway,
+    @Optional()
+    @Inject(CustomRetentionRtmSchedulerService)
+    private readonly rtmScheduler?: CustomRetentionRtmSchedulerService,
   ) {}
 
 
@@ -306,6 +334,111 @@ export class AuctionsService {
     } finally {
       this.finalReviewScanRunning = false;
     }
+  }
+
+  /**
+   * Shared-engine RTM settlement gate for Custom Retention auctions.
+   * Blocks duplicate settlement while an RTM decision is outstanding,
+   * fails closed on corrupted provenance, opens persisted RTM when
+   * eligible, and defers realtime publication strictly until commit.
+   */
+  async evaluateCustomRetentionSettlementOrOpenRtm(
+    tx: Prisma.TransactionClient,
+    auctionId: string,
+    auctionPlayerId: string,
+    enqueueEvent: (emit: PostCommitEventCallback) => void,
+  ) {
+    return evaluateLiveSettlementOrOpenRtm(
+      tx,
+      { auctionId, auctionPlayerId },
+      {
+        loadCustomRules: resolveFullyCustomisedLiveRules,
+        enqueueEvent,
+        publishEvent: event =>
+          this.auctionsGateway.emitRtmEvent(event.auctionId, event),
+      },
+    );
+  }
+
+  /**
+   * Blocks queue progression whenever an unresolved or unsettled RTM
+   * decision exists for the auction.
+   */
+  async assertCustomRetentionQueueCanProgress(
+    tx: Prisma.TransactionClient,
+    auctionId: string,
+  ): Promise<void> {
+    return assertQueueProgressionAllowedForRtm(tx, auctionId);
+  }
+
+  /**
+   * Shared-engine authenticated RTM decision execution with canonical
+   * locking and post-commit realtime event publication.
+   */
+  async executeAuthorizedCustomRetentionRtmDecision(
+    authenticated: AuthenticatedSession,
+    auctionId: string,
+    auctionPlayerId: string,
+    command: RtmStoreCommand,
+  ) {
+    try {
+      return await runAtomicRtmTransaction(
+        this.prisma,
+        async (tx, enqueueEvent) =>
+          executeRtmDecisionWithPostCommitEvents(
+            tx,
+            authenticated,
+            auctionId,
+            auctionPlayerId,
+            command,
+            {
+              loadCustomRules: resolveFullyCustomisedLiveRules,
+              afterSettlement: advanceQueueAfterRtmSettlement,
+              enqueueEvent,
+              publishEvent: event =>
+                this.auctionsGateway.emitRtmEvent(event.auctionId, event),
+            },
+          ),
+      );
+    } catch (error) {
+      this.rethrowAuctionConcurrencyConflict(
+        error,
+        'RTM decision conflicted with another transaction. Retry the request.',
+      );
+    }
+  }
+
+  /**
+   * Shared-engine bounded expiry processor for Custom Retention RTM windows.
+   * Events are emitted only after each decision transaction commits.
+   */
+  async processExpiredCustomRetentionRtmBatch(batchLimit = 10) {
+    const outcomes = await processExpiredRtmDecisions(this.prisma, {
+      batchLimit,
+      loadCustomRules: resolveFullyCustomisedLiveRules,
+      afterSettlement: advanceQueueAfterRtmSettlement,
+    });
+
+    for (const outcome of outcomes) {
+      if (outcome.kind === 'ADVANCED_TO_MATCH') {
+        this.auctionsGateway.emitRtmEvent(outcome.decision.auctionId, {
+          kind: 'RTM_ADVANCED_TO_MATCH',
+          auctionId: outcome.decision.auctionId,
+          auctionPlayerId: outcome.decision.auctionPlayerId,
+          decision: outcome.decision,
+        });
+      } else if (outcome.kind === 'SETTLED_EXPIRED') {
+        this.auctionsGateway.emitRtmEvent(outcome.decision.auctionId, {
+          kind: 'RTM_SETTLED_EXPIRED',
+          auctionId: outcome.decision.auctionId,
+          auctionPlayerId: outcome.decision.auctionPlayerId,
+          decision: outcome.decision,
+          settlement: outcome.settlement,
+        });
+      }
+    }
+
+    return outcomes;
   }
 
   // Create a new auction draft.
@@ -3225,6 +3358,21 @@ async markPlayerUnsold(auctionId: string, client?: Prisma.TransactionClient, aft
       this.logger.error(
         `Preparation timer processor failed: ${message}`,
       );
+    }
+
+    if (this.rtmScheduler) {
+      try {
+        await this.rtmScheduler.handleExpiredRtmTick();
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.stack ?? error.message
+            : String(error);
+
+        this.logger.error(
+          `RTM expiry timer processor failed: ${message}`,
+        );
+      }
     }
   }
 

@@ -564,22 +564,61 @@ describe.skipIf(!enabled)(
       );
     });
 
-    it('preserves the existing queue-finalization restriction', async () => {
+    it('enforces controlled permanent queue finalization and rejects invalid lifecycle transitions', async () => {
       const f = await fixture();
 
       await initializePersistentOfficialRetentionDraft(
         client(), authenticated(f.hostId), f.id,
       );
 
+      const before = await readState(f.id);
+      const lockedAt = before.auction.configurationLockedAt!;
+      expect(lockedAt).not.toBeNull();
+
+      // Premature activation before queue finalization must be rejected.
       await expectDatabaseDenial(tx =>
         tx.auction.updateMany({
           where: { id: f.id },
-          data: { queueFinalizedAt: new Date() },
+          data: { status: 'ACTIVE' },
+        }),
+      );
+
+      // Queue finalization earlier than configurationLockedAt must be rejected.
+      await expectDatabaseDenial(tx =>
+        tx.auction.updateMany({
+          where: { id: f.id },
+          data: { queueFinalizedAt: new Date(lockedAt.getTime() - 1000) },
+        }),
+      );
+
+      // Authorized queue finalization succeeds once locked and allocated.
+      const finalizedAt = new Date(lockedAt.getTime() + 1000);
+      await guarded(tx =>
+        tx.auction.updateMany({
+          where: { id: f.id },
+          data: { queueFinalizedAt: finalizedAt },
+        }),
+      );
+
+      // Queue finalization is permanent and cannot be modified.
+      await expectDatabaseDenial(tx =>
+        tx.auction.updateMany({
+          where: { id: f.id },
+          data: { queueFinalizedAt: new Date(finalizedAt.getTime() + 5000) },
+        }),
+      );
+
+      // Direct jump from DRAFT to COMPLETED must be rejected.
+      await expectDatabaseDenial(tx =>
+        tx.auction.updateMany({
+          where: { id: f.id },
+          data: { status: 'COMPLETED', phase: 'FINISHED' },
         }),
       );
 
       const state = await readState(f.id);
-      expect(state.auction.queueFinalizedAt).toBeNull();
+      expect(state.auction.queueFinalizedAt?.getTime()).toBe(finalizedAt.getTime());
+      expect(state.auction.status).toBe('DRAFT');
     });
 
     it('rejects a nonhost actor before database writes', async () => {

@@ -41,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   readDecisionConfig: vi.fn(),
   readTeamDecision: vi.fn(),
   submitDecision: vi.fn(),
+  readInitialized: vi.fn(),
+  finalizeQueue: vi.fn(),
   materialize: vi.fn(),
   storedSource: Object.freeze({ loadFinalized: vi.fn() }),
 }));
@@ -57,9 +59,17 @@ vi.mock(
     saveAuthorizedCustomRetentionDecisionConfig: mocks.saveDecisionConfig,
     readAuthorizedCustomRetentionDecisionConfig: mocks.readDecisionConfig,
     readAuthorizedCustomRetentionTeamDecision: mocks.readTeamDecision,
+    readAuthorizedInitializedCustomRetentionState: mocks.readInitialized,
     finalizeAuthorizedCustomRetentionTeamDecision: mocks.submitDecision,
     initializePersistentFullyCustomisedRetentionDraft: mocks.materialize,
     storedCustomRetentionSelectionSource: mocks.storedSource,
+  }),
+);
+
+vi.mock(
+  './retention-queue-finalization.service.js',
+  () => ({
+    finalizeAuthorizedCustomRetentionQueue: mocks.finalizeQueue,
   }),
 );
 
@@ -143,12 +153,17 @@ const hostSettingsBody = {
   draftRevision: 1,
   draftDigest: 'a'.repeat(64),
   settings: {
+    minimumSquadSize: 2,
     maximumSquadSize: 5,
     maximumRetentionSlots: 2,
     minimumRetentionPrice: '100.00',
     rtmEnabled: true,
     queueMode: 'ALL_PLAYERS',
     removedTeamCodes: [],
+    bidIncrements: {
+      mode: 'FIXED',
+      increment: '50.00',
+    },
   },
 };
 
@@ -215,6 +230,14 @@ describe('Authenticated Custom Retention draft HTTP routes', () => {
     mocks.readDecisionConfig.mockReset().mockResolvedValue(hostSettingsBody);
     mocks.readTeamDecision.mockReset().mockResolvedValue(ownerSelectionBody);
     mocks.submitDecision.mockReset().mockResolvedValue({ finalized: true });
+    mocks.readInitialized.mockReset().mockResolvedValue({
+      auctionId: id,
+      initialized: true,
+    });
+    mocks.finalizeQueue.mockReset().mockResolvedValue({
+      auctionId: id,
+      queueFinalizedAt: '2027-01-01T12:00:00.000Z',
+    });
     mocks.materialize.mockReset().mockResolvedValue({});
     mocks.save.mockReset().mockResolvedValue({
       ...draftResult,
@@ -258,6 +281,8 @@ describe('Authenticated Custom Retention draft HTTP routes', () => {
     expect(mocks.readDecisionConfig).not.toHaveBeenCalled();
     expect(mocks.readTeamDecision).not.toHaveBeenCalled();
     expect(mocks.submitDecision).not.toHaveBeenCalled();
+    expect(mocks.readInitialized).not.toHaveBeenCalled();
+    expect(mocks.finalizeQueue).not.toHaveBeenCalled();
     expect(mocks.materialize).not.toHaveBeenCalled();
   }
 
@@ -713,5 +738,47 @@ describe('Authenticated Custom Retention draft HTTP routes', () => {
     const response = await request('POST', `/drafts/${id}/finalize`, {});
 
     expect(response.status).toBe(409);
+  });
+
+  it('rejects new retention-configuration save missing mandatory live rules', async () => {
+    const response = await request(
+      'POST',
+      `/drafts/${id}/retention-configuration`,
+      {
+        draftRevision: 1,
+        draftDigest: 'a'.repeat(64),
+        settings: {
+          maximumSquadSize: 5,
+          maximumRetentionSlots: 2,
+          minimumRetentionPrice: '100.00',
+          rtmEnabled: true,
+          queueMode: 'ALL_PLAYERS',
+          removedTeamCodes: [],
+        },
+      },
+    );
+
+    expect(response.status).toBe(400);
+    expectNoPersistence();
+  });
+
+  it('recovers finalized state read-only through authorized service', async () => {
+    const response = await request('GET', `/drafts/${id}/initialized`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(mocks.readInitialized).toHaveBeenCalledExactlyOnceWith(
+      prisma, authenticationEvidence, id,
+    );
+  });
+
+  it('finalizes queue through authorized queue finalization service', async () => {
+    const response = await request('POST', `/drafts/${id}/finalize-queue`, {});
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(mocks.finalizeQueue).toHaveBeenCalledExactlyOnceWith(
+      prisma, authenticationEvidence, id,
+    );
   });
 });

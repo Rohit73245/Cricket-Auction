@@ -35,9 +35,14 @@ import {
   finalizeAuthorizedCustomRetentionTeamDecision,
   readAuthorizedCustomRetentionDecisionConfig,
   readAuthorizedCustomRetentionTeamDecision,
+  readAuthorizedInitializedCustomRetentionState,
   initializePersistentFullyCustomisedRetentionDraft,
   storedCustomRetentionSelectionSource,
 } from './fully-customised-retention-persistence.js';
+
+import {
+  finalizeAuthorizedCustomRetentionQueue,
+} from './retention-queue-finalization.service.js';
 
 import type {
   CustomRetentionConfiguration,
@@ -47,6 +52,14 @@ import type {
 import {
   prepareFullyCustomisedRetentionDraft,
 } from './fully-customised-retention-draft.js';
+
+import {
+  importPreviousSquadExcel,
+} from './custom-retention-previous-squad-excel.js';
+
+import {
+  importPreviousSquadCsv,
+} from './custom-retention-previous-squad-import.js';
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -169,14 +182,25 @@ function hostDecisionBody(value: unknown): unknown {
     'draftRevision', 'draftDigest', 'settings',
   ]);
 
-  decisionHttpObject(row.settings, [
+  const settings = row.settings;
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new BadRequestException('Invalid retention decision request.');
+  }
+
+  const extendedKeys = [
     'maximumSquadSize',
     'maximumRetentionSlots',
     'minimumRetentionPrice',
     'rtmEnabled',
     'queueMode',
     'removedTeamCodes',
-  ]);
+    'minimumSquadSize',
+    'bidIncrements',
+  ] as const;
+
+  // New retention-configuration saves MUST include authoritative live rules
+  // (`minimumSquadSize` and `bidIncrements`).
+  decisionHttpObject(settings, extendedKeys);
 
   return row;
 }
@@ -255,6 +279,62 @@ export class CustomRetentionDraftController {
       input.visibility,
       input.configuration,
     );
+  }
+
+  @Post('import-previous-squad')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async importPreviousSquadFile(
+    @Req() request: Request,
+    @Body() body: unknown,
+  ) {
+    await this.authentication.requireActiveSession(request);
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new BadRequestException('Invalid previous-squad import request.');
+    }
+
+    const row = body as Record<string, unknown>;
+    if (
+      Object.keys(row).length !== 2 ||
+      !Object.hasOwn(row, 'fileName') ||
+      !Object.hasOwn(row, 'contentBase64') ||
+      typeof row.fileName !== 'string' ||
+      typeof row.contentBase64 !== 'string'
+    ) {
+      throw new BadRequestException('Expected fileName and contentBase64.');
+    }
+
+    const lowerName = row.fileName.trim().toLowerCase();
+    const isXlsx = lowerName.endsWith('.xlsx');
+    const isCsv = lowerName.endsWith('.csv');
+    if (!isXlsx && !isCsv) {
+      throw new BadRequestException('Only .xlsx and .csv files are supported.');
+    }
+
+    const maxBytes = 5 * 1024 * 1024;
+    if (row.contentBase64.length === 0 || row.contentBase64.length > Math.ceil((maxBytes * 4) / 3) + 8) {
+      throw new BadRequestException('Import file exceeds 5 MiB limit.');
+    }
+
+    const buffer = Buffer.from(row.contentBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > maxBytes) {
+      throw new BadRequestException('Invalid import file payload.');
+    }
+
+    try {
+      const players = isXlsx
+        ? await importPreviousSquadExcel(buffer)
+        : importPreviousSquadCsv(buffer.toString('utf8'));
+      return {
+        fileName: row.fileName.trim(),
+        format: isXlsx ? 'XLSX' : 'CSV',
+        count: players.length,
+        players,
+      };
+    } catch {
+      throw new BadRequestException('Unable to parse previous-squad file. Verify format and columns.');
+    }
   }
 
   @Get('drafts/:id')
@@ -448,5 +528,41 @@ export class CustomRetentionDraftController {
     );
 
     return { auctionId: normalizedId, initialized: true };
+  }
+
+  @Get('drafts/:id/initialized')
+  @Header('Cache-Control', 'no-store')
+  async readInitialized(
+    @Req() request: Request,
+    @Param('id') id: string,
+  ) {
+    const authenticated =
+      await this.authentication.requireActiveSession(request);
+
+    return readAuthorizedInitializedCustomRetentionState(
+      this.prisma,
+      authenticated,
+      auctionId(id),
+    );
+  }
+
+  @Post('drafts/:id/finalize-queue')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async finalizeQueue(
+    @Req() request: Request,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    const authenticated =
+      await this.authentication.requireActiveSession(request);
+
+    requireEmptyInvitationBody(body);
+
+    return finalizeAuthorizedCustomRetentionQueue(
+      this.prisma,
+      authenticated,
+      auctionId(id),
+    );
   }
 }

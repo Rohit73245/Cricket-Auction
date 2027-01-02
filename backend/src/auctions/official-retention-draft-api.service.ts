@@ -383,3 +383,302 @@ export async function saveAuthorizedOfficialRetentionConfiguration(
     return configuration;
   }, transactionOptions);
 }
+
+/**
+ * Read-only post-initialization recovery contract for an initialized,
+ * locked Official Retention draft.
+ *
+ * Keeps writable-draft restrictions in `readAuthorizedOfficialRetentionDraft`
+ * intact. Authorizes the specific auction using canonical lock ordering
+ * (`User -> AuthSession -> Auction`), remains strictly host-only, verifies
+ * permanent snapshot bindings and canonical digests, and reconciles every
+ * persisted team, retained player, remaining purse, queued player, and
+ * allocation record against the official snapshots. Never mutates state.
+ */
+export async function readAuthorizedInitializedOfficialRetentionState(
+  prisma: Client,
+  authenticated: AuthenticatedSession,
+  auctionId: string,
+) {
+  if (!isValidUserId(auctionId)) denied();
+
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+
+    const id = auctionId.toLowerCase();
+
+    const actor = await authorizeAuctionTransaction(
+      tx,
+      authenticated,
+      {
+        auctionId: id,
+        permission: 'WATCH',
+      },
+    );
+
+    assertFresh(authenticated, actor);
+
+    const auction = await tx.auction.findUnique({
+      where: { id: actor.auctionId },
+    });
+
+    if (!auction || auction.hostUserId !== actor.userId) {
+      denied();
+    }
+
+    if (
+      auction.id !== id ||
+      auction.mode !== 'EXISTING_LEAGUE' ||
+      auction.format !== 'OFFICIAL_RETENTION' ||
+      auction.status !== 'DRAFT' ||
+      auction.phase !== 'IDLE' ||
+      auction.configurationLockedAt === null ||
+      auction.queueFinalizedAt !== null
+    ) {
+      conflict();
+    }
+
+    const lockedAt = auction.configurationLockedAt;
+
+    const bound = await loadBoundOfficialRetentionSnapshots(
+      tx,
+      auction.id,
+    );
+
+    if (
+      bound.auction.id !== auction.id ||
+      bound.rulebook.id !== auction.rulebookId ||
+      bound.dataset.id !== auction.datasetId ||
+      typeof bound.rulebook.maximumSquadSize !== 'number'
+    ) {
+      conflict();
+    }
+
+    let config: ReturnType<typeof parseFreshSquadConfiguration>;
+    let plan: ReturnType<typeof buildOfficialRetentionDraftPlan>;
+
+    try {
+      config = parseFreshSquadConfiguration({
+        selectedTeamCodes: auction.selectedTeams,
+        excludedPlayerIds: auction.excludedPlayerIds,
+        queueMode: auction.queueMode,
+      });
+
+      plan = buildOfficialRetentionDraftPlan({
+        datasetId: bound.dataset.id,
+        teamPurse: bound.rulebook.teamPurse,
+        maximumSquadSize: bound.rulebook.maximumSquadSize,
+        datasetTeams: bound.teams,
+        datasetPlayers: bound.players,
+        selectedTeamCodes: config.selectedTeamCodes,
+        excludedPlayerIds: config.excludedPlayerIds,
+        queueMode: config.queueMode,
+      });
+    } catch {
+      conflict();
+    }
+
+    const [teamRows, retainedRows, queueRows, allocationRows] =
+      await Promise.all([
+        tx.auctionTeam.findMany({ where: { auctionId: id } }),
+        tx.auctionRetainedPlayer.findMany({ where: { auctionId: id } }),
+        tx.auctionPlayer.findMany({ where: { auctionId: id } }),
+        tx.auctionPlayerAllocation.findMany({ where: { auctionId: id } }),
+      ]);
+
+    const expectedTeams = new Map(
+      plan.retention.teams.map(team => [team.teamCode, team]),
+    );
+    const teamById = new Map(teamRows.map(team => [team.id, team]));
+
+    if (
+      teamRows.length !== expectedTeams.size ||
+      teamById.size !== teamRows.length
+    ) {
+      conflict();
+    }
+
+    for (const team of teamRows) {
+      const expected = expectedTeams.get(team.teamCode);
+
+      if (
+        !expected ||
+        team.auctionId !== id ||
+        team.teamName !== expected.teamName ||
+        team.totalPurse.toFixed(2) !== expected.totalPurse ||
+        team.remainingPurse.toFixed(2) !== expected.remainingPurse ||
+        team.retentionDeduction.toFixed(2) !== expected.retentionDeduction ||
+        team.retentionPurseAdjustment.toFixed(2) !== '0.00' ||
+        team.retentionInitializedAt === null ||
+        team.retentionInitializedAt.getTime() !== lockedAt.getTime()
+      ) {
+        conflict();
+      }
+
+      expectedTeams.delete(team.teamCode);
+    }
+
+    if (expectedTeams.size !== 0) conflict();
+
+    const sourceById = new Map(
+      bound.players.map(player => [player.playerId, player]),
+    );
+
+    const expectedRetained = new Map(
+      plan.retention.retainedPlayers.map(player => [player.playerId, player]),
+    );
+
+    if (retainedRows.length !== expectedRetained.size) conflict();
+
+    const retainedByTeamCode = new Map<
+      string,
+      Array<{
+        playerId: string;
+        playerName: string;
+        role: (typeof bound.players)[number]['role'];
+        nationality: string;
+        classification: (typeof bound.players)[number]['classification'];
+        isOverseas: boolean;
+        officialSalary: string;
+        officialRetentionDeduction: string;
+      }>
+    >();
+
+    for (const row of retainedRows) {
+      const expected = expectedRetained.get(row.playerId);
+      const source = sourceById.get(row.playerId);
+      const team = teamById.get(row.teamId);
+
+      if (
+        !expected ||
+        !source ||
+        !team ||
+        row.auctionId !== id ||
+        team.teamCode !== expected.teamCode ||
+        source.officialRetainedTeamCode !== expected.teamCode ||
+        typeof source.isOverseas !== 'boolean' ||
+        row.isOverseas !== source.isOverseas ||
+        row.classification !== source.classification ||
+        row.salary?.toFixed(2) !== expected.salary ||
+        row.purseDeduction?.toFixed(2) !== expected.retentionDeduction ||
+        row.retentionSlot !== null
+      ) {
+        conflict();
+      }
+
+      const list = retainedByTeamCode.get(team.teamCode) ?? [];
+      list.push({
+        playerId: row.playerId,
+        playerName: source.playerName,
+        role: source.role,
+        nationality: source.nationality,
+        classification: source.classification,
+        isOverseas: source.isOverseas,
+        officialSalary: expected.salary,
+        officialRetentionDeduction: expected.retentionDeduction,
+      });
+      retainedByTeamCode.set(team.teamCode, list);
+
+      expectedRetained.delete(row.playerId);
+    }
+
+    if (expectedRetained.size !== 0) conflict();
+
+    const expectedQueue = new Map(
+      plan.queue.players.map(player => [player.playerId, player]),
+    );
+
+    if (queueRows.length !== expectedQueue.size) conflict();
+
+    for (const row of queueRows) {
+      const expected = expectedQueue.get(row.playerId);
+
+      if (
+        !expected ||
+        row.auctionId !== id ||
+        row.basePrice.toFixed(2) !== expected.basePrice ||
+        row.queueOrder !== expected.queueOrder ||
+        row.officialSerial !== expected.officialSerial ||
+        row.setNumber !== expected.setNumber ||
+        row.setCode !== expected.setCode ||
+        row.setAssignmentSource !== expected.setAssignmentSource ||
+        row.status !== 'QUEUED' ||
+        row.teamId !== null ||
+        row.soldPrice !== null
+      ) {
+        conflict();
+      }
+
+      expectedQueue.delete(row.playerId);
+    }
+
+    if (expectedQueue.size !== 0) conflict();
+
+    const expectedAllocations = new Map<string, string>([
+      ...plan.retention.retainedPlayers.map(
+        player => [player.playerId, 'RETAINED'] as const,
+      ),
+      ...plan.queue.players.map(
+        player => [player.playerId, 'AUCTION_POOL'] as const,
+      ),
+    ]);
+
+    if (allocationRows.length !== expectedAllocations.size) conflict();
+
+    for (const row of allocationRows) {
+      if (
+        row.auctionId !== id ||
+        expectedAllocations.get(row.playerId) !== row.allocationType
+      ) {
+        conflict();
+      }
+
+      expectedAllocations.delete(row.playerId);
+    }
+
+    if (expectedAllocations.size !== 0) conflict();
+
+    const totalOfficialRetained = bound.players.filter(
+      player => player.officialRetainedTeamCode !== null,
+    ).length;
+
+    assertFresh(authenticated, actor);
+
+    return {
+      auctionId: auction.id,
+      name: auction.name,
+      format: 'OFFICIAL_RETENTION' as const,
+      status: 'DRAFT' as const,
+      phase: 'IDLE' as const,
+      initialized: true as const,
+      configurationLockedAt: lockedAt.toISOString(),
+      queueFinalized: false as const,
+      snapshots: snapshotResponse(bound),
+      configuration: config,
+      rulebook: {
+        currency: bound.rulebook.currency,
+        teamPurse: bound.rulebook.teamPurse,
+        minimumSquadSize: bound.rulebook.minimumSquadSize,
+        maximumSquadSize: bound.rulebook.maximumSquadSize,
+        maximumOverseasPlayers: bound.rulebook.maximumOverseasPlayers,
+      },
+      teams: plan.retention.teams.map(expected => {
+        const players = retainedByTeamCode.get(expected.teamCode) ?? [];
+        players.sort((a, b) => a.playerName.localeCompare(b.playerName));
+
+        return {
+          teamCode: expected.teamCode,
+          teamName: expected.teamName,
+          officialTotalSpent: expected.retentionDeduction,
+          officialRemainingPurse: expected.remainingPurse,
+          officialRetainedCount: players.length,
+          retainedPlayers: players,
+        };
+      }),
+      retainedPlayerCount: retainedRows.length,
+      excludedNonParticipatingRetainedCount:
+        totalOfficialRetained - retainedRows.length,
+      eligiblePoolCount: queueRows.length,
+    };
+  }, transactionOptions);
+}

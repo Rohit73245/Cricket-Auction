@@ -1,3 +1,5 @@
+import { loadFullyCustomisedRtmOrigin } from './custom-retention-rtm-origin.js';
+import { loadExistingLeagueRtmOrigin } from './existing-league-retention-rtm-origin.js';
 import {
   readExistingLeagueRetentionReadiness as readLeagueReadiness,
   listExistingLeagueRetentionInvitations as listLeagueInvitations,
@@ -2109,11 +2111,16 @@ describe.skipIf(!enabled)(
 
       const settings = {
         maximumSquadSize: 5,
+        minimumSquadSize: 2,
         maximumRetentionSlots: 2,
         minimumRetentionPrice: '100.00',
         rtmEnabled: true,
         queueMode: 'ALL_PLAYERS',
         removedTeamCodes: [],
+        bidIncrements: {
+          mode: 'FIXED',
+          increment: '50.00',
+        },
       };
 
       return { f, ownerA, ownerB, binding, settings };
@@ -2390,6 +2397,20 @@ describe.skipIf(!enabled)(
     });
 
     it('materializes actual inventory and finance from stored owner decisions', async () => {
+      const rtmOriginsBefore = await guarded(async tx =>
+        tx.auction.findMany({
+          where: {
+            mode: 'CUSTOM',
+            format: 'CUSTOM_RETENTION',
+            configurationLockedAt: { not: null },
+          },
+          select: { id: true },
+        }),
+      );
+      const rtmOriginIdsBefore = new Set(
+        rtmOriginsBefore.map(row => row.id),
+      );
+
       const x = await completeStoredDecisionFixture();
       const id = x.f.draft.auctionId;
 
@@ -2421,7 +2442,43 @@ describe.skipIf(!enabled)(
       expect(teamA.remainingPurse.toFixed(2)).toBe('99500.00');
       expect(result.auction?.configurationLockedAt).not.toBeNull();
       expect(result.auction?.status).toBe('DRAFT');
-    });
+
+      await guarded(async tx => {
+        const finalized = await tx.auction.findMany({
+          where: {
+            mode: 'CUSTOM',
+            format: 'CUSTOM_RETENTION',
+            configurationLockedAt: { not: null },
+          },
+          select: { id: true },
+        });
+
+        const added = finalized.filter(
+          row => !rtmOriginIdsBefore.has(row.id),
+        );
+
+        expect(added).toHaveLength(1);
+
+        const origin = await loadFullyCustomisedRtmOrigin(
+          tx, added[0]!.id,
+        );
+
+        const actualPool = await tx.auctionPlayer.findMany({
+          where: { auctionId: added[0]!.id },
+          select: { playerId: true },
+        });
+
+        expect(origin.auctionId).toBe(added[0]!.id);
+
+        expect(
+          origin.poolPlayers.map(row => row.playerKey).sort(),
+        ).toEqual(actualPool.map(row => row.playerId).sort());
+
+        expect(origin.slots.teamCodes.length).toBeGreaterThanOrEqual(2);
+
+        console.log('REAL_RTM_ORIGIN_PASS: CUSTOM');
+      }, { isolationLevel: 'Serializable' });
+});
 
     it('does not materialize incomplete stored decisions', async () => {
       const x = await decisionFixture();
@@ -3259,6 +3316,20 @@ describe.skipIf(!enabled)(
     });
 
     it('initializes a league auction only from authoritative stored decisions', async () => {
+      const rtmOriginsBefore = await guarded(async tx =>
+        tx.auction.findMany({
+          where: {
+            mode: 'EXISTING_LEAGUE',
+            format: 'CUSTOM_RETENTION',
+            configurationLockedAt: { not: null },
+          },
+          select: { id: true },
+        }),
+      );
+      const rtmOriginIdsBefore = new Set(
+        rtmOriginsBefore.map(row => row.id),
+      );
+
       const x = await acceptedLeagueFixture();
 
       const secondOwner = await sessionFixture();
@@ -3306,7 +3377,43 @@ describe.skipIf(!enabled)(
         teams.find(team => team.teamCode === 'A')
           ?.remainingPurse.toFixed(2),
       ).toBe('1070000000.00');
-    });
+
+      await guarded(async tx => {
+        const finalized = await tx.auction.findMany({
+          where: {
+            mode: 'EXISTING_LEAGUE',
+            format: 'CUSTOM_RETENTION',
+            configurationLockedAt: { not: null },
+          },
+          select: { id: true },
+        });
+
+        const added = finalized.filter(
+          row => !rtmOriginIdsBefore.has(row.id),
+        );
+
+        expect(added).toHaveLength(1);
+
+        const origin = await loadExistingLeagueRtmOrigin(
+          tx, added[0]!.id,
+        );
+
+        const actualPool = await tx.auctionPlayer.findMany({
+          where: { auctionId: added[0]!.id },
+          select: { playerId: true },
+        });
+
+        expect(origin.auctionId).toBe(added[0]!.id);
+
+        expect(
+          origin.poolPlayers.map(row => row.playerKey).sort(),
+        ).toEqual(actualPool.map(row => row.playerId).sort());
+
+        expect(origin.slots.teamCodes.length).toBeGreaterThanOrEqual(2);
+
+        console.log('REAL_RTM_ORIGIN_PASS: EXISTING_LEAGUE');
+      }, { isolationLevel: 'Serializable' });
+});
 
     it('rejects initialization without complete finalized league decisions', async () => {
       const x = await acceptedLeagueFixture();

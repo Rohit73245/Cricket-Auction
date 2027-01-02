@@ -159,6 +159,7 @@ export class AuctionRealtimeService {
   private readonly playerUnsoldSubject = new Subject<AuctionPlayerUnsoldEvent>();
   private readonly teamUpdatedSubject = new Subject<AuctionTeamUpdatedEvent>();
   private readonly statusSubject = new Subject<AuctionStatusEvent>();
+  private readonly rtmUpdatedSubject = new Subject<unknown>();
   private readonly errorSubject = new Subject<string>();
 
   readonly connection$ = this.connectionSubject.asObservable();
@@ -169,6 +170,7 @@ export class AuctionRealtimeService {
   readonly playerUnsold$ = this.playerUnsoldSubject.asObservable();
   readonly teamUpdated$ = this.teamUpdatedSubject.asObservable();
   readonly status$ = this.statusSubject.asObservable();
+  readonly rtmUpdated$ = this.rtmUpdatedSubject.asObservable();
   readonly error$ = this.errorSubject.asObservable();
 
   connectToAuction(auctionId: string): void {
@@ -246,6 +248,9 @@ export class AuctionRealtimeService {
     );
     socket.on('auction:status', (event: AuctionStatusEvent) =>
       current() && this.statusSubject.next(event),
+    );
+    socket.on('auction:rtm-updated', (event: unknown) =>
+      current() && this.rtmUpdatedSubject.next(event),
     );
 
     socket.connect();

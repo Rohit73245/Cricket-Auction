@@ -1,6 +1,8 @@
 import { ExistingLeagueRetentionDraftController } from './existing-league-retention-draft.controller.js';
 import { OfficialRetentionDraftController } from './official-retention-draft.controller.js';
 import { CustomRetentionDraftController } from './custom-retention-draft.controller.js';
+import { CustomRetentionRtmController } from './custom-retention-rtm.controller.js';
+import { CustomRetentionRtmSchedulerService } from './custom-retention-rtm-scheduler.service.js';
 import { FreshSquadController } from './fresh-squad.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthHttpModule } from '../auth/http/auth-http.module.js';
@@ -17,7 +19,13 @@ import { AuctionsService } from './auctions.service.js';
     CustomRetentionDraftController,
     OfficialRetentionDraftController,
     ExistingLeagueRetentionDraftController,
+    CustomRetentionRtmController,
   ],
-  providers: [AuctionsService, AuctionsGateway, AuctionAccessService],
+  providers: [
+    AuctionsService,
+    AuctionsGateway,
+    AuctionAccessService,
+    CustomRetentionRtmSchedulerService,
+  ],
 })
 export class AuctionsModule {}

@@ -172,9 +172,20 @@ export class AuctionsGateway
       );
 
       const delivery = await this.prisma.$transaction(async tx => {
-        const sessionExpiresAt = await this.access!.authorizeLegacyWatch(
-          tx, authenticated, auctionId,
-        );
+        // Attempt legacy watch first; if unavailable, allow authenticated
+        // CUSTOM_RETENTION subscribers into a safe RTM-only channel.
+        let sessionExpiresAt: number | null;
+        let isFormattedRtm = false;
+        try {
+          sessionExpiresAt = await this.access!.authorizeLegacyWatch(
+            tx, authenticated, auctionId,
+          );
+        } catch {
+          sessionExpiresAt = await this.access!.authorizeFormattedWatch(
+            tx, authenticated, auctionId,
+          );
+          isFormattedRtm = true;
+        }
 
         if (
           !subscription ||
@@ -195,6 +206,14 @@ export class AuctionsGateway
           sessionExpiresAt <= Date.now()
         )
         ) return;
+
+        if (isFormattedRtm) {
+          return {
+            sessionExpiresAt,
+            isFormattedRtm: true as const,
+            payload: { auctionId, channel: 'CUSTOM_RETENTION_RTM' },
+          };
+        }
 
     const auction = await tx.auction.findUnique({
       where: { id: auctionId },
@@ -290,7 +309,11 @@ export class AuctionsGateway
         return;
       }
 
-      client.emit('auction:state', delivery.payload);
+      if ('isFormattedRtm' in delivery && delivery.isFormattedRtm) {
+        client.emit('auction:rtm-ready', delivery.payload);
+      } else {
+        client.emit('auction:state', delivery.payload);
+      }
       this.readySubscriptions.add(subscription);
     } catch {
       if (subscription) {
@@ -371,10 +394,22 @@ export class AuctionsGateway
     this.broadcast(auctionId, 'auction:team-updated', payload);
   }
 
+  /**
+   * Publishes an already-committed RTM lifecycle event only to currently
+   * authorized subscribers of the matching auction room.
+   */
+  emitRtmEvent(
+    auctionId: string,
+    payload: object,
+  ): void {
+    this.broadcast(auctionId, 'auction:rtm-updated', payload, true);
+  }
+
   private broadcast(
     requestedId: string,
     event: string,
     payload: object,
+    formattedOnly = false,
   ): void {
     if (!this.access) return;
 
@@ -466,6 +501,7 @@ export class AuctionsGateway
             recipient.subscription,
             event,
             payload,
+            formattedOnly,
           );
         }
       })
@@ -500,6 +536,7 @@ export class AuctionsGateway
     subscription: object,
     event: string,
     payload: object,
+    formattedOnly = false,
   ): Promise<void> {
     if (!this.access) return;
 
@@ -516,9 +553,13 @@ export class AuctionsGateway
         );
 
       const delivery = await this.prisma.$transaction(async tx => {
-        const sessionExpiresAt = await this.access!.authorizeLegacyWatch(
-          tx, authenticated, auctionId,
-        );
+        const sessionExpiresAt = formattedOnly
+          ? await this.access!.authorizeFormattedWatch(
+              tx, authenticated, auctionId,
+            )
+          : await this.access!.authorizeLegacyWatch(
+              tx, authenticated, auctionId,
+            );
 
         if (
           !this.subscriptionIsCurrent(

@@ -1,0 +1,110 @@
+@if (decision; as d) {
+  <section class="league-card rtm-panel" role="region" aria-label="Right to Match decision">
+    <div class="teams-heading">
+      <div>
+        <p class="eyebrow">RIGHT TO MATCH (RTM)</p>
+        <h2>{{ d.playerName || 'Active Player' }}</h2>
+      </div>
+      @if (d.phase !== 'RESOLVED') {
+        <strong role="timer" aria-live="polite">
+          {{ d.paused ? 'PAUSED · ' : '' }}{{ remainingSeconds() }}s
+        </strong>
+      }
+    </div>
+
+    <p class="hint">{{ phaseLabel() }} · Revision {{ d.revision }}</p>
+
+    <div class="locked-details">
+      <div class="locked-item">
+        <span>Accepted highest bid</span>
+        <strong>{{ currency }} {{ d.initialPrice }}</strong>
+      </div>
+      <div class="locked-item">
+        <span>Current RTM price</span>
+        <strong>{{ currency }} {{ d.currentPrice }}</strong>
+      </div>
+      <div class="locked-item">
+        <span>Former team</span>
+        <strong>{{ d.formerTeamName || d.formerTeamCode || d.formerTeamId }}</strong>
+      </div>
+      <div class="locked-item">
+        <span>Highest bidder</span>
+        <strong>{{ d.highestBidderTeamName || d.highestBidderTeamCode || d.highestBidderTeamId }}</strong>
+      </div>
+      @if (d.deadlineAtUtc) {
+        <div class="locked-item">
+          <span>Window deadline</span>
+          <strong>{{ deadlineIst() }}</strong>
+        </div>
+      }
+    </div>
+
+    @if (d.paused) {
+      <p class="warning" role="status">
+        Auction paused. RTM timer is frozen with {{ remainingSeconds() }}s remaining. All decisions are locked until resumed.
+      </p>
+    }
+
+    @if (d.phase === 'FORMER_TEAM_EXERCISE' && d.canActAsFormerTeam) {
+      <div class="team-grid" style="margin-top: 12px;">
+        <button type="button" class="continue-button" [disabled]="busy || d.paused" (click)="exercise()">
+          Exercise RTM
+        </button>
+        <button type="button" [disabled]="busy || d.paused" (click)="decline()">
+          Decline RTM
+        </button>
+      </div>
+    }
+
+    @if (d.phase === 'HIGHEST_BIDDER_FINAL_PRICE' && d.canActAsHighestBidder) {
+      <div class="locked-details" style="margin-top: 12px;">
+        <label>
+          Final price ({{ currency }})
+          <input
+            type="text"
+            [disabled]="busy || d.paused"
+            [ngModel]="finalPriceInput()"
+            (ngModelChange)="finalPriceInput.set($event)"
+          />
+        </label>
+        <button type="button" class="continue-button" [disabled]="busy || d.paused || !finalPriceValid()" (click)="submitFinalPrice(false)">
+          Submit final price
+        </button>
+        <button type="button" [disabled]="busy || d.paused" (click)="submitFinalPrice(true)">
+          Keep {{ currency }} {{ d.currentPrice }}
+        </button>
+      </div>
+    }
+
+    @if (d.phase === 'FORMER_TEAM_MATCH' && d.canActAsFormerTeam) {
+      <div class="team-grid" style="margin-top: 12px;">
+        <button type="button" class="continue-button" [disabled]="busy || d.paused" (click)="match()">
+          Match {{ currency }} {{ d.currentPrice }}
+        </button>
+        <button type="button" [disabled]="busy || d.paused" (click)="decline()">
+          Decline match
+        </button>
+      </div>
+    }
+
+    @if (d.phase === 'RESOLVED') {
+      <p role="status">
+        Outcome: <strong>{{ d.outcome }}</strong> · Winner: <strong>{{ d.winningTeamId }}</strong> · Final price: <strong>{{ currency }} {{ d.currentPrice }}</strong>
+      </p>
+    }
+
+    @if (canHostControl && d.phase !== 'RESOLVED') {
+      <div style="margin-top: 12px;">
+        @if (!d.paused) {
+          <button type="button" [disabled]="busy" (click)="pauseRequested.emit()">Pause RTM</button>
+        } @else {
+          <button type="button" [disabled]="busy" (click)="resumeRequested.emit()">Resume RTM</button>
+        }
+      </div>
+    }
+
+    @if (error) {
+      <p class="warning" role="alert">{{ error }}</p>
+    }
+  </section>
+}

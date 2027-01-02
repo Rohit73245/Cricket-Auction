@@ -23,6 +23,14 @@ import {
   AuctionRealtimeState,
 } from '../../services/auction-realtime';
 
+import {
+  CustomRetentionRtmApiService,
+  type RtmDecisionCommandPayload,
+  type RtmStateResponse,
+} from '../../services/custom-retention-rtm-api';
+
+import { RtmDecisionPanel } from '../../components/rtm-decision-panel/rtm-decision-panel';
+
 import { PlayerService, PlayerSeasonStats } from '../../services/player';
 
 type PlayerStat = {
@@ -37,7 +45,7 @@ type PlayerWithExtras = AuctionPlayer['player'] & {
 
 @Component({
   selector: 'app-auction-details',
-  imports: [RouterLink, FitText, DialogModule],
+  imports: [RouterLink, FitText, DialogModule, RtmDecisionPanel],
   templateUrl: './auction-details.html',
   styleUrl: './auction-details.css',
 })
@@ -48,6 +56,11 @@ export class AuctionDetails implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly auctionService = inject(AuctionService);
   private readonly realtime = inject(AuctionRealtimeService);
+  private readonly rtmApi = inject(CustomRetentionRtmApiService);
+
+  rtmState = signal<RtmStateResponse | null>(null);
+  rtmBusy = signal(false);
+  rtmError = signal('');
 
   auction = signal<Auction | null>(null);
   private readonly playerService = inject(PlayerService);
@@ -423,6 +436,12 @@ export class AuctionDetails implements OnInit, OnDestroy {
           this.clearLiveBiddingState();
         }
       }),
+
+      ...(this.realtime.rtmUpdated$
+        ? [this.realtime.rtmUpdated$.subscribe(() => {
+            this.refreshRtmState(id);
+          })]
+        : []),
 
       this.realtime.error$.subscribe((message) =>
         this.realtimeError.set(message),
@@ -1225,6 +1244,71 @@ export class AuctionDetails implements OnInit, OnDestroy {
       amount,
       this.auction()?.leagueRules?.currency,
     );
+  }
+
+  refreshRtmState(auctionId = this.auction()?.id): void {
+    if (!auctionId) return;
+    this.rtmApi.readState(auctionId).subscribe({
+      next: state => {
+        this.rtmState.set(state);
+        this.rtmError.set('');
+      },
+      error: () => {
+        // Keep current state without inventing RTM state or breaking legacy rooms.
+      },
+    });
+  }
+
+  submitRtmCommand(payload: RtmDecisionCommandPayload): void {
+    const id = this.auction()?.id;
+    if (!id || this.rtmBusy()) return;
+    this.rtmBusy.set(true);
+    this.rtmError.set('');
+    this.rtmApi.submitDecision(id, payload).subscribe({
+      next: () => {
+        this.rtmBusy.set(false);
+        this.refreshRtmState(id);
+      },
+      error: () => {
+        this.rtmBusy.set(false);
+        this.rtmError.set('Unable to apply RTM decision. The window may have changed or expired.');
+        this.refreshRtmState(id);
+      },
+    });
+  }
+
+  pauseRtm(): void {
+    const id = this.auction()?.id;
+    if (!id || this.rtmBusy()) return;
+    this.rtmBusy.set(true);
+    this.rtmError.set('');
+    this.rtmApi.pauseRtm(id).subscribe({
+      next: () => {
+        this.rtmBusy.set(false);
+        this.refreshRtmState(id);
+      },
+      error: () => {
+        this.rtmBusy.set(false);
+        this.rtmError.set('Unable to pause RTM window.');
+      },
+    });
+  }
+
+  resumeRtm(): void {
+    const id = this.auction()?.id;
+    if (!id || this.rtmBusy()) return;
+    this.rtmBusy.set(true);
+    this.rtmError.set('');
+    this.rtmApi.resumeRtm(id).subscribe({
+      next: () => {
+        this.rtmBusy.set(false);
+        this.refreshRtmState(id);
+      },
+      error: () => {
+        this.rtmBusy.set(false);
+        this.rtmError.set('Unable to resume RTM window.');
+      },
+    });
   }
 
   private setBiddingEnd(biddingEndsAt: string | null): void {

@@ -67,6 +67,7 @@ enum PlayerStatsSourceType {
 }
 
 model Auction {
+  customRetentionRtmDecisions AuctionCustomRetentionRtmDecision[]
   existingLeagueRetentionState AuctionExistingLeagueRetentionState?
 
   // Persistent emergency pause state.
@@ -182,6 +183,8 @@ enum SquadCompletionSource {
 }
 
 model AuctionTeam {
+  formerTeamRtmDecisions AuctionCustomRetentionRtmDecision[] @relation("RtmDecisionFormerTeam")
+  highestBidderRtmDecisions AuctionCustomRetentionRtmDecision[] @relation("RtmDecisionHighestBidder")
   // Permanent squad completion state.
   squadCompletedAt DateTime?
   squadCompletionSource SquadCompletionSource?
@@ -218,6 +221,7 @@ model AuctionTeam {
 }
 
 model AuctionPlayer {
+  customRetentionRtmDecision AuctionCustomRetentionRtmDecision? @relation("RtmDecisionPlayer")
   officialSerial      Int?
   setNumber           Int?
   setCode             String?
@@ -254,6 +258,7 @@ model AuctionPlayer {
 }
 
 model Bid {
+  customRetentionRtmDecisions AuctionCustomRetentionRtmDecision[] @relation("RtmDecisionAcceptedBid")
   id              String    @id @default(uuid()) @db.Uuid
   auctionId       String    @db.Uuid
   auctionPlayerId String    @db.Uuid
@@ -1145,4 +1150,37 @@ model AuctionExistingLeagueRetentionDecision {
   invitation AuctionExistingLeagueRetentionInvite @relation(fields: [invitationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([auctionId, draftRevision, teamCode], map: "existing_retention_decision_pk")
+}
+
+model AuctionCustomRetentionRtmDecision {
+  auctionId           String   @db.Uuid
+  auctionPlayerId     String   @db.Uuid
+  formerTeamId        String   @db.Uuid
+  highestBidderTeamId String   @db.Uuid
+  acceptedBidId       String   @db.Uuid
+  originDigest        String
+  initialPrice        Decimal  @db.Decimal(12, 2)
+  currentPrice        Decimal  @db.Decimal(12, 2)
+  phase               String
+  revision            Int
+  createdAtMs         BigInt
+  openedAtMs          BigInt
+  deadlineAtMs        BigInt?
+  outcome             String?
+  winningTeamId       String?  @db.Uuid
+  settledAt           DateTime?
+
+  auction Auction @relation(fields: [auctionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "rtm_decision_auction_fk")
+
+  auctionPlayer AuctionPlayer @relation("RtmDecisionPlayer", fields: [auctionId, auctionPlayerId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict, map: "rtm_decision_player_fk")
+
+  formerTeam AuctionTeam @relation("RtmDecisionFormerTeam", fields: [auctionId, formerTeamId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict, map: "rtm_decision_former_fk")
+
+  highestBidderTeam AuctionTeam @relation("RtmDecisionHighestBidder", fields: [auctionId, highestBidderTeamId], references: [auctionId, id], onDelete: Restrict, onUpdate: Restrict, map: "rtm_decision_bidder_fk")
+
+  acceptedBid Bid @relation("RtmDecisionAcceptedBid", fields: [acceptedBidId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "rtm_decision_bid_fk")
+
+  @@id([auctionId, auctionPlayerId], map: "rtm_decision_pk")
+  @@index([auctionId, phase, deadlineAtMs], map: "rtm_decision_deadline_idx")
+  @@index([auctionId, formerTeamId], map: "rtm_decision_former_idx")
 }

@@ -140,7 +140,11 @@ async function loadVerifiedBoundSnapshots<
   context: 'DRAFT' | 'LIVE' | 'FINAL_REVIEW' | 'PAUSED_RECOVERY',
   expectedFormat: Format,
 ) {
-  if (expectedFormat !== 'FRESH_SQUAD' && context !== 'DRAFT') {
+  if (
+    expectedFormat !== 'FRESH_SQUAD' &&
+    context !== 'DRAFT' &&
+    !(expectedFormat === 'CUSTOM_RETENTION' && context === 'LIVE')
+  ) {
     throw new Error('Unsupported bound snapshot context');
   }
 
@@ -349,6 +353,35 @@ export async function loadBoundCustomRetentionSnapshots(
   const snapshot = await loadVerifiedBoundSnapshots(
     tx, auctionId, 'DRAFT', 'CUSTOM_RETENTION',
   );
+
+  const inventory = buildExistingLeagueCustomRetentionInventory({
+    datasetId: snapshot.dataset.id,
+    datasetTeams: snapshot.teams,
+    datasetPlayers: snapshot.players,
+  });
+
+  return Object.freeze({
+    ...snapshot,
+    inventory,
+  });
+}
+
+/**
+ * Read-only internal Existing League Custom Retention live loader.
+ * The caller must authorize access and hold the auction parent lock.
+ * No activation, publication or settlement authority is granted.
+ */
+export async function loadBoundLiveCustomRetentionSnapshots(
+  tx: Prisma.TransactionClient,
+  auctionId: string,
+) {
+  const snapshot = await loadVerifiedBoundSnapshots(
+    tx, auctionId, 'LIVE', 'CUSTOM_RETENTION',
+  );
+
+  if (snapshot.auction.phase !== 'BIDDING') {
+    throw new Error('RTM requires an active bidding context');
+  }
 
   const inventory = buildExistingLeagueCustomRetentionInventory({
     datasetId: snapshot.dataset.id,

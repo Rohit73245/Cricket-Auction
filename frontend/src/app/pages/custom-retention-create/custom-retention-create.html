@@ -1,0 +1,127 @@
+<div class="league-page">
+  <main class="league-container">
+    <a routerLink="/" class="back-link">← Back to home</a>
+
+    <section class="intro">
+      <p class="eyebrow">FULLY CUSTOMISED CUSTOM RETENTION</p>
+      <h1>Create your custom <span>retention auction.</span></h1>
+      <p>Configure teams, starting purse, currency and previous-squad players individually or via CSV upload. No overseas-player restriction applies.</p>
+    </section>
+
+    <section class="league-card">
+      <h2>1. Auction &amp; financial setup</h2>
+      <div class="locked-details">
+        <label>
+          Auction name (3–40 chars)
+          <input type="text" maxlength="40" [ngModel]="name()" (ngModelChange)="name.set($event)" />
+        </label>
+        <label>
+          Visibility
+          <select [ngModel]="visibility()" (ngModelChange)="visibility.set($event)">
+            <option value="PRIVATE">Private — invite only</option>
+            <option value="PUBLIC">Public — open to everyone</option>
+          </select>
+        </label>
+        <label>
+          Currency
+          <select [ngModel]="currency()" (ngModelChange)="currency.set($event)">
+            <option value="INR">INR</option>
+            <option value="USD">USD</option>
+            <option value="VIRTUAL_POINTS">Virtual Points</option>
+          </select>
+        </label>
+        <label>
+          Starting purse (exact decimal)
+          <input type="text" placeholder="100000000.00" [ngModel]="teamPurse()" (ngModelChange)="teamPurse.set($event)" />
+        </label>
+      </div>
+    </section>
+
+    <section class="league-card">
+      <div class="teams-heading">
+        <h2>2. Participating teams</h2>
+        <span class="team-count">{{ teams().length }} teams</span>
+      </div>
+      <div class="team-grid">
+        @for (team of teams(); track team.teamCode) {
+          <div class="team-card">
+            <span class="team-badge">{{ team.teamCode }}</span>
+            <strong>{{ team.teamName }}</strong>
+            <button type="button" [disabled]="submitting()" (click)="removeTeam(team.teamCode)">Remove</button>
+          </div>
+        }
+      </div>
+      <div class="locked-details" style="margin-top: 12px;">
+        <label>Team code <input type="text" [ngModel]="newTeamCode()" (ngModelChange)="newTeamCode.set($event)" /></label>
+        <label>Team name <input type="text" [ngModel]="newTeamName()" (ngModelChange)="newTeamName.set($event)" /></label>
+        <label>Logo URL (optional) <input type="text" [ngModel]="newTeamLogo()" (ngModelChange)="newTeamLogo.set($event)" /></label>
+        <button type="button" [disabled]="submitting()" (click)="addTeam()">Add team</button>
+      </div>
+    </section>
+
+    <section class="league-card">
+      <div class="teams-heading">
+        <h2>3. Previous-squad inventory</h2>
+        <span class="team-count">{{ players().length }} players</span>
+      </div>
+
+      <div class="locked-details">
+        <label>Player name <input type="text" [ngModel]="newPlayerName()" (ngModelChange)="newPlayerName.set($event)" /></label>
+        <label>
+          Role
+          <select [ngModel]="newPlayerRole()" (ngModelChange)="newPlayerRole.set($event)">
+            <option value="BATTER">Batter</option>
+            <option value="BOWLER">Bowler</option>
+            <option value="ALL_ROUNDER">All-Rounder</option>
+            <option value="WICKET_KEEPER">Wicket-Keeper</option>
+          </select>
+        </label>
+        <label>Nationality <input type="text" placeholder="Optional" [ngModel]="newPlayerNationality()" (ngModelChange)="newPlayerNationality.set($event)" /></label>
+        <label>Base price <input type="text" placeholder="1000000.00" [ngModel]="newPlayerBasePrice()" (ngModelChange)="newPlayerBasePrice.set($event)" /></label>
+        <label>
+          Previous team
+          <select [ngModel]="newPlayerTeam()" (ngModelChange)="newPlayerTeam.set($event)">
+            @for (team of teams(); track team.teamCode) {
+              <option [value]="team.teamCode">{{ team.teamName }} ({{ team.teamCode }})</option>
+            }
+          </select>
+        </label>
+        <button type="button" [disabled]="submitting()" (click)="addPlayer()">Add player</button>
+      </div>
+
+      <div style="margin-top: 12px;">
+        <label>
+          Import previous squad Excel or CSV (.xlsx / .csv — columns: name,role,nationality,basePrice,previousTeam)
+          <input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" [disabled]="submitting()" (change)="onCsvSelected($event)" />
+        </label>
+        @if (csvMessage()) {
+          <p role="status">{{ csvMessage() }}</p>
+        }
+      </div>
+
+      @if (players().length > 0) {
+        <div class="team-grid" style="margin-top: 12px;">
+          @for (player of players(); track $index) {
+            <div class="team-card">
+              <strong>{{ player.name }}</strong>
+              <span class="hint">{{ player.role }} · {{ player.nationality || 'N/A' }} · {{ player.previousTeam }} · {{ currency() }} {{ player.basePrice }}</span>
+              <button type="button" [disabled]="submitting()" (click)="removePlayer($index)">Remove</button>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <section class="league-card">
+      <h2>4. Create retention draft</h2>
+      <p class="hint">Live rules (squad bounds, bid increments, retention slots, RTM) and owner invitations are configured on the next screen.</p>
+      <button type="button" class="continue-button" [disabled]="!canSubmit()" (click)="createDraft()">
+        {{ submitting() ? 'Creating draft…' : 'Create Custom Retention Draft →' }}
+      </button>
+
+      @if (error()) {
+        <p class="warning" role="alert">{{ error() }}</p>
+      }
+    </section>
+  </main>
+</div>

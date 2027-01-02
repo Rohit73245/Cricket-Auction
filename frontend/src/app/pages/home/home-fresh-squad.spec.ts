@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Home } from './home';
 import { AuctionService } from '../../services/auction';
 import { FreshSquadApiService } from '../../services/fresh-squad-api';
+import { OfficialRetentionApiService } from '../../services/official-retention-api';
+import { ExistingLeagueRetentionApiService } from '../../services/existing-league-retention-api';
 
 describe('Home Fresh Squad creation', () => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -19,8 +21,24 @@ describe('Home Fresh Squad creation', () => {
     createDraft: vi.fn(),
   };
 
+  const official = {
+    createDraft: vi.fn(),
+  };
+
+  const existingLeagueCustom = {
+    createDraft: vi.fn(),
+  };
+
   const draft = {
     auction: { id },
+  };
+
+  const officialDraft = {
+    auctionId: id,
+  };
+
+  const existingLeagueCustomDraft = {
+    auctionId: id,
   };
 
   let navigate: ReturnType<typeof vi.spyOn>;
@@ -31,6 +49,8 @@ describe('Home Fresh Squad creation', () => {
     legacy.getAuctions.mockReturnValue(of([]));
     legacy.createAuction.mockReturnValue(of({ id }));
     fresh.createDraft.mockReturnValue(of(draft));
+    official.createDraft.mockReturnValue(of(officialDraft));
+    existingLeagueCustom.createDraft.mockReturnValue(of(existingLeagueCustomDraft));
 
     await TestBed.configureTestingModule({
       imports: [Home],
@@ -43,6 +63,14 @@ describe('Home Fresh Squad creation', () => {
         {
           provide: FreshSquadApiService,
           useValue: fresh,
+        },
+        {
+          provide: OfficialRetentionApiService,
+          useValue: official,
+        },
+        {
+          provide: ExistingLeagueRetentionApiService,
+          useValue: existingLeagueCustom,
         },
       ],
     }).compileComponents();
@@ -135,16 +163,115 @@ describe('Home Fresh Squad creation', () => {
     expect(component.error()).toContain('select a season');
   });
 
-  it('rejects unavailable Official Retention Auction', () => {
+  it('creates Official Retention drafts via dedicated authenticated endpoint and navigates', () => {
     const component = create();
     component.auctionFormat = 'OFFICIAL_RETENTION';
 
     component.createAuction();
 
+    expect(official.createDraft).toHaveBeenCalledWith({
+      name: 'Test Fresh Squad',
+      leagueId: 'IPL',
+      season: '2026',
+    });
     expect(fresh.createDraft).not.toHaveBeenCalled();
     expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith([
+      '/auctions', id, 'official-retention',
+    ]);
+    expect(component.name).toBe('');
     expect(component.saving()).toBe(false);
-    expect(component.error()).toContain('not available yet');
+  });
+
+  it('rejects public Official Retention drafts without calling APIs', () => {
+    const component = create();
+    component.auctionFormat = 'OFFICIAL_RETENTION';
+    component.visibility = 'PUBLIC';
+
+    component.createAuction();
+
+    expect(official.createDraft).not.toHaveBeenCalled();
+    expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(component.error()).toContain('must be private');
+  });
+
+  it('does not fall back or navigate when Official Retention creation fails', () => {
+    const component = create();
+    component.auctionFormat = 'OFFICIAL_RETENTION';
+    official.createDraft.mockReturnValue(
+      throwError(() => new Error('Invalid Official Retention draft response.')),
+    );
+
+    component.createAuction();
+
+    expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(component.name).toBe('Test Fresh Squad');
+    expect(component.saving()).toBe(false);
+    expect(component.error()).toContain('Unable to create Official Retention draft');
+  });
+
+  it('prevents duplicate pending Official Retention creation requests', () => {
+    const component = create();
+    component.auctionFormat = 'OFFICIAL_RETENTION';
+    const pending = new Subject<unknown>();
+    official.createDraft.mockReturnValue(pending);
+
+    component.createAuction();
+    component.createAuction();
+
+    expect(official.createDraft).toHaveBeenCalledTimes(1);
+    pending.next(officialDraft);
+    pending.complete();
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates Existing League Custom Retention drafts via dedicated authenticated endpoint and navigates', () => {
+    const component = create();
+    component.auctionFormat = 'CUSTOM_RETENTION';
+
+    component.createAuction();
+
+    expect(existingLeagueCustom.createDraft).toHaveBeenCalledWith({
+      name: 'Test Fresh Squad',
+      leagueId: 'IPL',
+      season: '2026',
+    });
+    expect(official.createDraft).not.toHaveBeenCalled();
+    expect(fresh.createDraft).not.toHaveBeenCalled();
+    expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith([
+      '/auctions', id, 'existing-league-custom-retention',
+    ]);
+  });
+
+  it('rejects public Existing League Custom Retention drafts without calling APIs', () => {
+    const component = create();
+    component.auctionFormat = 'CUSTOM_RETENTION';
+    component.visibility = 'PUBLIC';
+
+    component.createAuction();
+
+    expect(existingLeagueCustom.createDraft).not.toHaveBeenCalled();
+    expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(component.error()).toContain('must be private');
+  });
+
+  it('routes Fully Customised mode to custom retention creation wizard without calling legacy API', () => {
+    const component = create();
+    component.mode = 'CUSTOM';
+    component.visibility = 'PRIVATE';
+
+    component.createAuction();
+
+    expect(legacy.createAuction).not.toHaveBeenCalled();
+    expect(fresh.createDraft).not.toHaveBeenCalled();
+    expect(official.createDraft).not.toHaveBeenCalled();
+    expect(existingLeagueCustom.createDraft).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(
+      ['/auctions', 'custom-retention', 'new'],
+      { queryParams: { name: 'Test Fresh Squad', visibility: 'PRIVATE' } },
+    );
   });
 
   it('rejects public Fresh Squad drafts', () => {

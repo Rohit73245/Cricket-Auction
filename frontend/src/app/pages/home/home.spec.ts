@@ -30,7 +30,7 @@ describe('Home auction name validation', () => {
       ],
     });
 
-    vi.spyOn(TestBed.inject(Router), 'navigate')
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate')
       .mockResolvedValue(true);
 
     const fixture = TestBed.createComponent(Home);
@@ -41,6 +41,7 @@ describe('Home auction name validation', () => {
       fixture,
       component: fixture.componentInstance,
       service,
+      navigate,
     };
   }
 
@@ -59,23 +60,27 @@ describe('Home auction name validation', () => {
   it.each(['IPL', 'A'.repeat(40)])(
     'accepts valid name: %s',
     (name) => {
-      const { component, service } = setup();
+      const { component, service, navigate } = setup();
       component.name = name;
       component.createAuction();
 
-      expect(service.createAuction).toHaveBeenCalledWith(
-        expect.objectContaining({ name })
+      expect(service.createAuction).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith(
+        ['/auctions', 'custom-retention', 'new'],
+        { queryParams: { name, visibility: 'PRIVATE' } },
       );
     }
   );
 
   it('trims spaces before submission', () => {
-    const { component, service } = setup();
+    const { component, service, navigate } = setup();
     component.name = '  IPL 2026  ';
     component.createAuction();
 
-    expect(service.createAuction).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'IPL 2026' })
+    expect(service.createAuction).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(
+      ['/auctions', 'custom-retention', 'new'],
+      { queryParams: { name: 'IPL 2026', visibility: 'PRIVATE' } },
     );
   });
 
@@ -148,12 +153,14 @@ describe('Home auction name validation', () => {
     '🏏'.repeat(20),
     'महाराष्ट्र प्रीमियर लीग',
   ])('accepts Unicode name: %s', (name) => {
-    const { component, service } = setup();
+    const { component, service, navigate } = setup();
     component.name = name;
     component.createAuction();
 
-    expect(service.createAuction).toHaveBeenCalledWith(
-      expect.objectContaining({ name })
+    expect(service.createAuction).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(
+      ['/auctions', 'custom-retention', 'new'],
+      { queryParams: { name, visibility: 'PRIVATE' } },
     );
   });
 
